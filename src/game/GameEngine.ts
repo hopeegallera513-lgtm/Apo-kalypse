@@ -254,6 +254,7 @@ export class KidapawanGameEngine {
   private lastBossWaveSpawned = 0;
 
   private titleViewMode: 'hero' | 'map' = 'hero';
+  private characterFocus = false;
   private titleHeroYawOffset = 0;
   private titleMapPan = { x: 4, z: 12 };
 
@@ -288,6 +289,7 @@ export class KidapawanGameEngine {
 
   // Timing & Telemetry
   private lastTime = performance.now();
+  private timer = new THREE.Timer();
   private elapsed = 0;
   private accumulator = 0;
   private frames = 0;
@@ -425,9 +427,9 @@ export class KidapawanGameEngine {
 
     try {
       this.scene = new THREE.Scene();
-      const skyColor = new THREE.Color(0xc2e3fa);
+      const skyColor = new THREE.Color(0x7ce0ff);
       this.scene.background = skyColor;
-      this.scene.fog = new THREE.Fog(0xcfe8f8, 150, 355);
+      this.scene.fog = new THREE.Fog(0xb8f2ff, 150, 355);
 
       this.renderer = new THREE.WebGLRenderer({
         canvas,
@@ -452,6 +454,8 @@ export class KidapawanGameEngine {
       this.renderer.domElement.style.height = '100%';
 
       this.container.appendChild(this.renderer.domElement);
+      this.timer.connect(document);
+      Object.assign(window, { renderer: this.renderer, scene: this.scene });
 
       // Locked Isometric Orthographic Camera
       const width = Math.max(1, this.container.clientWidth || window.innerWidth);
@@ -472,11 +476,11 @@ export class KidapawanGameEngine {
       this.camera.updateProjectionMatrix();
 
 
-      // Crisp Highland Daylight Sun + Cool Periwinkle Shadow Bounce
-      const hemi = new THREE.HemisphereLight(0xdbf0ff, 0x8b86a3, 1.08);
+      // Crisp Daylight (5200K) + Cool Sky Hemisphere Fill (#5CC8FF / #3A5444)
+      const hemi = new THREE.HemisphereLight(0x5cc8ff, 0x3a5444, 1.05);
       this.scene.add(hemi);
 
-      this.keyLight = new THREE.DirectionalLight(0xfff1d6, 2.35);
+      this.keyLight = new THREE.DirectionalLight(0xfff2dc, 1.6);
       this.keyLight.position.set(42, 62, 28);
       this.keyLight.castShadow = useShadows;
       const shadowSize = isTouchDevice ? 1024 : 2048;
@@ -733,6 +737,28 @@ export class KidapawanGameEngine {
       }
       this.lastPinchDist = dist;
     }
+  }
+
+  public setCharacterFocus(focused: boolean): void {
+    this.characterFocus = focused;
+    if (this.camera) {
+      this.camera.zoom = focused ? 2.85 : this.baseZoom;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  public triggerUpgradeEffect(): void {
+    if (!this.playerRig) return;
+    const pos = this.playerRig.group.position;
+    const elemHex = ELEMENTS[this.loadout.element]?.hex ?? 0xfbbf24;
+    this.particles.burst(pos.x, pos.y + 1.1, pos.z, 0xfbbf24, 24, 5.5);
+    this.particles.burst(pos.x, pos.y + 0.8, pos.z, elemHex, 16, 4.2);
+    this.playerRig.group.scale.set(1.22, 0.84, 1.22);
+    setTimeout(() => {
+      if (this.playerRig) {
+        this.playerRig.group.scale.set(1, 1, 1);
+      }
+    }, 180);
   }
 
   private handleCanvasPointerUp(e: PointerEvent): void {
@@ -1625,7 +1651,10 @@ export class KidapawanGameEngine {
       }
     }
 
-    if (ps.wave !== prevWave && ps.wave % 5 === 0) {
+    if (
+      (ps.wave === 3 && ps.kills >= 5) ||
+      (ps.wave >= 5 && ps.wave % 2 === 1)
+    ) {
       this.spawnBossForWave(ps.wave);
     }
 
@@ -2636,9 +2665,9 @@ export class KidapawanGameEngine {
   private tick(): void {
     if (this.disposed || this.contextLost || !this.renderer) return;
 
-    const now = performance.now();
-    const rawDt = (now - this.lastTime) / 1000;
-    this.lastTime = now;
+    this.timer.update();
+    const rawDt = this.timer.getDelta();
+    this.lastTime = performance.now();
     const dt = Math.min(Math.max(rawDt, 0), MAX_FRAME_DT);
 
     if (this.phase !== 'paused') {

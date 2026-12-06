@@ -483,13 +483,49 @@ export function buildKidapawanWorld(
   const rippleDiscs: THREE.Mesh[] = [];
   for (let i = 0; i < 2; i++) {
     const rMesh = new THREE.Mesh(
-      colorizeGeometry(new THREE.RingGeometry(2.2, 2.6, 16).rotateX(-Math.PI / 2), 0xbae6fd, 0.02, registry),
+      colorizeGeometry(new THREE.RingGeometry(2.2, 2.6, 20).rotateX(-Math.PI / 2), 0xbae6fd, 0.02, registry),
       palette.water
     );
     rMesh.position.y = 1.21;
     fountainGroup.add(rMesh);
     rippleDiscs.push(rMesh);
   }
+
+  // Custom GLSL ShaderMaterial: animated safe-zone energy/water pulse ring around the fountain
+  const plazaAuraMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0 },
+      uColor: { value: new THREE.Color(0x42b6e6) },
+      uFoamColor: { value: new THREE.Color(0xd9f7ff) },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform vec3 uColor;
+      varying vec2 vUv;
+      void main() {
+        vec2 centered = vUv - 0.5;
+        float dist = length(centered) * 2.0;
+        float ring = smoothstep(0.95, 0.88, dist) * smoothstep(0.55, 0.72, dist);
+        float pulse = 0.55 + 0.45 * sin(dist * 18.0 - uTime * 3.2);
+        float alpha = ring * pulse * 0.42;
+        gl_FragColor = vec4(uColor * (0.9 + 0.3 * pulse), alpha);
+      }
+    `,
+  });
+  const plazaAuraGeo = new THREE.PlaneGeometry(24, 24, 1, 1).rotateX(-Math.PI / 2);
+  const plazaAuraMesh = new THREE.Mesh(plazaAuraGeo, plazaAuraMat);
+  plazaAuraMesh.position.y = 0.22;
+  fountainGroup.add(plazaAuraMesh);
 
   plazaGroup.add(fountainGroup);
   colliders.push({ cx: 0, cz: 0, halfW: 9.8, halfD: 9.8, yawRad: 0 });
@@ -1232,6 +1268,8 @@ export function buildKidapawanWorld(
       const rp = (elapsed * 0.62 + i * 0.5) % 1;
       rippleDiscs[i].scale.setScalar(0.65 + rp * 2.35);
     }
+
+    plazaAuraMat.uniforms.uTime.value = elapsed;
   }
 
   updateWorld(0);

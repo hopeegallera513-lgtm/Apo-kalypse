@@ -48,6 +48,7 @@ interface Props {
   bestScore: number;
   bestWave: number;
   onResetSave: () => void;
+  onUpgradeEffect?: () => void;
 }
 
 const stars = (n: number) => '★'.repeat(n);
@@ -82,6 +83,7 @@ export const CharacterMenu: React.FC<Props> = ({
   bestScore,
   bestWave,
   onResetSave,
+  onUpgradeEffect,
 }) => {
   const [filter, setFilter] = useState<'weapon' | 'artifact' | 'material'>('weapon');
   const [selected, setSelected] = useState<string | null>(null);
@@ -115,7 +117,7 @@ export const CharacterMenu: React.FC<Props> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/86 p-2 sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-end bg-gradient-to-l from-stone-950/80 via-stone-950/20 to-transparent p-2 sm:p-5"
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div

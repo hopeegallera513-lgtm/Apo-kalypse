@@ -629,6 +629,8 @@ function GameViewport() {
         </div>
       )}
 
+      {menu && (() => { engineRef.current?.setCharacterFocus(true); return null; })()}
+      {!menu && (() => { engineRef.current?.setCharacterFocus(false); return null; })()}
       {menu && (
         <CharacterMenu
           tab={menu}
