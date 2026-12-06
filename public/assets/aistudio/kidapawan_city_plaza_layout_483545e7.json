@@ -1,0 +1,965 @@
+{
+  "metadata": {
+    "map_id": "kidapawan_city_plaza_layout_v2",
+    "title": "Kidapawan City Plaza & Civic Center (Low-Poly 3D Map)",
+    "real_world_reference": {
+      "city": "Kidapawan City, Cotabato, Philippines",
+      "center_coordinates": {
+        "lat": 7.0085,
+        "lon": 125.0894
+      },
+      "key_landmarks": [
+        "Kidapawan City Plaza Fountain",
+        "Kidapawan City Hall",
+        "Tomas Claudio St (Flag Boulevard)",
+        "Davao-Cotabato Rd (National Highway & Pine Trees Median)",
+        "Osmena Dr (Commercial & Plant Nursery Strip)",
+        "Kidapawan City Pavilion"
+      ]
+    },
+    "coordinate_system": {
+      "units": "meters",
+      "up_axis": "+Y",
+      "handedness": "right_handed",
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "origin_description": "Center of Kidapawan City Plaza Fountain",
+      "axis_alignment": {
+        "+X": "ESE along Tomas Claudio St toward Kidapawan City Hall",
+        "-X": "WNW toward Davao-Cotabato Rd",
+        "+Z": "SSW toward Kidapawan City Pavilion",
+        "-Z": "NNE toward Osmena Dr and Midway Hospital"
+      },
+      "true_north_yaw_deg": -28.0
+    },
+    "map_bounds_m": {
+      "min_x": -115,
+      "max_x": 145,
+      "min_z": -110,
+      "max_z": 120,
+      "total_width_m": 260,
+      "total_depth_m": 230
+    }
+  },
+  "terrain_and_elevation": {
+    "base_elevation_m": 0.0,
+    "elevation_zones": [
+      {
+        "id": "highway_corridor",
+        "bounds": {
+          "x": [
+            -115,
+            -62
+          ],
+          "z": [
+            -110,
+            120
+          ]
+        },
+        "elevation_m": 0.0
+      },
+      {
+        "id": "city_plaza_terrace",
+        "bounds": {
+          "x": [
+            -60,
+            56
+          ],
+          "z": [
+            -56,
+            54
+          ]
+        },
+        "elevation_m": 0.8,
+        "retaining_wall_edges": [
+          "west_mural_wall"
+        ]
+      },
+      {
+        "id": "amphitheater_bowl",
+        "bounds": {
+          "x": [
+            -42,
+            -16
+          ],
+          "z": [
+            -24,
+            18
+          ]
+        },
+        "elevation_m": 0.2,
+        "stepped_tiers": 5,
+        "step_height_m": 0.35
+      },
+      {
+        "id": "tomas_claudio_boulevard",
+        "bounds": {
+          "x": [
+            -62,
+            105
+          ],
+          "z": [
+            54,
+            76
+          ]
+        },
+        "elevation_m": 0.0
+      },
+      {
+        "id": "city_hall_forecourt",
+        "bounds": {
+          "x": [
+            78,
+            120
+          ],
+          "z": [
+            42,
+            92
+          ]
+        },
+        "elevation_m": 0.1
+      }
+    ]
+  },
+  "road_network": [
+    {
+      "id": "davao_cotabato_rd",
+      "name": "Davao - Cotabato Rd (National Highway)",
+      "type": "divided_4_lane_highway",
+      "start": [
+        -80,
+        0,
+        -110
+      ],
+      "end": [
+        -80,
+        0,
+        120
+      ],
+      "total_width_m": 24.0,
+      "lanes_per_direction": 2,
+      "lane_markings": {
+        "dashed_white": true,
+        "solid_edge": true
+      },
+      "center_median": {
+        "width_m": 4.2,
+        "curb_height_m": 0.22,
+        "feature": "kidapawan_pine_trees_row",
+        "tree_asset": "kidapawan_pine_tree",
+        "spacing_m": 5.5
+      }
+    },
+    {
+      "id": "tomas_claudio_st",
+      "name": "Tomas Claudio St",
+      "type": "divided_ceremonial_boulevard",
+      "start": [
+        -68,
+        0,
+        65
+      ],
+      "end": [
+        86,
+        0,
+        65
+      ],
+      "total_width_m": 18.0,
+      "lanes_per_direction": 2,
+      "center_median": {
+        "width_m": 2.4,
+        "start_x": -52,
+        "end_x": 76,
+        "feature": "flagpole_hedge_planters",
+        "unit_asset": "ph_flagpole_planter_unit",
+        "spacing_m": 5.8,
+        "interspersed_lamps": {
+          "asset": "streetlamp_classic",
+          "every_n_units": 3
+        }
+      },
+      "east_terminus": {
+        "type": "circular_turnaround_forecourt",
+        "center": [
+          94,
+          0.1,
+          65
+        ],
+        "radius_m": 16.0
+      }
+    },
+    {
+      "id": "osmena_dr",
+      "name": "Osmena Dr",
+      "type": "two_lane_commercial_street",
+      "start": [
+        -68,
+        0,
+        -64
+      ],
+      "end": [
+        120,
+        0,
+        -64
+      ],
+      "total_width_m": 10.5,
+      "lanes_per_direction": 1,
+      "sidewalk_width_m": 2.2
+    },
+    {
+      "id": "plaza_east_connector",
+      "name": "City Hall Side Access Rd",
+      "type": "two_lane_local_street",
+      "start": [
+        62,
+        0,
+        -64
+      ],
+      "end": [
+        62,
+        0,
+        56
+      ],
+      "total_width_m": 8.0
+    }
+  ],
+  "zones_and_landmarks": {
+    "kidapawan_city_plaza": {
+      "bounds": {
+        "x": [
+          -60,
+          56
+        ],
+        "z": [
+          -56,
+          54
+        ]
+      },
+      "central_fountain": {
+        "id": "kidapawan_plaza_fountain",
+        "position": [
+          0,
+          0.8,
+          0
+        ],
+        "outer_plaza_ring_radius_m": 16.0,
+        "basin_radius_m": 7.5,
+        "tiers": 3,
+        "total_height_m": 4.2,
+        "water_effect": "lowpoly_animated_ripple_discs"
+      },
+      "walkway_layout": {
+        "radial_paths": [
+          {
+            "from": [
+              0,
+              0.8,
+              0
+            ],
+            "to": [
+              0,
+              0.8,
+              -56
+            ],
+            "width_m": 4.5,
+            "label": "North Entrance (Osmena Dr)"
+          },
+          {
+            "from": [
+              0,
+              0.8,
+              0
+            ],
+            "to": [
+              0,
+              0.8,
+              54
+            ],
+            "width_m": 4.5,
+            "label": "South Entrance (Tomas Claudio St)"
+          },
+          {
+            "from": [
+              0,
+              0.8,
+              0
+            ],
+            "to": [
+              56,
+              0.8,
+              0
+            ],
+            "width_m": 4.0,
+            "label": "East Path"
+          },
+          {
+            "from": [
+              0,
+              0.8,
+              0
+            ],
+            "to": [
+              -48,
+              0.8,
+              0
+            ],
+            "width_m": 4.0,
+            "label": "West Amphitheater Axis"
+          },
+          {
+            "from": [
+              0,
+              0.8,
+              0
+            ],
+            "to": [
+              -52,
+              0.8,
+              48
+            ],
+            "width_m": 3.2,
+            "label": "SW Corner Diagonal"
+          },
+          {
+            "from": [
+              0,
+              0.8,
+              0
+            ],
+            "to": [
+              48,
+              0.8,
+              48
+            ],
+            "width_m": 3.2,
+            "label": "SE Corner Diagonal"
+          }
+        ],
+        "perimeter_promenade_width_m": 3.5
+      },
+      "stepped_amphitheater": {
+        "position": [
+          -28,
+          0.8,
+          -4
+        ],
+        "orientation_yaw_deg": 90,
+        "width_m": 34.0,
+        "depth_m": 16.0,
+        "tiers": 5,
+        "note": "Faces east toward the central fountain; connects to Osmena Dr side entry steps"
+      },
+      "highway_mural_retaining_wall": {
+        "start": [
+          -60,
+          0.0,
+          -54
+        ],
+        "end": [
+          -60,
+          0.0,
+          52
+        ],
+        "corner_chamfer_end": [
+          -52,
+          0.0,
+          54
+        ],
+        "height_m": 1.4,
+        "thickness_m": 0.45,
+        "top_railing": {
+          "type": "black_iron_bar",
+          "height_m": 0.9
+        },
+        "mural_texture_spec": {
+          "motifs": [
+            "indigenous_lumad_portraits",
+            "geometric_tribal_borders",
+            "kidapawan_city_seal_emblem",
+            "bold_text_LABAN",
+            "clasped_hands_corner_mural_at_tomas_claudio_junction"
+          ]
+        },
+        "backing_shrub_row": {
+          "asset": "cone_topiary_shrub",
+          "spacing_m": 2.2
+        }
+      },
+      "perimeter_fence": {
+        "segments": [
+          {
+            "edge": "south_tomas_claudio",
+            "start": [
+              -52,
+              0.0,
+              54
+            ],
+            "end": [
+              56,
+              0.0,
+              54
+            ]
+          },
+          {
+            "edge": "north_osmena",
+            "start": [
+              -60,
+              0.0,
+              -56
+            ],
+            "end": [
+              56,
+              0.0,
+              -56
+            ]
+          },
+          {
+            "edge": "east_edge",
+            "start": [
+              56,
+              0.0,
+              -56
+            ],
+            "end": [
+              56,
+              0.0,
+              54
+            ]
+          }
+        ],
+        "design": {
+          "low_wall_height_m": 0.65,
+          "pillar_spacing_m": 3.6,
+          "pillar_height_m": 1.65,
+          "picket_height_m": 1.15
+        },
+        "pedestrian_gate_openings": [
+          {
+            "position": [
+              0,
+              0.0,
+              54
+            ],
+            "width_m": 5.0
+          },
+          {
+            "position": [
+              0,
+              0.0,
+              -56
+            ],
+            "width_m": 4.5
+          },
+          {
+            "position": [
+              36,
+              0.0,
+              54
+            ],
+            "width_m": 3.5
+          }
+        ]
+      },
+      "interior_structures_and_props": [
+        {
+          "id": "sw_corner_kiosk",
+          "type": "blue_roofed_waiting_kiosk",
+          "position": [
+            -54,
+            0.8,
+            50
+          ],
+          "dimensions_m": [
+            3.5,
+            3.0,
+            3.5
+          ]
+        },
+        {
+          "id": "south_twin_pavilions",
+          "type": "open_park_gazebo",
+          "positions": [
+            [
+              22,
+              0.8,
+              34
+            ],
+            [
+              30,
+              0.8,
+              34
+            ]
+          ],
+          "dimensions_m": [
+            7.0,
+            3.8,
+            5.5
+          ]
+        },
+        {
+          "id": "historical_monument",
+          "type": "statue_on_tiered_pedestal",
+          "position": [
+            18,
+            0.8,
+            22
+          ],
+          "pedestal_height_m": 2.4,
+          "statue_height_m": 2.0
+        },
+        {
+          "id": "lawn_animal_statues",
+          "type": "decorative_deer_sculptures",
+          "positions": [
+            [
+              12,
+              0.8,
+              42
+            ],
+            [
+              26,
+              0.8,
+              44
+            ]
+          ]
+        }
+      ]
+    },
+    "kidapawan_city_hall_compound": {
+      "bounds": {
+        "x": [
+          85,
+          142
+        ],
+        "z": [
+          25,
+          105
+        ]
+      },
+      "main_building": {
+        "id": "kidapawan_city_hall",
+        "position": [
+          126,
+          0.1,
+          65
+        ],
+        "facing_direction": "-X",
+        "style": "neoclassical_civic_lowpoly",
+        "dimensions_m": {
+          "width_z": 62.0,
+          "depth_x": 22.0,
+          "height_y": 11.5
+        },
+        "architectural_components": {
+          "central_portico": {
+            "width_z": 16.0,
+            "projection_x": 5.5,
+            "columns": 4,
+            "column_shape": "tall_square_pillar",
+            "entrance_steps": 5
+          },
+          "central_dome": {
+            "shape": "lowpoly_ribbed_hemisphere_12_segments",
+            "radius_m": 6.8,
+            "base_elevation_y": 11.5
+          },
+          "symmetrical_wings": {
+            "stories": 2,
+            "windows_per_wing_per_floor": 5
+          }
+        }
+      }
+    },
+    "kidapawan_city_pavilion_zone": {
+      "bounds": {
+        "x": [
+          -56,
+          40
+        ],
+        "z": [
+          78,
+          118
+        ]
+      },
+      "main_hall": {
+        "id": "kidapawan_city_pavilion",
+        "position": [
+          -28,
+          0.0,
+          96
+        ],
+        "dimensions_m": {
+          "width_x": 28.0,
+          "depth_z": 18.0,
+          "height_y": 8.5
+        },
+        "roof_type": "gabled_metal"
+      },
+      "adjacent_covered_court": {
+        "id": "east_annex_hall",
+        "position": [
+          14,
+          0.0,
+          98
+        ],
+        "dimensions_m": {
+          "width_x": 22.0,
+          "depth_z": 14.0,
+          "height_y": 7.0
+        }
+      }
+    },
+    "osmena_commercial_and_nursery_strip": {
+      "plant_nursery_stalls": {
+        "description": "Sidewalk garden stalls along south side of Osmena Dr bordering plaza fence",
+        "start": [
+          -48,
+          0.0,
+          -58.5
+        ],
+        "end": [
+          32,
+          0.0,
+          -58.5
+        ],
+        "stall_count": 7,
+        "stall_dimensions_m": [
+          6.5,
+          2.6,
+          2.4
+        ],
+        "props": [
+          "stacked_soil_sacks",
+          "potted_plants_cluster"
+        ]
+      },
+      "commercial_block_north": {
+        "bounds": {
+          "x": [
+            -56,
+            80
+          ],
+          "z": [
+            -104,
+            -72
+          ]
+        },
+        "modular_buildings": [
+          {
+            "id": "wings_box_commercial",
+            "position": [
+              -36,
+              0,
+              -82
+            ],
+            "size_m": [
+              16,
+              7.5,
+              14
+            ],
+            "stories": 2
+          },
+          {
+            "id": "midway_hospital",
+            "position": [
+              -8,
+              0,
+              -84
+            ],
+            "size_m": [
+              26,
+              11.0,
+              16
+            ],
+            "stories": 3
+          },
+          {
+            "id": "bpi_branch_block",
+            "position": [
+              24,
+              0,
+              -82
+            ],
+            "size_m": [
+              18,
+              9.0,
+              14
+            ],
+            "stories": 2
+          },
+          {
+            "id": "east_shophouses",
+            "position": [
+              52,
+              0,
+              -82
+            ],
+            "size_m": [
+              28,
+              7.5,
+              14
+            ],
+            "stories": 2
+          }
+        ]
+      }
+    }
+  },
+  "asset_library_lowpoly_specs": {
+    "vegetation": [
+      {
+        "id": "acacia_rain_tree_large",
+        "max_tris": 450,
+        "height_range_m": [
+          12.0,
+          18.0
+        ],
+        "canopy_spread_m": [
+          10.0,
+          16.0
+        ],
+        "geometry_hint": "flared_lowpoly_trunk_with_3_to_5_wide_umbrella_icosphere_clusters",
+        "instanced": true
+      },
+      {
+        "id": "kidapawan_pine_tree",
+        "max_tris": 220,
+        "height_range_m": [
+          6.5,
+          10.5
+        ],
+        "geometry_hint": "slender_trunk_with_4_stacked_faceted_cones",
+        "instanced": true
+      },
+      {
+        "id": "royal_palm_tree",
+        "max_tris": 280,
+        "height_range_m": [
+          8.0,
+          12.0
+        ],
+        "geometry_hint": "segmented_cylindrical_trunk_with_6_arched_lowpoly_fronds",
+        "instanced": true
+      },
+      {
+        "id": "cone_topiary_shrub",
+        "max_tris": 64,
+        "height_range_m": [
+          1.1,
+          1.6
+        ],
+        "geometry_hint": "faceted_cone_on_short_stem",
+        "instanced": true
+      }
+    ],
+    "street_furniture": [
+      {
+        "id": "ph_flagpole_planter_unit",
+        "max_tris": 180,
+        "dimensions_m": [
+          1.8,
+          5.5,
+          1.8
+        ],
+        "components": [
+          "square_white_curb_box",
+          "trimmed_green_hedge_ring",
+          "white_pyramidal_concrete_pedestal",
+          "silver_flagpole_cylinder",
+          "animated_or_angled_philippine_flag_plane"
+        ],
+        "instanced": true
+      },
+      {
+        "id": "streetlamp_classic",
+        "max_tris": 110,
+        "height_m": 6.5,
+        "instanced": true
+      },
+      {
+        "id": "park_bench",
+        "max_tris": 80,
+        "dimensions_m": [
+          1.8,
+          0.85,
+          0.65
+        ],
+        "instanced": true
+      },
+      {
+        "id": "utility_pole_with_lines",
+        "max_tris": 140,
+        "height_m": 9.5,
+        "note": "Place along Davao-Cotabato Rd, Osmena Dr, and Tomas Claudio St outer sidewalks"
+      }
+    ],
+    "vehicles_ambient_props": [
+      {
+        "id": "white_minivan_multicab",
+        "max_tris": 380,
+        "size_m": [
+          3.4,
+          1.85,
+          1.5
+        ]
+      },
+      {
+        "id": "green_e_trike",
+        "max_tris": 320,
+        "size_m": [
+          2.6,
+          1.75,
+          1.3
+        ]
+      },
+      {
+        "id": "parked_motorcycle",
+        "max_tris": 180,
+        "size_m": [
+          1.9,
+          1.1,
+          0.75
+        ]
+      },
+      {
+        "id": "compact_suv_red",
+        "max_tris": 420,
+        "size_m": [
+          4.3,
+          1.65,
+          1.8
+        ]
+      }
+    ]
+  },
+  "procedural_scatter_rules": [
+    {
+      "zone": "plaza_perimeter_canopy",
+      "asset": "acacia_rain_tree_large",
+      "placement": "along_all_4_inner_edges_of_plaza_bounds",
+      "spacing_m": 12.0,
+      "jitter_m": 2.5,
+      "scale_range": [
+        0.85,
+        1.25
+      ]
+    },
+    {
+      "zone": "tomas_claudio_south_sidewalk",
+      "asset": "acacia_rain_tree_large",
+      "placement": "line_from_[-50,0,76]_to_[70,0,76]",
+      "spacing_m": 13.0,
+      "jitter_m": 1.5,
+      "note": "Creates dense overhanging tree tunnel along Tomas Claudio St"
+    },
+    {
+      "zone": "plaza_interior_palms",
+      "asset": "royal_palm_tree",
+      "placement": "clusters_around_fountain_ring_and_monument",
+      "count": 14,
+      "min_distance_from_walkway_m": 2.0
+    },
+    {
+      "zone": "city_hall_forecourt_parking",
+      "assets": [
+        "white_minivan_multicab",
+        "compact_suv_red",
+        "parked_motorcycle"
+      ],
+      "placement": "arc_along_city_hall_front_curb",
+      "count": 8
+    },
+    {
+      "zone": "osmena_dr_street_parking",
+      "assets": [
+        "white_minivan_multicab",
+        "green_e_trike",
+        "parked_motorcycle"
+      ],
+      "placement": "north_curb_along_commercial_buildings",
+      "count": 10
+    }
+  ],
+  "gameplay_and_optimization": {
+    "collision_strategy": {
+      "buildings_and_walls": "simple_box_colliders",
+      "trees": "cylinder_trunk_collider_only_ignore_canopy",
+      "fountain_and_amphitheater": "convex_hull_or_stepped_box_colliders"
+    },
+    "navmesh_walkable_layers": [
+      "plaza_walkways",
+      "plaza_lawns",
+      "amphitheater_tiers",
+      "sidewalks",
+      "city_hall_forecourt"
+    ],
+    "points_of_interest_spawns": [
+      {
+        "id": "spawn_fountain_center",
+        "position": [
+          0,
+          0.8,
+          12
+        ],
+        "look_at": [
+          0,
+          2.0,
+          0
+        ]
+      },
+      {
+        "id": "spawn_flag_boulevard_vista",
+        "position": [
+          -35,
+          0.0,
+          69
+        ],
+        "look_at": [
+          126,
+          6.0,
+          65
+        ]
+      },
+      {
+        "id": "spawn_city_hall_steps",
+        "position": [
+          108,
+          0.1,
+          65
+        ],
+        "look_at": [
+          0,
+          2.0,
+          65
+        ]
+      },
+      {
+        "id": "spawn_highway_mural_corner",
+        "position": [
+          -66,
+          0.0,
+          58
+        ],
+        "look_at": [
+          -56,
+          2.0,
+          48
+        ]
+      }
+    ],
+    "lod_distances_m": {
+      "lod0_full_lowpoly": [
+        0,
+        90
+      ],
+      "lod1_simplified_props": [
+        90,
+        180
+      ],
+      "cull_small_props": 140
+    }
+  }
+}

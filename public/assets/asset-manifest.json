@@ -1,0 +1,73 @@
+{
+  "project": "Kidapawan Plaza Survival (Apo-kalyse)",
+  "engine": "Three.js r175+ / React 19",
+  "camera_framing": {
+    "projection": "Orthographic Isometric",
+    "ortho_size": 18,
+    "iso_offset": [-48, 48, 48],
+    "tone_mapping": "ACESFilmicToneMapping"
+  },
+  "style_system": {
+    "shape_language": "Faceted low-poly vertex-colored meshes with flatShading PBR + unlit additive/emissive combat rings",
+    "silhouette_priority": "Instant class & threat recognition at 18m orthographic height against dark asphalt (#0f172a)",
+    "ui_icons": "Code-native crisp 24x24 geometric SVG vector emblems"
+  },
+  "assets": [
+    {
+      "id": "player_servant_variants",
+      "category": "3d_procedural_rig",
+      "variants": ["saber", "archer", "lancer", "rider", "caster", "assassin", "berserker"],
+      "pivot": "bottom_center",
+      "source": { "kind": "procedural_code", "file": "src/game/entities.ts" },
+      "license": "Project Native (MIT/Proprietary)",
+      "technical_checks_passed": true
+    },
+    {
+      "id": "enemy_acid_spitter",
+      "category": "3d_procedural_rig",
+      "palette": { "base": "#1a2e1a", "emissive_sac": "#39ff14" },
+      "pivot": "bottom_center",
+      "collision_radius": 0.78,
+      "source": { "kind": "procedural_code", "file": "src/game/entities.ts" },
+      "license": "Project Native",
+      "technical_checks_passed": true
+    },
+    {
+      "id": "enemy_volatile_exploder",
+      "category": "3d_procedural_rig",
+      "palette": { "base": "#2e1a1a", "emissive_core": "#ff3100" },
+      "pivot": "bottom_center",
+      "collision_radius": 0.85,
+      "source": { "kind": "procedural_code", "file": "src/game/entities.ts" },
+      "license": "Project Native",
+      "technical_checks_passed": true
+    },
+    {
+      "id": "boss_plague_titan",
+      "category": "3d_procedural_rig",
+      "palette": { "armor": "#2e1a2e", "boils": "#ff0055", "crown": "#fbbf24" },
+      "pivot": "bottom_center",
+      "collision_radius": 1.85,
+      "source": { "kind": "procedural_code", "file": "src/game/entities.ts" },
+      "license": "Project Native",
+      "technical_checks_passed": true
+    },
+    {
+      "id": "vfx_target_reticle",
+      "category": "3d_ground_indicator",
+      "palette": { "auto_lock": "#00f3ff", "hard_lock": "#ff3100" },
+      "pivot": "ground_plane_y0.06",
+      "source": { "kind": "procedural_code", "file": "src/game/entities.ts" },
+      "license": "Project Native",
+      "technical_checks_passed": true
+    },
+    {
+      "id": "ui_servant_element_emblems",
+      "category": "svg_vector_icons",
+      "variants": 14,
+      "source": { "kind": "code_native_svg", "file": "src/components/GameEmblems.tsx" },
+      "license": "Project Native",
+      "technical_checks_passed": true
+    }
+  ]
+}
