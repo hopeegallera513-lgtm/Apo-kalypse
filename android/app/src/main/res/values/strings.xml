@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Apo-kalypse</string>
+    <string name="title_activity_main">Apo-kalypse</string>
+    <string name="package_name">com.apokalypse.game</string>
+    <string name="custom_url_scheme">com.apokalypse.game</string>
+</resources>
