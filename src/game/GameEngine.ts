@@ -135,7 +135,7 @@ import {
 } from './loadout';
 import { ActivePerkSummary } from './constants';
 import { StatBlock, computeStats, createInitialRpg } from './rpg';
-import { BURSTS, SKILLS } from './skills';
+import { BURSTS, CHARGE_ATTACKS, SKILLS } from './skills';
 
 interface ZombieStatus {
   burn: number;
@@ -209,6 +209,7 @@ export class KidapawanGameEngine {
   private moveDir = new THREE.Vector3(0, 0, 1);
   private attackBuffered = false;
   private attackHeld = false;
+  private attackChargeTimer = 0;
   private dashBuffered = false;
   private lockedTargetId: number | null = null;
   private hardLockedTargetId: number | null = null;
@@ -1835,6 +1836,82 @@ export class KidapawanGameEngine {
     if (b.invuln) ps.invulnTimer = Math.max(ps.invulnTimer, b.invuln);
   }
 
+  private castChargeAttack(): void {
+    this.aimTowardTarget();
+    this.playerRig.playSkillClip('skill1');
+    const def = CHARGE_ATTACKS[this.loadout.servantClass];
+    const ps = this.playerState;
+    const pp = this.playerRig.group.position;
+    const hex = def.color ?? ELEMENTS[this.loadout.element].hex;
+    const fx = ps.facing.x;
+    const fz = ps.facing.z;
+    const yaw = Math.atan2(fx, fz);
+    const potency = (CLASSES[this.loadout.servantClass].elementPotency ?? 1) + (this.mods.elementPotencyBonus ?? 0);
+
+    switch (def.kind) {
+      case 'line': {
+        const len = def.len ?? 14;
+        const w = def.width ?? 2.8;
+        this.hurtZombies(
+          (dx, dz) => {
+            const f = dx * fx + dz * fz;
+            const lat = Math.abs(dx * fz - dz * fx);
+            return f > 0 && f < len && lat < w;
+          },
+          def.mult,
+          def.knock,
+          potency
+        );
+        this.spawnFx('beam', pp.x, pp.z, yaw, len * 0.35, len, hex, 0.38, w * 1.9);
+        break;
+      }
+      case 'dashStrike': {
+        const dist = def.dist ?? 10;
+        const w = def.width ?? 2.8;
+        this.hurtZombies(
+          (dx, dz) => {
+            const f = dx * fx + dz * fz;
+            const lat = Math.abs(dx * fz - dz * fx);
+            return f > -1 && f < dist + 2 && lat < w;
+          },
+          def.mult,
+          def.knock,
+          potency
+        );
+        this.spawnFx('beam', pp.x, pp.z, yaw, dist * 0.4, dist, hex, 0.35, w * 1.6);
+        for (let i = 0; i < 5; i++) {
+          pp.x += (fx * dist) / 5;
+          pp.z += (fz * dist) / 5;
+          this.resolveCollisions(pp, PLAYER_RADIUS, false);
+        }
+        break;
+      }
+      case 'blink': {
+        const r = def.radius ?? 4.5;
+        this.hurtZombies(
+          (dx, dz) => Math.hypot(dx, dz) < r + 2.5,
+          def.mult,
+          def.knock,
+          potency
+        );
+        this.spawnFx('ring', pp.x, pp.z, 0, r * 0.35, r, hex, 0.4);
+        break;
+      }
+      default: {
+        const r = def.radius ?? 6;
+        this.hurtZombies((dx, dz) => Math.hypot(dx, dz) < r, def.mult, def.knock, potency);
+        this.spawnFx('ring', pp.x, pp.z, 0, r * 0.3, r, hex, 0.42);
+      }
+    }
+
+    this.particles.burst(pp.x, pp.y + 1.1, pp.z, hex, 20, 8.5);
+    this.trauma = Math.min(1, this.trauma + 0.32);
+    this.zoomPunch = Math.max(this.zoomPunch, 0.08);
+    ps.attackCd = Math.max(ps.attackCd, 0.36);
+    ps.slashTimer = 0.28;
+    this.sound.playSlash();
+  }
+
   private castSkill(): void {
     if (this.skillCd > 0) return;
     this.aimTowardTarget();
@@ -2165,8 +2242,21 @@ export class KidapawanGameEngine {
       this.dashBuffered = false;
       this.executeDash();
     }
-    if (this.attackHeld && ps.attackCd <= 0) {
-      this.attackBuffered = true;
+    if (this.attackHeld) {
+      const chargeDef = CHARGE_ATTACKS[this.loadout.servantClass];
+      this.attackChargeTimer += dt;
+      if (this.attackChargeTimer >= chargeDef.holdSec && ps.attackCd <= 0) {
+        this.attackChargeTimer = 0;
+        this.attackBuffered = false;
+        this.castChargeAttack();
+      } else if (ps.attackCd <= 0 && this.attackChargeTimer < 0.16) {
+        this.attackBuffered = true;
+      } else if (this.attackChargeTimer > 0.22 && Math.random() < 0.35) {
+        const pp = this.playerRig.group.position;
+        this.particles.burst(pp.x, pp.y + 1.15, pp.z, chargeDef.color, 2, 3.2);
+      }
+    } else {
+      this.attackChargeTimer = 0;
     }
     if (this.attackBuffered) {
       this.attackBuffered = false;
