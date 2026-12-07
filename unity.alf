@@ -1,0 +1,20 @@
+name: Request Unity Activation File
+
+on:
+  workflow_dispatch:
+
+jobs:
+  request-activation:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Request Unity activation file
+        id: activation
+        uses: game-ci/unity-request-activation-file@v2
+        with:
+          unityVersion: 6000.0.44f1
+
+      - name: Upload .alf artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: unity-activation-file
+          path: ${{ steps.activation.outputs.alfPath }}
