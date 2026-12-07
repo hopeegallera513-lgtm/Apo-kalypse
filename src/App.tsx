@@ -1,10 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Backpack,
-  ChevronDown,
-  ChevronUp,
   Crosshair,
-  Map as MapIcon,
   Pause,
   Play,
   RotateCcw,
@@ -20,6 +17,7 @@ import {
 import { CharacterMenu, MenuTab } from './components/CharacterMenu';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ClassEmblem, ElementEmblem } from './components/GameEmblems';
+import { TitleSelectionStage } from './components/TitleSelectionStage';
 import { TouchControls } from './components/TouchControls';
 import {
   AccessibilitySettings,
@@ -31,12 +29,9 @@ import {
 } from './game/constants';
 import {
   CLASSES,
-  CLASS_ORDER,
   ELEMENTS,
-  ELEMENT_ORDER,
   ElementType,
   ServantClass,
-  combineMods,
 } from './game/loadout';
 import {
   LootToastItem,
@@ -98,7 +93,10 @@ function GameViewport() {
   const [servantClass, setServantClass] = useState<ServantClass>('saber');
   const [element, setElement] = useState<ElementType>('pyro');
   const [titleViewMode, setTitleViewMode] = useState<'hero' | 'map'>('hero');
-  const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [waveBanner, setWaveBanner] = useState<{ wave: number; subtitle: string } | null>(null);
+  const prevPhaseRef = useRef<GamePhase>('title');
+  const prevWaveRef = useRef<number>(1);
+  const waveBannerTimerRef = useRef<number | null>(null);
 
   const [rpg, setRpg] = useState<RpgState>(() => initialSave.rpg);
   const [bestScore, setBestScore] = useState<number>(() => initialSave.bestScore);
@@ -114,6 +112,39 @@ function GameViewport() {
     attempt: 0,
     safeMode: false,
   });
+
+  useEffect(() => {
+    return () => {
+      if (waveBannerTimerRef.current !== null) {
+        clearTimeout(waveBannerTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const showBanner = (wave: number, subtitle: string) => {
+      setWaveBanner({ wave, subtitle });
+      if (waveBannerTimerRef.current !== null) {
+        clearTimeout(waveBannerTimerRef.current);
+      }
+      waveBannerTimerRef.current = window.setTimeout(() => {
+        waveBannerTimerRef.current = null;
+        setWaveBanner(null);
+      }, 2400);
+    };
+
+    if (prevPhaseRef.current === 'title' && phase === 'playing') {
+      prevWaveRef.current = 1;
+      showBanner(1, `${CLASSES[servantClass].name} · ${ELEMENTS[element].name} — Defend Kidapawan Plaza`);
+    } else if (phase === 'playing' && hud.wave > prevWaveRef.current) {
+      prevWaveRef.current = hud.wave;
+      showBanner(hud.wave, hud.wave % 5 === 0 ? 'Boss Siege Incoming!' : 'Horde Intensity Increased');
+    } else if (phase === 'title' || phase === 'gameover') {
+      prevWaveRef.current = 1;
+      setWaveBanner(null);
+    }
+    prevPhaseRef.current = phase;
+  }, [phase, hud.wave, servantClass, element]);
 
   // Persist RPG, high scores, and accessibility settings automatically
   useEffect(() => {
@@ -267,10 +298,6 @@ function GameViewport() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat) return;
-      if (phaseRef.current === 'title' && e.code === 'KeyH') {
-        setDockCollapsed((prev) => !prev);
-        return;
-      }
       if (menuRef.current && (e.code === 'Escape' || e.code === 'KeyP')) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -290,8 +317,6 @@ function GameViewport() {
   const cls = CLASSES[servantClass];
   const el = ELEMENTS[element];
   const accent = el.color;
-  const preview = useMemo(() => combineMods(activeLoadout), [activeLoadout]);
-  const pct = (v: number) => `${v >= 1 ? '+' : ''}${Math.round((v - 1) * 100)}%`;
 
   const hpPercent = Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100));
   const hpColor = hpPercent > 55 ? 'bg-emerald-500' : hpPercent > 28 ? 'bg-amber-400' : 'bg-red-500';
@@ -374,6 +399,26 @@ function GameViewport() {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Cinematic Wave Start Banner */}
+      {waveBanner && phase === 'playing' && !menu && (
+        <div className="pointer-events-none fixed top-16 left-1/2 z-25 -translate-x-1/2 px-3">
+          <div
+            className="rounded-2xl border bg-stone-950/90 px-6 py-2.5 text-center shadow-2xl backdrop-blur-md"
+            style={{
+              borderColor: `${accent}99`,
+              boxShadow: `0 0 28px ${accent}44`,
+            }}
+          >
+            <div className="font-display text-sm font-extrabold tracking-[0.22em] uppercase sm:text-lg" style={{ color: accent }}>
+              WAVE {waveBanner.wave} · KIDAPAWAN PLAZA
+            </div>
+            <div className="mt-0.5 text-[11px] font-semibold tracking-wide text-stone-200 sm:text-xs">
+              {waveBanner.subtitle}
+            </div>
+          </div>
         </div>
       )}
 
@@ -673,191 +718,23 @@ function GameViewport() {
         />
       )}
 
-      {/* Title Screen: 100% Unobstructed 3D Servant & Kidapawan Plaza Showcase + Collapsible Bottom Dock */}
+      {/* Title Screen: 2-Phase 7-Servant Pedestal Lineup, 3D Energy Sphere & Elemental Focus */}
       {phase === 'title' && !fatalError && (
-        <div className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between p-3 sm:p-5">
-          {/* Top Perimeter Bar: Title Brand + Camera View Switcher */}
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="pointer-events-auto rounded-xl border border-stone-700/80 bg-stone-950/92 px-4 py-2.5 shadow-xl">
-              <h1 className="font-display text-balance text-lg font-extrabold tracking-wide text-stone-50 sm:text-2xl">
-                Kidapawan Plaza Survival
-              </h1>
-              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-stone-300">
-                <span className="font-mono-num text-amber-300">Career Lv.{rpg.charLevel}</span>
-                <span aria-hidden="true" className="text-stone-600">·</span>
-                <span className="font-mono-num">Best Wave {bestWave}</span>
-                <span aria-hidden="true" className="text-stone-600">·</span>
-                <span className="font-mono-num">High Score {bestScore.toLocaleString()}</span>
-              </div>
-            </div>
-
-            <div className="pointer-events-auto flex items-center gap-2">
-              <div className="flex items-center gap-1 rounded-xl border border-stone-700/80 bg-stone-950/92 p-1 shadow-xl">
-                <button
-                  type="button"
-                  onClick={() => setTitleViewMode('hero')}
-                  className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                    titleViewMode === 'hero'
-                      ? 'bg-amber-400 text-stone-950'
-                      : 'text-stone-300 hover:text-white'
-                  }`}
-                >
-                  <User className="h-3.5 w-3.5" />
-                  <span>Hero 3D</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTitleViewMode('map')}
-                  className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                    titleViewMode === 'map'
-                      ? 'bg-emerald-400 text-stone-950'
-                      : 'text-stone-300 hover:text-white'
-                  }`}
-                >
-                  <MapIcon className="h-3.5 w-3.5" />
-                  <span>Plaza Map</span>
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => engineRef.current?.toggleMute()}
-                aria-label={hud.isMuted ? 'Unmute Audio' : 'Mute Audio'}
-                className="flex h-11 w-11 items-center justify-center rounded-xl border border-stone-700/80 bg-stone-950/92 text-stone-200 shadow-xl transition-colors hover:bg-stone-800 shrink-0"
-              >
-                {hud.isMuted ? <VolumeX className="h-4 w-4 text-red-400" /> : <Volume2 className="h-4 w-4" />}
-              </button>
-            </div>
-          </div>
-
-          {/* Collapsible Bottom Control Dock */}
-          <div className="mx-auto flex w-full max-w-[980px] flex-col items-center">
-            <div className="pointer-events-auto mb-1.5 flex items-center gap-2">
-              <span className="hidden rounded-lg border border-stone-700/70 bg-stone-950/88 px-2.5 py-1 text-[11px] text-stone-300 sm:inline-block">
-                {titleViewMode === 'hero'
-                  ? 'Drag character horizontally to inspect 360° · Click any Class or Element to preview live'
-                  : 'Drag across viewport to pan around Kidapawan City Plaza & landmarks · Scroll to zoom'}
-              </span>
-              <button
-                type="button"
-                onClick={() => setDockCollapsed((prev) => !prev)}
-                className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-stone-700/80 bg-stone-950/92 px-3 py-1 text-xs font-semibold text-stone-200 shadow-lg transition-colors hover:border-amber-400/60 hover:text-white whitespace-nowrap shrink-0"
-              >
-                {dockCollapsed ? (
-                  <>
-                    <ChevronUp className="h-3.5 w-3.5 text-amber-400" />
-                    <span>Show Loadout [H]</span>
-                  </>
-                ) : (
-                  <>
-                    <ChevronDown className="h-3.5 w-3.5 text-stone-400" />
-                    <span>Hide Dock [H]</span>
-                  </>
-                )}
-              </button>
-            </div>
-
-            {!dockCollapsed && (
-              <div className="pointer-events-auto w-full rounded-2xl border border-stone-700/90 bg-stone-950/94 p-3 shadow-2xl sm:p-4">
-                {/* 7 Servant Class Selector Strip */}
-                <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-7 sm:gap-2">
-                  {CLASS_ORDER.map((id) => {
-                    const c = CLASSES[id];
-                    const sel = servantClass === id;
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => handleSelectClass(id)}
-                        aria-pressed={sel}
-                        style={
-                          sel
-                            ? {
-                                borderColor: accent,
-                                backgroundColor: `${accent}24`,
-                              }
-                            : undefined
-                        }
-                        className={`flex min-h-[54px] flex-col justify-between rounded-xl border px-2.5 py-2 text-left transition-transform active:scale-95 ${
-                          sel
-                            ? 'text-stone-50 shadow-md'
-                            : 'border-stone-800 bg-stone-900/90 text-stone-300 hover:border-stone-600 hover:text-stone-100'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="font-display text-xs font-bold tracking-wide sm:text-sm whitespace-nowrap">
-                            {c.name}
-                          </span>
-                          <span style={{ color: sel ? accent : '#a8a29e' }}>
-                            <ClassEmblem servantClass={id} className="h-3.5 w-3.5 shrink-0" />
-                          </span>
-                        </div>
-                        <div className="mt-1 truncate text-[10px] text-stone-400">
-                          {c.weaponName}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Element Row + Selected Class Spec + Primary Start Button */}
-                <div className="mt-2.5 flex flex-col gap-2.5 border-t border-stone-800/90 pt-2.5 lg:flex-row lg:items-center lg:justify-between">
-                  {/* 7 Elements */}
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {ELEMENT_ORDER.map((id) => {
-                      const e = ELEMENTS[id];
-                      const sel = element === id;
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => handleSelectElement(id)}
-                          aria-pressed={sel}
-                          style={{
-                            borderColor: sel ? e.color : undefined,
-                            backgroundColor: sel ? `${e.color}28` : undefined,
-                          }}
-                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-stone-800 bg-stone-900/90 px-2.5 py-1.5 text-xs font-semibold text-stone-200 transition-transform hover:border-stone-600 active:scale-95 whitespace-nowrap shrink-0"
-                        >
-                          <span style={{ color: e.color }}>
-                            <ElementEmblem element={id} className="h-3.5 w-3.5" />
-                          </span>
-                          <span>{e.name}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Selected Spec Readout & Start Action */}
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between lg:justify-end lg:gap-4">
-                    <div className="min-w-0 text-xs">
-                      <div className="flex flex-wrap items-center gap-1.5 font-semibold text-stone-100">
-                        <span className="font-display text-sm font-bold" style={{ color: accent }}>
-                          {cls.name} · {el.name}
-                        </span>
-                        <span aria-hidden="true" className="text-stone-600">·</span>
-                        <span className="text-stone-300">{cls.role}</span>
-                      </div>
-                      <div className="mt-0.5 font-mono-num text-[11px] text-stone-400">
-                        HP {pct(preview.hp)} · DMG {pct(preview.damage)} · SPD {pct(preview.speed)} · RNG {pct(preview.range)}
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={startWithLoadout}
-                      style={{ backgroundColor: accent }}
-                      className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl px-6 py-2.5 font-display text-sm font-extrabold text-stone-950 shadow-lg transition-transform hover:brightness-105 active:scale-95 whitespace-nowrap shrink-0"
-                    >
-                      <Play className="h-4 w-4 fill-current" />
-                      <span>Start Survival</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
+        <TitleSelectionStage
+          servantClass={servantClass}
+          element={element}
+          titleViewMode={titleViewMode}
+          onTitleViewModeChange={setTitleViewMode}
+          isMuted={hud.isMuted}
+          onToggleMute={() => engineRef.current?.toggleMute()}
+          charLevel={rpg.charLevel}
+          bestWave={bestWave}
+          bestScore={bestScore}
+          onSelectClass={handleSelectClass}
+          onSelectElement={handleSelectElement}
+          onStartRun={startWithLoadout}
+          reducedMotion={accessibility.reducedMotion}
+        />
       )}
 
       {/* Level-Up Perk Selection Modal */}

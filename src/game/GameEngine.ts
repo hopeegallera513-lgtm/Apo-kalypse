@@ -59,6 +59,7 @@ import {
   ResourceRegistry,
 } from './materials';
 import { buildKidapawanWorld } from './worldBuilder';
+import { createEnergySphereShaderMaterial } from './shaders';
 
 // Precompute outward edge normals for the rotated Kidapawan City Plaza polygon
 interface PlazaEdge {
@@ -260,6 +261,14 @@ export class KidapawanGameEngine {
   private menuOrbitBlend = 0;
   private titleHeroYawOffset = 0;
   private titleMapPan = { x: 4, z: 12 };
+  private summonStageGroup!: THREE.Group;
+  private summonSphereMesh!: THREE.Mesh;
+  private summonSphereMat!: THREE.ShaderMaterial;
+  private summonRingInnerMat!: THREE.MeshBasicMaterial;
+  private summonRingOuterMat!: THREE.MeshBasicMaterial;
+  private summonOuterRunes!: THREE.Mesh;
+  private startBurstTimer = 0;
+  private startCameraPullTimer = 0;
 
   private hitstopTimer = 0;
   private trauma = 0;
@@ -472,8 +481,12 @@ export class KidapawanGameEngine {
         0.1,
         460
       );
-      this.camera.zoom = 1.56;
-      _camTarget.set(-12.2, 1.15, 12.2);
+      this.camera.zoom = 3.15;
+      _camTarget.set(
+        PLAZA_SPAWN_X,
+        getGroundElevation(PLAZA_SPAWN_X, PLAZA_SPAWN_Z) + 1.28,
+        PLAZA_SPAWN_Z
+      );
       this.camera.position.copy(_camTarget).add(_isoOffset);
       this.camera.lookAt(_camTarget);
       this.camera.updateProjectionMatrix();
@@ -512,14 +525,89 @@ export class KidapawanGameEngine {
       this.lods = world.lods;
       this.updateWorldFn = world.updateWorld;
 
+      const spawnGroundY = getGroundElevation(PLAZA_SPAWN_X, PLAZA_SPAWN_Z);
       this.playerRig = createPlayerRig(this.palette, this.registry);
-      this.playerRig.group.position.set(
-        PLAZA_SPAWN_X,
-        getGroundElevation(PLAZA_SPAWN_X, PLAZA_SPAWN_Z),
-        PLAZA_SPAWN_Z
-      );
+      this.playerRig.group.position.set(PLAZA_SPAWN_X, spawnGroundY + 0.24, PLAZA_SPAWN_Z);
       this.playerRig.group.rotation.y = -Math.PI * 0.25;
       this.scene.add(this.playerRig.group);
+
+      this.summonStageGroup = new THREE.Group();
+      this.summonStageGroup.position.set(PLAZA_SPAWN_X, spawnGroundY, PLAZA_SPAWN_Z);
+
+      const baseMat = this.registry.trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x292524, metalness: 0.78, roughness: 0.28 })
+      );
+      const topMat = this.registry.trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x57534e, metalness: 0.82, roughness: 0.22 })
+      );
+      const baseMesh = new THREE.Mesh(
+        this.registry.trackGeo(new THREE.CylinderGeometry(1.62, 1.78, 0.16, 40)),
+        baseMat
+      );
+      baseMesh.position.y = 0.08;
+      baseMesh.receiveShadow = true;
+      baseMesh.castShadow = true;
+      this.summonStageGroup.add(baseMesh);
+
+      const topMesh = new THREE.Mesh(
+        this.registry.trackGeo(new THREE.CylinderGeometry(1.32, 1.44, 0.1, 40)),
+        topMat
+      );
+      topMesh.position.y = 0.19;
+      topMesh.receiveShadow = true;
+      topMesh.castShadow = true;
+      this.summonStageGroup.add(topMesh);
+
+      const elemHex = ELEMENTS[this.loadout.element].hex;
+      this.summonRingInnerMat = this.registry.trackMat(
+        new THREE.MeshBasicMaterial({
+          color: elemHex,
+          transparent: true,
+          opacity: 0.85,
+          side: THREE.DoubleSide,
+        })
+      );
+      const innerRing = new THREE.Mesh(
+        this.registry.trackGeo(new THREE.RingGeometry(1.16, 1.28, 48).rotateX(-Math.PI / 2)),
+        this.summonRingInnerMat
+      );
+      innerRing.position.y = 0.245;
+      this.summonStageGroup.add(innerRing);
+
+      this.summonRingOuterMat = this.registry.trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: 0.52,
+          side: THREE.DoubleSide,
+        })
+      );
+      this.summonOuterRunes = new THREE.Mesh(
+        this.registry.trackGeo(new THREE.RingGeometry(1.92, 2.18, 6, 1).rotateX(-Math.PI / 2)),
+        this.summonRingOuterMat
+      );
+      this.summonOuterRunes.position.y = 0.04;
+      this.summonStageGroup.add(this.summonOuterRunes);
+
+      const outerHalo = new THREE.Mesh(
+        this.registry.trackGeo(new THREE.RingGeometry(2.24, 2.34, 48).rotateX(-Math.PI / 2)),
+        this.summonRingOuterMat
+      );
+      outerHalo.position.y = 0.035;
+      this.summonStageGroup.add(outerHalo);
+
+      this.summonSphereMat = this.registry.trackMat(
+        createEnergySphereShaderMaterial(0x7dd3fc, elemHex)
+      );
+      this.summonSphereMesh = new THREE.Mesh(
+        this.registry.trackGeo(new THREE.SphereGeometry(1.46, 40, 28)),
+        this.summonSphereMat
+      );
+      this.summonSphereMesh.position.y = 1.34;
+      this.summonSphereMesh.renderOrder = 6;
+      this.summonStageGroup.add(this.summonSphereMesh);
+
+      this.scene.add(this.summonStageGroup);
 
       this.targetReticle = createTargetReticle(this.registry);
       this.scene.add(this.targetReticle.group);
@@ -594,6 +682,12 @@ export class KidapawanGameEngine {
     this.camera.updateProjectionMatrix();
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.getMaxDpr()));
     this.renderer.setSize(width, height);
+    if (this.scene && this.camera && !this.contextLost) {
+      const gl = this.renderer.getContext();
+      if (!gl.isContextLost()) {
+        this.renderer.render(this.scene, this.camera);
+      }
+    }
   }
 
   private handleWindowBlur(): void {
@@ -825,8 +919,15 @@ export class KidapawanGameEngine {
       this.phase === 'playing' || this.phase === 'paused' || this.phase === 'levelup'
         ? Math.min(this.playerState.maxHp, this.playerState.maxHp * ratio)
         : this.playerState.maxHp;
-    this.playerRig.slashMat.color.setHex(ELEMENTS[this.loadout.element].hex);
-    this.playerRig.setWeaponClass(this.loadout.servantClass, ELEMENTS[this.loadout.element].hex, this.loadout.element);
+    const elemHex = ELEMENTS[this.loadout.element].hex;
+    this.playerRig.slashMat.color.setHex(elemHex);
+    this.playerRig.setWeaponClass(this.loadout.servantClass, elemHex, this.loadout.element);
+    if (this.summonSphereMat) {
+      this.summonSphereMat.uniforms.uAccentColor.value.setHex(elemHex);
+    }
+    if (this.summonRingInnerMat) {
+      this.summonRingInnerMat.color.setHex(elemHex);
+    }
     this.syncHud(true);
   }
 
@@ -849,9 +950,35 @@ export class KidapawanGameEngine {
   public startGame(loadout?: Loadout): void {
     if (loadout) this.setLoadout(loadout);
     this.sound.unlock();
-    this.camera.zoom = this.baseZoom;
-    this.camera.updateProjectionMatrix();
     this.resetRun();
+    this.playerState.invulnTimer = 2.2;
+
+    if (this.reducedMotion) {
+      this.camera.zoom = this.baseZoom;
+      this.camera.updateProjectionMatrix();
+      this.startBurstTimer = 0.01;
+      this.startCameraPullTimer = 0;
+    } else {
+      this.camera.zoom = 3.15;
+      this.camera.updateProjectionMatrix();
+      this.startBurstTimer = 0.75;
+      this.startCameraPullTimer = 1.25;
+      this.trauma = Math.min(1, this.trauma + 0.28);
+    }
+
+    const chain = ATTACK_CHAINS[this.loadout.servantClass];
+    const clip = chain[chain.length - 1] ?? chain[0];
+    if (clip) {
+      this.playerRig.playAttackClip(clip.animClip, 0.52);
+    }
+    this.sound.playSlash();
+
+    const elemHex = ELEMENTS[this.loadout.element].hex;
+    const spawnY = getGroundElevation(PLAZA_SPAWN_X, PLAZA_SPAWN_Z);
+    this.particles.burst(PLAZA_SPAWN_X, spawnY + 1.3, PLAZA_SPAWN_Z, elemHex, 36, 9.5);
+    this.particles.burst(PLAZA_SPAWN_X, spawnY + 1.1, PLAZA_SPAWN_Z, 0xe0f2fe, 20, 7.0);
+    this.spawnFx('ring', PLAZA_SPAWN_X, PLAZA_SPAWN_Z, 0, 1.3, 9.5, elemHex, 0.58);
+
     this.setPhase('playing');
   }
 
@@ -872,6 +999,12 @@ export class KidapawanGameEngine {
   public restartGame(): void {
     this.sound.unlock();
     this.resetRun();
+    this.playerState.invulnTimer = 1.8;
+    this.startBurstTimer = 0;
+    this.startCameraPullTimer = 0;
+    if (this.summonStageGroup) {
+      this.summonStageGroup.visible = false;
+    }
     this.setPhase('playing');
   }
 
@@ -2804,42 +2937,84 @@ export class KidapawanGameEngine {
       dt
     );
 
+    if (this.summonSphereMat) {
+      this.summonSphereMat.uniforms.uTime.value = this.elapsed;
+    }
+
     if (this.phase === 'title') {
+      const heroMode = this.titleViewMode === 'hero';
+      const spawnGroundY = getGroundElevation(PLAZA_SPAWN_X, PLAZA_SPAWN_Z);
+      this.playerRig.group.position.y = spawnGroundY + (heroMode ? 0.24 : 0);
       this.playerRig.updateAnimation(dt, 0, false);
       this.playerRig.elementalAuraGroup.rotation.y += dt * 1.6;
       this.playerRig.elementalAuraGroup.position.y = 1.42 + Math.sin(this.elapsed * 3.0) * 0.08;
       this.playerRig.group.rotation.y =
         -Math.PI * 0.25 + this.titleHeroYawOffset + Math.sin(this.elapsed * 0.75) * 0.08;
 
-      const targetTitleZoom =
-        this.titleViewMode === 'hero'
-          ? 1.56
-          : THREE.MathUtils.clamp(this.baseZoom * 0.72, MIN_ZOOM, MAX_ZOOM);
+      if (this.summonStageGroup) {
+        this.summonStageGroup.visible = heroMode;
+        this.summonSphereMesh.scale.setScalar(1 + Math.sin(this.elapsed * 2.2) * 0.015);
+        this.summonSphereMat.uniforms.uBurstProgress.value = 0;
+        this.summonOuterRunes.rotation.z = this.elapsed * 0.35;
+      }
+
+      const targetTitleZoom = heroMode
+        ? 3.15
+        : THREE.MathUtils.clamp(this.baseZoom * 0.72, MIN_ZOOM, MAX_ZOOM);
       const nextTitleZoom = THREE.MathUtils.damp(this.camera.zoom, targetTitleZoom, 7.5, dt);
       if (Math.abs(this.camera.zoom - nextTitleZoom) > 0.0005) {
         this.camera.zoom = nextTitleZoom;
         this.camera.updateProjectionMatrix();
       }
-    } else if (this.characterFocus || this.menuOrbitBlend > 0.002) {
-      const targetMenuZoom = this.characterFocus ? 2.95 : this.baseZoom;
-      const nextMenuZoom = THREE.MathUtils.damp(this.camera.zoom, targetMenuZoom, 8.0, dt);
-      if (Math.abs(this.camera.zoom - nextMenuZoom) > 0.0005) {
-        this.camera.zoom = nextMenuZoom;
-        this.camera.updateProjectionMatrix();
+    } else {
+      if (this.summonStageGroup) {
+        if (this.startBurstTimer > 0) {
+          this.startBurstTimer = Math.max(0, this.startBurstTimer - dt);
+          const p = 1 - this.startBurstTimer / 0.75;
+          this.summonStageGroup.visible = true;
+          this.summonSphereMesh.scale.setScalar(1 + p * 2.6);
+          this.summonSphereMat.uniforms.uBurstProgress.value = p;
+          if (this.startBurstTimer <= 0) {
+            this.summonStageGroup.visible = false;
+            this.summonSphereMesh.scale.setScalar(1);
+          }
+        } else {
+          this.summonStageGroup.visible = false;
+        }
       }
-    } else if (this.zoomPunch > 0.001) {
-      // Dynamic zoom punch recovery (real-time exponential decay)
-      this.zoomPunch *= Math.exp(-9 * dt);
-      const effZoom = THREE.MathUtils.clamp(this.baseZoom + (this.reducedMotion ? 0 : this.zoomPunch), MIN_ZOOM, MAX_ZOOM + 0.2);
-      if (Math.abs(this.camera.zoom - effZoom) > 0.0005) {
-        this.camera.zoom = effZoom;
-        this.camera.updateProjectionMatrix();
-      }
-    } else if (this.zoomPunch !== 0) {
-      this.zoomPunch = 0;
-      if (this.camera.zoom !== this.baseZoom) {
-        this.camera.zoom = this.baseZoom;
-        this.camera.updateProjectionMatrix();
+
+      if (this.characterFocus || this.menuOrbitBlend > 0.002) {
+        const targetMenuZoom = this.characterFocus ? 2.95 : this.baseZoom;
+        const nextMenuZoom = THREE.MathUtils.damp(this.camera.zoom, targetMenuZoom, 8.0, dt);
+        if (Math.abs(this.camera.zoom - nextMenuZoom) > 0.0005) {
+          this.camera.zoom = nextMenuZoom;
+          this.camera.updateProjectionMatrix();
+        }
+      } else if (this.startCameraPullTimer > 0) {
+        this.startCameraPullTimer = Math.max(0, this.startCameraPullTimer - dt);
+        const pulledZoom = THREE.MathUtils.damp(this.camera.zoom, this.baseZoom, 4.2, dt);
+        if (Math.abs(this.camera.zoom - pulledZoom) > 0.0005) {
+          this.camera.zoom = pulledZoom;
+          this.camera.updateProjectionMatrix();
+        } else {
+          this.camera.zoom = this.baseZoom;
+          this.camera.updateProjectionMatrix();
+          this.startCameraPullTimer = 0;
+        }
+      } else if (this.zoomPunch > 0.001) {
+        // Dynamic zoom punch recovery (real-time exponential decay)
+        this.zoomPunch *= Math.exp(-9 * dt);
+        const effZoom = THREE.MathUtils.clamp(this.baseZoom + (this.reducedMotion ? 0 : this.zoomPunch), MIN_ZOOM, MAX_ZOOM + 0.2);
+        if (Math.abs(this.camera.zoom - effZoom) > 0.0005) {
+          this.camera.zoom = effZoom;
+          this.camera.updateProjectionMatrix();
+        }
+      } else if (this.zoomPunch !== 0) {
+        this.zoomPunch = 0;
+        if (this.camera.zoom !== this.baseZoom) {
+          this.camera.zoom = this.baseZoom;
+          this.camera.updateProjectionMatrix();
+        }
       }
     }
 
@@ -2847,9 +3022,9 @@ export class KidapawanGameEngine {
     if (this.phase === 'title') {
       if (this.titleViewMode === 'hero') {
         _projVec.set(
-          -12.2 + Math.sin(this.elapsed * 0.28) * 0.8,
-          1.15,
-          12.2 + Math.cos(this.elapsed * 0.28) * 0.8
+          PLAZA_SPAWN_X,
+          getGroundElevation(PLAZA_SPAWN_X, PLAZA_SPAWN_Z) + 1.22,
+          PLAZA_SPAWN_Z
         );
       } else {
         _projVec.set(
