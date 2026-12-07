@@ -1,4 +1,5 @@
-export type GamePhase = 'title' | 'playing' | 'paused' | 'levelup' | 'gameover' | 'victory';
+export type GamePhase = 'title' | 'playing' | 'paused' | 'gameover' | 'victory';
+export type PlayZone = 'park_lobby' | 'combat_zone';
 
 export type ZombieKind = 'shambler' | 'stalker' | 'bloat' | 'husk' | 'shrieker' | 'boss';
 export type EnemyTier = 'runt' | 'standard' | 'alpha' | 'boss';
@@ -22,6 +23,10 @@ export interface ActiveBossHud {
   subtitle: string;
   hp: number;
   maxHp: number;
+  poise: number;
+  maxPoise: number;
+  isBroken: boolean;
+  breakRemainingSec: number;
   color: string;
 }
 
@@ -65,26 +70,58 @@ export interface ActivePerkSummary {
   category: 'offense' | 'defense' | 'utility' | 'elemental';
 }
 
+export interface CompassMarkerHud {
+  title: string;
+  landmark: string;
+  progress: number;
+  target: number;
+  completed: boolean;
+  distanceM: number;
+  dirDeg: number;
+  remainingSec?: number;
+}
+
 export interface HudSnapshot {
   hp: number;
   maxHp: number;
+  stamina: number;
+  maxStamina: number;
+  isExhausted: boolean;
+  counterReadySec: number;
+  finisherReady: boolean;
+  classGauge: number;
+  classGaugeMax: number;
+  classGaugeLabel: string;
+  overdriveActiveSec: number;
+
   kills: number;
   score: number;
   combo: number;
   comboRank: string;
   comboMult: number;
-  level: number;
-  exp: number;
-  expToNext: number;
   wave: number;
   totalWaves: number;
   waveName: string;
   waveRemaining: number;
   waveTotal: number;
   waveBreatherSec: number;
+  waveCleared: boolean;
   streetZombies: number;
+
+  activeZone: PlayZone;
   inPlaza: boolean;
   zoneLabel: string;
+  nearFountain: boolean;
+  nearExitPortal: boolean;
+  nearReturnPortal: boolean;
+  returnPortalActive: boolean;
+  zoneTransitionAlpha: number;
+
+  bankedExp: number;
+  apoShards: number;
+  radiantShards: number;
+  fountainVisualTier: number;
+
   dashCooldownRatio: number; // 0 = ready, 1 = full cooldown
   dashCooldownSec: number;
   attackCooldownRatio: number;
@@ -105,6 +142,8 @@ export interface HudSnapshot {
   isHardLocked: boolean;
   lockedTargetName: string;
   activeBoss: ActiveBossHud | null;
+  activeBounty: CompassMarkerHud | null;
+  activeWorldEvent: CompassMarkerHud | null;
 }
 
 // Expanded Kidapawan City Plaza District bounds (meters, fountain = 0,0)
@@ -124,6 +163,12 @@ export const PLAZA_POLYGON: ReadonlyArray<readonly [number, number]> = [
   [-52, 49.5],
 ];
 
+// Park Lobby & Combat Zone Portals / Interactables
+export const PARK_FOUNTAIN_POS = { x: 0, z: 0, interactRadius: 15.2 } as const;
+export const PARK_EXIT_PORTAL = { x: -49.2, z: 0, radius: 4.2 } as const;
+export const COMBAT_SPAWN_POS = { x: -68, z: 0 } as const;
+export const COMBAT_RETURN_PORTAL = { x: -57.2, z: 0, radius: 4.2 } as const;
+
 // True North reference yaw (-28 deg relative to +X = ESE along Tomas Claudio St)
 export const TRUE_NORTH_YAW_RAD = (-28 * Math.PI) / 180;
 
@@ -139,10 +184,21 @@ export const MAX_FRAME_DT = 0.05;
 export const PLAYER_SPEED = 20;
 export const PLAYER_DASH_SPEED = 44;
 export const PLAYER_DASH_DURATION = 0.16;
-export const PLAYER_DASH_COOLDOWN = 1.15;
+export const PLAYER_DASH_COOLDOWN = 0.95;
 export const PLAYER_RADIUS = 0.85;
 export const PLAYER_MAX_HP = 100;
-export const PLAZA_HEAL_RATE = 8.5; // HP per second inside Safe Zone
+export const PLAZA_HEAL_RATE = 14.0; // HP per second inside Park Lobby Safe Zone
+
+// Stamina, Perfect Dodge & Poise Break tuning
+export const STAMINA_BASE_MAX = 100;
+export const STAMINA_REGEN_PER_SEC = 28;
+export const STAMINA_EXHAUSTED_REGEN_MULT = 0.65;
+export const STAMINA_DODGE_COST = 24;
+export const STAMINA_CHARGE_COST = 24;
+export const PERFECT_DODGE_WINDOW_SEC = 0.42;
+export const SLOWMO_DURATION_SEC = 0.35;
+export const COUNTER_WINDOW_SEC = 1.6;
+export const POISE_BREAK_DURATION_SEC = 4.0;
 
 export const ATTACK_COOLDOWN = 0.34;
 export const ATTACK_RANGE = 5.6;

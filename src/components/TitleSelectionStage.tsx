@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Play, Shuffle, Volume2, VolumeX } from 'lucide-react';
+import { Cloud, LogIn, LogOut, Play, Shuffle, Volume2, VolumeX } from 'lucide-react';
 import {
   CLASS_ORDER,
   CLASSES,
@@ -17,13 +17,15 @@ interface TitleSelectionStageProps {
   onTitleViewModeChange: (mode: 'hero' | 'map') => void;
   isMuted: boolean;
   onToggleMute: () => void;
-  charLevel: number;
   bestWave: number;
   bestScore: number;
   onSelectClass: (id: ServantClass) => void;
   onSelectElement: (id: ElementType) => void;
   onStartRun: () => void;
   reducedMotion?: boolean;
+  userDisplayName?: string | null;
+  onSignInGoogle?: () => void;
+  onSignOut?: () => void;
 }
 
 const CLASS_STYLE: Record<
@@ -81,8 +83,6 @@ const CLASS_STYLE: Record<
 
 const LEFT_CLASSES: ServantClass[] = ['saber', 'archer', 'lancer', 'rider'];
 const RIGHT_CLASSES: ServantClass[] = ['caster', 'assassin', 'berserker'];
-
-// Semicircular halo angles (degrees): lower-left -> top-center -> lower-right
 const ORB_ANGLES_DEG = [202, 165, 128, 90, 52, 15, -22];
 
 function ClassCrestWatermark({ servantClass, stroke }: { servantClass: ServantClass; stroke: string }) {
@@ -97,9 +97,7 @@ function ClassCrestWatermark({ servantClass, stroke }: { servantClass: ServantCl
       {servantClass === 'caster' && (
         <circle cx="60" cy="76" r="24" fill="none" stroke={stroke} strokeWidth="1.4" />
       )}
-      {servantClass === 'saber' && (
-        <path d="M60 18 V138 M44 46 H76" stroke={stroke} strokeWidth="1.6" />
-      )}
+      {servantClass === 'saber' && <path d="M60 18 V138 M44 46 H76" stroke={stroke} strokeWidth="1.6" />}
       {servantClass === 'rider' && (
         <path d="M22 150 L48 36 M98 150 L72 36 M60 22 V150" stroke={stroke} strokeWidth="1.2" />
       )}
@@ -113,13 +111,17 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
   titleViewMode,
   isMuted,
   onToggleMute,
+  bestWave,
+  bestScore,
   onSelectClass,
   onSelectElement,
   onStartRun,
   reducedMotion = false,
+  userDisplayName,
+  onSignInGoogle,
+  onSignOut,
 }) => {
   const [selectionStep, setSelectionStep] = useState<'class' | 'element'>('class');
-
   const accent = ELEMENTS[element].color;
 
   useEffect(() => {
@@ -127,11 +129,8 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
       if (e.repeat) return;
       if (e.code === 'Enter' && titleViewMode === 'hero') {
         e.preventDefault();
-        if (selectionStep === 'class') {
-          setSelectionStep('element');
-        } else {
-          onStartRun();
-        }
+        if (selectionStep === 'class') setSelectionStep('element');
+        else onStartRun();
       } else if (e.code === 'Escape' && selectionStep === 'element') {
         setSelectionStep('class');
       }
@@ -170,12 +169,12 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
           isSel
             ? 'scale-[1.03]'
             : dimmedInPhase2
-            ? 'opacity-80 hover:opacity-100 hover:-translate-y-0.5'
+            ? 'opacity-80 hover:-translate-y-0.5 hover:opacity-100'
             : 'opacity-95 hover:-translate-y-0.5'
         }`}
       >
         <div
-          className="relative flex w-full flex-1 min-h-0 flex-col overflow-hidden rounded-t-xl border shadow-2xl"
+          className="relative flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-t-xl border shadow-2xl"
           style={{
             background: st.bgGradient,
             borderColor: isSel ? accent : `${st.borderAccent}66`,
@@ -186,18 +185,14 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
         >
           <ClassCrestWatermark servantClass={id} stroke={st.crestStroke} />
           <div className="relative z-10 flex items-center justify-between px-2 pt-1.5">
-            <span
-              className={`font-display text-[11px] font-bold tracking-wide drop-shadow sm:text-sm ${
-                isSel ? 'text-white' : 'text-stone-100'
-              }`}
-            >
+            <span className={`font-display text-[11px] font-bold tracking-wide drop-shadow sm:text-sm ${isSel ? 'text-white' : 'text-stone-100'}`}>
               {c.name}
             </span>
             <span style={{ color: isSel ? accent : st.crestStroke }}>
               <ClassEmblem servantClass={id} className="h-3.5 w-3.5" />
             </span>
           </div>
-          <div className="relative z-10 flex-1 min-h-0 w-full overflow-hidden">
+          <div className="relative z-10 min-h-0 w-full flex-1 overflow-hidden">
             <img
               src={`/portraits/${id}.png`}
               alt={c.name}
@@ -221,14 +216,47 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
 
   return (
     <div className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between gap-1.5 p-2 sm:gap-2.5 sm:p-4">
-      {/* Top Perimeter Bar: Audio Mute */}
-      <div className="relative z-40 flex items-center justify-end gap-2">
+      {/* Top Perimeter Bar: Cloud Account + Audio Mute */}
+      <div className="relative z-40 flex items-center justify-between gap-2">
+        <div className="pointer-events-auto flex items-center gap-2">
+          {userDisplayName ? (
+            <div className="flex min-h-[44px] items-center gap-2 rounded-xl border border-sky-500/40 bg-stone-950/92 px-3 text-xs text-stone-200 shadow-lg">
+              <Cloud className="h-4 w-4 text-sky-300" />
+              <span className="max-w-[140px] truncate font-semibold">{userDisplayName}</span>
+              <span className="hidden font-mono-num text-[10px] text-amber-300 sm:inline">
+                W{bestWave} · {bestScore.toLocaleString()}
+              </span>
+              {onSignOut && (
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  aria-label="Sign Out"
+                  className="ml-1 rounded-lg border border-stone-700 bg-stone-900 p-1.5 text-stone-300 hover:bg-stone-800"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          ) : (
+            onSignInGoogle && (
+              <button
+                type="button"
+                onClick={onSignInGoogle}
+                className="flex min-h-[44px] items-center gap-1.5 rounded-xl border border-sky-400/50 bg-stone-950/92 px-3 text-xs font-bold text-sky-200 shadow-lg transition hover:bg-stone-900 active:scale-95"
+              >
+                <LogIn className="h-4 w-4 text-sky-300" />
+                <span>Sign in with Google</span>
+              </button>
+            )
+          )}
+        </div>
+
         <div className="pointer-events-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={onToggleMute}
             aria-label={isMuted ? 'Unmute Audio' : 'Mute Audio'}
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-stone-600/80 bg-stone-950/88 text-stone-200 shadow-xl backdrop-blur-md transition-colors hover:bg-stone-800 focus-visible:outline-2 focus-visible:outline-amber-300 sm:h-11 sm:w-11"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-stone-600/80 bg-stone-950/92 text-stone-200 shadow-xl transition-colors hover:bg-stone-800 focus-visible:outline-2 focus-visible:outline-amber-300"
           >
             {isMuted ? <VolumeX className="h-4 w-4 text-red-400" /> : <Volume2 className="h-4 w-4" />}
           </button>
@@ -239,12 +267,12 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
       {titleViewMode === 'hero' ? (
         <>
           <div className="pointer-events-none flex min-h-0 flex-1 items-center justify-between gap-2 sm:gap-4">
-            {/* Left Flanking Wing: 4 Knight/Scout Classes (2x2 Grid) */}
+            {/* Left Flanking Wing */}
             <div className="grid h-full max-h-[520px] w-[31%] max-w-[370px] min-w-[200px] grid-cols-2 grid-rows-2 gap-1.5 sm:gap-2.5">
               {LEFT_CLASSES.map((id) => renderPedestalCard(id))}
             </div>
 
-            {/* Center Open 3D Stage (100% Unobstructed Hero + Energy Sphere + Phase 2 Elemental Halo) */}
+            {/* Center Open 3D Stage */}
             <div
               className="pointer-events-none relative flex h-full flex-1 items-center justify-center"
               style={
@@ -267,14 +295,11 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
                         key={id}
                         type="button"
                         onClick={() => {
-                          if (isSel) {
-                            onStartRun();
-                          } else {
-                            onSelectElement(id);
-                          }
+                          if (isSel) onStartRun();
+                          else onSelectElement(id);
                         }}
                         aria-pressed={isSel}
-                        aria-label={isSel ? `Confirm ${e.name} and start run` : `Select ${e.name} element: ${e.description}`}
+                        aria-label={isSel ? `Confirm ${e.name} and enter Park Lobby` : `Select ${e.name} element: ${e.description}`}
                         style={{
                           transform: `translate(calc(-50% + var(--orb-r) * ${cos}), calc(-50% + var(--orb-r) * ${negSin})) scale(${isSel ? 1.15 : 1})`,
                           background: `radial-gradient(circle at 32% 30%, #ffffffdd 0%, ${e.color}ee 45%, #09090b 100%)`,
@@ -283,7 +308,7 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
                             ? `0 0 28px ${e.color}, 0 0 12px #ffffffaa`
                             : `0 0 16px ${e.color}88`,
                         }}
-                        className={`pointer-events-auto absolute top-0 left-0 flex h-[44px] w-[44px] items-center justify-center rounded-full border-2 text-white transition-all duration-300 hover:scale-110 active:scale-95 focus-visible:outline-2 focus-visible:outline-white sm:h-[52px] sm:w-[52px] ${
+                        className={`pointer-events-auto absolute top-0 left-0 flex h-[46px] w-[46px] items-center justify-center rounded-full border-2 text-white transition-all duration-300 hover:scale-110 active:scale-95 focus-visible:outline-2 focus-visible:outline-white sm:h-[52px] sm:w-[52px] ${
                           isSel && !reducedMotion ? 'ring-2 ring-white/70' : ''
                         }`}
                       >
@@ -296,30 +321,22 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
               )}
             </div>
 
-            {/* Right Flanking Wing: 3 Extra/Cavalry Classes + Random Summon Card (2x2 Grid) */}
+            {/* Right Flanking Wing */}
             <div className="grid h-full max-h-[520px] w-[31%] max-w-[370px] min-w-[200px] grid-cols-2 grid-rows-2 gap-1.5 sm:gap-2.5">
               {RIGHT_CLASSES.map((id) => renderPedestalCard(id))}
 
-              {/* Random / Fate Roll Card */}
               <button
                 type="button"
                 onClick={handleRandomLoadout}
                 aria-label="Randomize Servant Class and Element"
                 className="pointer-events-auto group flex h-full min-h-0 flex-col items-center opacity-90 transition-all duration-300 hover:-translate-y-0.5 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-amber-300"
               >
-                <div
-                  className="relative flex w-full flex-1 min-h-0 flex-col items-center justify-center overflow-hidden rounded-t-xl border border-amber-400/35 bg-gradient-to-b from-stone-800/90 via-stone-900/95 to-stone-950 p-2 text-center shadow-2xl"
-                >
-                  <span
-                    className="flex h-10 w-10 items-center justify-center rounded-full border border-amber-400/50 bg-amber-400/15 text-amber-300 transition-transform duration-300 group-hover:rotate-180 sm:h-12 sm:w-12"
-                  >
+                <div className="relative flex min-h-0 w-full flex-1 flex-col items-center justify-center overflow-hidden rounded-t-xl border border-amber-400/35 bg-gradient-to-b from-stone-800/90 via-stone-900/95 to-stone-950 p-2 text-center shadow-2xl">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-full border border-amber-400/50 bg-amber-400/15 text-amber-300 transition-transform duration-300 group-hover:rotate-180 sm:h-12 sm:w-12">
                     <Shuffle className="h-5 w-5 sm:h-6 sm:w-6" />
                   </span>
                   <div className="mt-1.5 font-display text-[11px] font-bold tracking-wide text-amber-200 sm:text-sm">
                     Fate Roll
-                  </div>
-                  <div className="mt-0.5 hidden text-[10px] leading-tight text-stone-400 lg:block">
-                    Random Class &amp; Element
                   </div>
                 </div>
                 <div className="w-full shrink-0 rounded-b-xl border border-stone-600/80 border-t-stone-400/40 bg-gradient-to-b from-stone-600/95 via-stone-800 to-stone-950 px-1.5 py-1 text-center shadow-lg">
@@ -334,15 +351,17 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
           {/* Bottom Hint */}
           <div className="pointer-events-auto relative z-40 mx-auto flex flex-col items-center gap-1">
             <div className="hidden text-[10px] font-medium text-stone-300/90 drop-shadow md:block">
-              Drag center 3D hero to inspect 360° · {selectionStep === 'element' ? 'Tap an Elemental orb to preview, tap again or press Enter to start' : 'Click a Servant card to summon & attune element'}
+              Drag center 3D hero to inspect 360° ·{' '}
+              {selectionStep === 'element'
+                ? 'Tap an Elemental orb to preview, tap again or press Enter to enter Kidapawan Park'
+                : 'Select a Servant card to attune element'}
             </div>
           </div>
         </>
       ) : (
-        /* Plaza Map Preview Mode */
-        <div className="pointer-events-auto mx-auto mb-1 flex flex-wrap items-center justify-center gap-3 rounded-2xl border border-stone-700/80 bg-stone-950/90 px-4 py-2.5 shadow-2xl backdrop-blur-md">
+        <div className="pointer-events-auto mx-auto mb-1 flex flex-wrap items-center justify-center gap-3 rounded-2xl border border-stone-700/80 bg-stone-950/94 px-4 py-2.5 shadow-2xl">
           <span className="text-xs text-stone-300">
-            Drag to pan Kidapawan Plaza · Scroll to zoom · Return to Hero 3D to select Servant
+            Drag to pan Kidapawan Plaza · Scroll to zoom
           </span>
           <button
             type="button"
@@ -351,7 +370,7 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
             className="inline-flex min-h-[44px] items-center gap-2 rounded-xl px-5 py-2 font-display text-xs font-extrabold text-stone-950 shadow-lg transition hover:brightness-110 active:scale-95 focus-visible:outline-2 focus-visible:outline-white"
           >
             <Play className="h-4 w-4 fill-current" />
-            <span>Start Survival</span>
+            <span>Enter Park Lobby</span>
           </button>
         </div>
       )}

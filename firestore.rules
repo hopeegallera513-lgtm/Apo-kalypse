@@ -1,0 +1,178 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Hardened Global Primitives ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    // ---- Validation Blueprints (Anti-Update-Gap) ----
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'displayName', 'bankedExp', 'apoShards', 'radiantShards',
+          'highestWave', 'bestScore', 'masteryXp', 'masteryRank', 'bountiesCompleted',
+          'fountainRanks', 'materials', 'equippedArtifacts', 'unlockedRunes',
+          'equippedRunes', 'weapons', 'artifacts', 'dailyQuestDate', 'dailyQuests',
+          'catchUpCharges', 'achievements', 'shakeStrength', 'reducedMotion',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'displayName', 'bankedExp', 'apoShards', 'radiantShards',
+          'highestWave', 'bestScore', 'masteryXp', 'masteryRank', 'bountiesCompleted',
+          'fountainRanks', 'materials', 'equippedWeapon', 'equippedArtifacts',
+          'unlockedRunes', 'equippedRunes', 'weapons', 'artifacts', 'dailyQuestDate',
+          'dailyQuests', 'catchUpCharges', 'achievements', 'shakeStrength',
+          'reducedMotion', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && data.bankedExp is number && data.bankedExp >= 0 && data.bankedExp <= 100000000
+        && data.apoShards is number && data.apoShards >= 0 && data.apoShards <= 10000000
+        && data.radiantShards is number && data.radiantShards >= 0 && data.radiantShards <= 1000000
+        && data.highestWave is number && data.highestWave >= 1 && data.highestWave <= 10000
+        && data.bestScore is number && data.bestScore >= 0 && data.bestScore <= 1000000000
+        && data.masteryXp is number && data.masteryXp >= 0 && data.masteryXp <= 1000000
+        && data.masteryRank is number && data.masteryRank >= 1 && data.masteryRank <= 50
+        && data.bountiesCompleted is number && data.bountiesCompleted >= 0 && data.bountiesCompleted <= 1000000
+        && data.fountainRanks is map
+        && data.materials is map
+        && (!('equippedWeapon' in data) || (data.equippedWeapon is string && data.equippedWeapon.size() <= 64))
+        && data.equippedArtifacts is map
+        && data.unlockedRunes is list && data.unlockedRunes.size() <= 42
+        && (data.unlockedRunes.size() == 0 || data.unlockedRunes[0] is string)
+        && data.equippedRunes is map
+        && data.weapons is list && data.weapons.size() <= 32
+        && (data.weapons.size() == 0 || data.weapons[0] is map)
+        && data.artifacts is list && data.artifacts.size() <= 60
+        && (data.artifacts.size() == 0 || data.artifacts[0] is map)
+        && data.dailyQuestDate is string && data.dailyQuestDate.size() <= 20
+        && data.dailyQuests is list && data.dailyQuests.size() <= 5
+        && (data.dailyQuests.size() == 0 || data.dailyQuests[0] is map)
+        && data.catchUpCharges is number && data.catchUpCharges >= 0 && data.catchUpCharges <= 10
+        && data.achievements is map
+        && data.shakeStrength is number && data.shakeStrength >= 0 && data.shakeStrength <= 1
+        && data.reducedMotion is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBuildPreset(data, userId, presetId) {
+      return data.keys().hasAll([
+          'ownerId', 'slotId', 'name', 'servantClass', 'element',
+          'weaponId', 'artifactIds', 'runeIds', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'slotId', 'name', 'servantClass', 'element',
+          'weaponId', 'artifactIds', 'runeIds', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.slotId)
+        && data.slotId == presetId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 40
+        && data.servantClass is string && data.servantClass.size() >= 1 && data.servantClass.size() <= 24
+        && data.element is string && data.element.size() >= 1 && data.element.size() <= 24
+        && data.weaponId is string && data.weaponId.size() <= 64
+        && data.artifactIds is map
+        && data.runeIds is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---- Users Collection (Strict Owner-Only, Zero Blanket List) ----
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isVerifiedOwner(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'bankedExp', 'apoShards', 'radiantShards',
+          'highestWave', 'bestScore', 'masteryXp', 'masteryRank', 'bountiesCompleted',
+          'fountainRanks', 'materials', 'equippedWeapon', 'equippedArtifacts',
+          'unlockedRunes', 'equippedRunes', 'weapons', 'artifacts', 'dailyQuestDate',
+          'dailyQuests', 'catchUpCharges', 'achievements', 'shakeStrength',
+          'reducedMotion', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+
+      // ---- Presets Subcollection (Master Gate via Parent User Doc) ----
+      match /presets/{presetId} {
+        allow get: if isValidId(userId)
+          && isValidId(presetId)
+          && isVerifiedOwner(userId)
+          && get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+
+        allow list: if isVerifiedOwner(userId)
+          && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(presetId)
+          && isValidBuildPreset(incoming(), userId, presetId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(presetId)
+          && isValidBuildPreset(incoming(), userId, presetId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().slotId == existing().slotId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'servantClass', 'element', 'weaponId', 'artifactIds', 'runeIds', 'updatedAt'
+          ])
+          && get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+
+        allow delete: if isValidId(userId)
+          && isValidId(presetId)
+          && isVerifiedOwner(userId);
+      }
+    }
+  }
+}

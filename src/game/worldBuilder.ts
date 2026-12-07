@@ -1,12 +1,25 @@
 import * as THREE from 'three';
-import { KIDAPAWAN_ROADS, OrientedCollider } from './constants';
+import {
+  COMBAT_RETURN_PORTAL,
+  KIDAPAWAN_ROADS,
+  OrientedCollider,
+  PARK_EXIT_PORTAL,
+  PlayZone,
+} from './constants';
 import { colorizeGeometry, MaterialPalette, ResourceRegistry } from './materials';
 
 export interface WorldBuildResult {
   colliders: OrientedCollider[];
+  lobbyColliders: OrientedCollider[];
+  combatColliders: OrientedCollider[];
   lods: THREE.LOD[];
   fountainDrops: THREE.InstancedMesh;
-  updateWorld: (elapsed: number) => void;
+  setActiveZone: (zone: PlayZone) => void;
+  setFountainVisualTier: (tier: number) => void;
+  triggerFountainPulse: (colorHex?: number) => void;
+  setReturnPortalActive: (active: boolean) => void;
+  setBeaconPositions: (bountyPos: [number, number] | null, eventPos: [number, number] | null) => void;
+  updateWorld: (elapsed: number, dt?: number) => void;
 }
 
 function makeSolarTexture(registry: ResourceRegistry): THREE.CanvasTexture {
@@ -110,9 +123,15 @@ export function buildKidapawanWorld(
   palette: MaterialPalette,
   registry: ResourceRegistry
 ): WorldBuildResult {
-  const colliders: OrientedCollider[] = [];
+  const lobbyColliders: OrientedCollider[] = [];
+  const combatColliders: OrientedCollider[] = [];
+  const colliders = combatColliders;
   const lods: THREE.LOD[] = [];
   const worldGroup = new THREE.Group();
+  const parkGroup = new THREE.Group();
+  const combatGroup = new THREE.Group();
+  worldGroup.add(parkGroup);
+  worldGroup.add(combatGroup);
   scene.add(worldGroup);
 
   const dummy = new THREE.Object3D();
@@ -177,6 +196,7 @@ export function buildKidapawanWorld(
       yawRad?: number;
       rz?: number;
       collider?: boolean;
+      colliderTarget?: 'lobby' | 'combat' | 'both';
       castShadow?: boolean;
       receiveShadow?: boolean;
       jitter?: number;
@@ -191,15 +211,18 @@ export function buildKidapawanWorld(
     if (opts?.rz) mesh.rotation.z = opts.rz;
     mesh.castShadow = opts?.castShadow ?? false;
     mesh.receiveShadow = opts?.receiveShadow ?? true;
-    (opts?.parent ?? worldGroup).add(mesh);
+    (opts?.parent ?? combatGroup).add(mesh);
     if (opts?.collider) {
-      colliders.push({
+      const boxCol: OrientedCollider = {
         cx,
         cz,
         halfW: w / 2,
         halfD: d / 2,
         yawRad: opts?.yawRad ?? 0,
-      });
+      };
+      const target = opts?.colliderTarget ?? (opts?.parent === parkGroup ? 'lobby' : 'combat');
+      if (target === 'lobby' || target === 'both') lobbyColliders.push(boxCol);
+      if (target === 'combat' || target === 'both') combatColliders.push(boxCol);
     }
     return mesh;
   };
@@ -210,10 +233,12 @@ export function buildKidapawanWorld(
   addBox(1200, 2.0, 1200, 10, -1.1, 40, 0x456b38, palette.foliage, {
     receiveShadow: true,
     jitter: 0.025,
+    parent: worldGroup,
   });
   addBox(440, 0.28, 600, 8, -0.02, 45, 0x578342, palette.foliage, {
     receiveShadow: true,
     jitter: 0.03,
+    parent: worldGroup,
   });
 
   // =========================================================================
@@ -324,11 +349,12 @@ export function buildKidapawanWorld(
     }
   }
 
-  // Quezon Blvd Divided Median Segments (aligned with expanded HTML segments)
+  // Quezon Blvd Divided Median Segments (aligned with crosswalk aperture at z = 0 spawn pad)
   const medianSegments: ReadonlyArray<readonly [number, number]> = [
     [-222, -184],
     [-166, -65],
-    [-47, 47],
+    [-47, -5.5],
+    [5.5, 47],
     [66, 126],
     [144, 256],
     [274, 310],
@@ -370,7 +396,7 @@ export function buildKidapawanWorld(
     dashMatrices.forEach((m, i) => dashInst.setMatrixAt(i, m));
     dashInst.instanceMatrix.needsUpdate = true;
     dashInst.computeBoundingSphere();
-    worldGroup.add(dashInst);
+    combatGroup.add(dashInst);
   }
 
   if (crosswalkMatrices.length > 0) {
@@ -379,7 +405,7 @@ export function buildKidapawanWorld(
     crosswalkMatrices.forEach((m, i) => cwInst.setMatrixAt(i, m));
     cwInst.instanceMatrix.needsUpdate = true;
     cwInst.computeBoundingSphere();
-    worldGroup.add(cwInst);
+    combatGroup.add(cwInst);
   }
 
   // Tomas Claudio St Center Hedge Planters, Alternating Flagpoles & Warm Dusk Lamps + Marker Monument
@@ -393,8 +419,10 @@ export function buildKidapawanWorld(
   const pCurbs = new THREE.InstancedMesh(planterCurbGeo, palette.stone, tcPlanterXs.length);
   const pHedges = new THREE.InstancedMesh(planterHedgeGeo, palette.foliage, tcPlanterXs.length);
 
-  const lampMatrices: THREE.Matrix4[] = [];
-  const lampHeadMatrices: THREE.Matrix4[] = [];
+  const combatLampMatrices: THREE.Matrix4[] = [];
+  const combatLampHeadMatrices: THREE.Matrix4[] = [];
+  const parkLampMatrices: THREE.Matrix4[] = [];
+  const parkLampHeadMatrices: THREE.Matrix4[] = [];
   const flagPoleMatrices: THREE.Matrix4[] = [];
   const flagBannerMatrices: THREE.Matrix4[] = [];
 
@@ -422,18 +450,18 @@ export function buildKidapawanWorld(
       dummy.position.set(tx, 2.95, 56);
       dummy.rotation.set(0, 0, 0);
       dummy.updateMatrix();
-      lampMatrices.push(dummy.matrix.clone());
+      combatLampMatrices.push(dummy.matrix.clone());
 
       dummy.position.set(tx, 5.55, 56);
       dummy.updateMatrix();
-      lampHeadMatrices.push(dummy.matrix.clone());
+      combatLampHeadMatrices.push(dummy.matrix.clone());
     }
   });
   pCurbs.instanceMatrix.needsUpdate = true;
   pHedges.instanceMatrix.needsUpdate = true;
   pCurbs.computeBoundingSphere();
   pHedges.computeBoundingSphere();
-  worldGroup.add(pCurbs, pHedges);
+  combatGroup.add(pCurbs, pHedges);
 
   // Tomas Claudio West White Marker Monument (-48, y, 56)
   addBox(1.5, 2.2, 1.4, -48, 1.25, 56, 0xf1ece1, palette.stone, { castShadow: true, collider: true });
@@ -442,7 +470,7 @@ export function buildKidapawanWorld(
     palette.lanternGlow
   );
   markerCrest.position.set(-48, 2.55, 56);
-  worldGroup.add(markerCrest);
+  combatGroup.add(markerCrest);
 
   // Roundabout at (64, 0, 56)
   const rbAsphalt = new THREE.Mesh(
@@ -451,7 +479,7 @@ export function buildKidapawanWorld(
   );
   rbAsphalt.position.set(64, 0.07, 56);
   rbAsphalt.receiveShadow = true;
-  worldGroup.add(rbAsphalt);
+  combatGroup.add(rbAsphalt);
 
   const rbCurb = new THREE.Mesh(
     colorizeGeometry(new THREE.CylinderGeometry(6.2, 6.6, 0.48, 20), 0xd6cfc2, 0.025, registry),
@@ -460,7 +488,7 @@ export function buildKidapawanWorld(
   rbCurb.position.set(64, 0.24, 56);
   rbCurb.castShadow = true;
   rbCurb.receiveShadow = true;
-  worldGroup.add(rbCurb);
+  combatGroup.add(rbCurb);
 
   const rbTurf = new THREE.Mesh(
     colorizeGeometry(new THREE.CylinderGeometry(5.2, 5.4, 0.58, 20), 0x4f9038, 0.04, registry),
@@ -468,7 +496,7 @@ export function buildKidapawanWorld(
   );
   rbTurf.position.set(64, 0.3, 56);
   rbTurf.receiveShadow = true;
-  worldGroup.add(rbTurf);
+  combatGroup.add(rbTurf);
 
   const rbPedestal = new THREE.Mesh(
     colorizeGeometry(new THREE.CylinderGeometry(1.1, 1.5, 1.6, 10), 0xebe6dc, 0.03, registry),
@@ -476,28 +504,28 @@ export function buildKidapawanWorld(
   );
   rbPedestal.position.set(64, 1.25, 56);
   rbPedestal.castShadow = true;
-  worldGroup.add(rbPedestal);
+  combatGroup.add(rbPedestal);
 
   const rbSpire = new THREE.Mesh(
     colorizeGeometry(new THREE.CylinderGeometry(0.1, 0.16, 8.5, 6), 0xe2e8f0, 0.02, registry),
     palette.metal
   );
   rbSpire.position.set(64, 5.6, 56);
-  worldGroup.add(rbSpire);
+  combatGroup.add(rbSpire);
 
   const rbGem = new THREE.Mesh(
     colorizeGeometry(new THREE.OctahedronGeometry(0.95, 0), 0xfef08a, 0.02, registry),
     palette.lanternGlow
   );
   rbGem.position.set(64, 10.2, 56);
-  worldGroup.add(rbGem);
-  colliders.push({ cx: 64, cz: 56, halfW: 5.8, halfD: 5.8, yawRad: 0 });
+  combatGroup.add(rbGem);
+  combatColliders.push({ cx: 64, cz: 56, halfW: 5.8, halfD: 5.8, yawRad: 0 });
 
   // =========================================================================
   // 4. Kidapawan City Plaza Safe Zone & 5-Step 360° Fountain Complex
   // =========================================================================
   const plazaGroup = new THREE.Group();
-  worldGroup.add(plazaGroup);
+  parkGroup.add(plazaGroup);
 
   // Main Plaza Emerald Dusk Lawn Terrace (x: [-52, 56], z: [-49.5, 49.5])
   addBox(108, 0.48, 99, 2, 0.24, 0, 0x5c963d, palette.foliage, {
@@ -586,21 +614,21 @@ export function buildKidapawanWorld(
     dummy.rotation.set(0, 0, 0);
     dummy.scale.setScalar(1);
     dummy.updateMatrix();
-    lampMatrices.push(dummy.matrix.clone());
+    parkLampMatrices.push(dummy.matrix.clone());
 
     dummy.position.set(lx, 0.65 + 4.9, lz);
     dummy.updateMatrix();
-    lampHeadMatrices.push(dummy.matrix.clone());
+    parkLampHeadMatrices.push(dummy.matrix.clone());
 
     dummy.position.set(lx + 0.55, 0.65 + 4.5, lz);
     dummy.scale.setScalar(0.76);
     dummy.updateMatrix();
-    lampHeadMatrices.push(dummy.matrix.clone());
+    parkLampHeadMatrices.push(dummy.matrix.clone());
 
     dummy.position.set(lx - 0.55, 0.65 + 4.5, lz);
     dummy.scale.setScalar(0.76);
     dummy.updateMatrix();
-    lampHeadMatrices.push(dummy.matrix.clone());
+    parkLampHeadMatrices.push(dummy.matrix.clone());
   }
 
   // Central Whole Octagonal Fountain at (0, 1.32, 0)
@@ -739,14 +767,69 @@ export function buildKidapawanWorld(
   fountainGroup.add(plazaAuraMesh);
 
   plazaGroup.add(fountainGroup);
-  colliders.push({ cx: 0, cz: 0, halfW: 10.6, halfD: 10.6, yawRad: 0 });
+  lobbyColliders.push({ cx: 0, cz: 0, halfW: 10.6, halfD: 10.6, yawRad: 0 });
+
+  // Evolving 3D Sacred Fountain Upgrade Visuals (Tier 0..4 crystals, milestone halo rings & surge wave)
+  let fountainTier = 0;
+  let fountainPulseTimer = 0;
+  let fountainPulseColor = 0xf59e0b;
+
+  const shardCrystalMat = registry.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 1.25,
+      roughness: 0.18,
+      metalness: 0.45,
+      flatShading: true,
+    })
+  );
+  const shardCrystalGeo = colorizeGeometry(new THREE.OctahedronGeometry(0.46, 0), 0x7dd3fc, 0.04, registry);
+  const maxShardCrystals = 16;
+  const fountainShardsInst = new THREE.InstancedMesh(shardCrystalGeo, shardCrystalMat, maxShardCrystals);
+  fountainShardsInst.frustumCulled = false;
+  fountainGroup.add(fountainShardsInst);
+
+  const milestoneRingMat = registry.trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
+      transparent: true,
+      opacity: 0.0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  const milestoneRing = new THREE.Mesh(
+    registry.trackGeo(new THREE.RingGeometry(10.8, 12.1, 32).rotateX(-Math.PI / 2)),
+    milestoneRingMat
+  );
+  milestoneRing.position.y = 0.35;
+  milestoneRing.visible = false;
+  fountainGroup.add(milestoneRing);
+
+  const surgeRingMat = registry.trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  const surgeRing = new THREE.Mesh(
+    registry.trackGeo(new THREE.RingGeometry(2.5, 3.6, 32).rotateX(-Math.PI / 2)),
+    surgeRingMat
+  );
+  surgeRing.position.y = 1.45;
+  surgeRing.visible = false;
+  fountainGroup.add(surgeRing);
 
   // Animated water droplets
   const dropCount = 20;
   const dropGeo = colorizeGeometry(new THREE.OctahedronGeometry(0.22, 0), 0xe0f2fe, 0.02, registry);
   const fountainDrops = new THREE.InstancedMesh(dropGeo, palette.water, dropCount);
   fountainDrops.frustumCulled = false;
-  worldGroup.add(fountainDrops);
+  parkGroup.add(fountainDrops);
 
   // Linear Hedge & Flowerbeds flanking West Promenade (x = -42, z = ±24)
   for (const side of [-1, 1]) {
@@ -754,6 +837,7 @@ export function buildKidapawanWorld(
     addBox(2.6, 0.62, 22, -42, 0.72, hz, 0xd6cfc2, palette.stone, {
       castShadow: true,
       collider: true,
+      colliderTarget: 'lobby',
       parent: plazaGroup,
     });
     for (let f = -9; f <= 9; f += 3) {
@@ -805,6 +889,8 @@ export function buildKidapawanWorld(
     addBox(1.18, 0.55, 0.86, lx, 4.86, 0, 0xf8fafc, palette.stone, { parent: signGroup });
   });
   colliders.push({ cx: 22, cz: -24, halfW: 12.8, halfD: 1.7, yawRad: -Math.PI * 0.25 });
+  void colliders;
+  lobbyColliders.push({ cx: 22, cz: -24, halfW: 12.8, halfD: 1.7, yawRad: -Math.PI * 0.25 });
 
   // Fenced White-Rose Garden Bed in front of KIDAPAWAN sign
   addBox(22, 0.16, 10.2, 0, 0.08, 7.2, 0x4d8e35, palette.foliage, { receiveShadow: true, parent: signGroup });
@@ -845,9 +931,9 @@ export function buildKidapawanWorld(
   [-4, 0, 4].forEach((wz) => {
     addBox(0.24, 1.6, 1.5, -5.56, 2.1, wz, 0xfef08a, palette.windowGlow, { parent: officeGroup });
   });
-  colliders.push({ cx: 28, cz: 28, halfW: 5.7, halfD: 7.2, yawRad: 0 });
+  lobbyColliders.push({ cx: 28, cz: 28, halfW: 5.7, halfD: 7.2, yawRad: 0 });
 
-  // Mint-Green Wall & Wrought-Iron Fence along Plaza perimeter (keeping gates wide open)
+  // Mint-Green Wall & Wrought-Iron Fence along Park Plaza perimeter (sealing off North/East/South while keeping West Exit Portal open)
   const addMintFenceSpan = (x1: number, z1: number, x2: number, z2: number) => {
     const dx = x2 - x1;
     const dz = z2 - z1;
@@ -856,12 +942,20 @@ export function buildKidapawanWorld(
     const yaw = Math.atan2(dx, dz);
     const mx = (x1 + x2) / 2;
     const mz = (z1 + z2) / 2;
-    addBox(0.32, 0.92, len, mx, 0.52, mz, 0x74b88e, palette.stone, { yawRad: yaw, collider: true });
-    addBox(0.12, 0.85, len, mx, 1.42, mz, 0x263238, palette.metal, { yawRad: yaw });
+    addBox(0.32, 0.92, len, mx, 0.52, mz, 0x74b88e, palette.stone, {
+      yawRad: yaw,
+      collider: true,
+      colliderTarget: 'lobby',
+      parent: parkGroup,
+    });
+    addBox(0.12, 0.85, len, mx, 1.42, mz, 0x263238, palette.metal, { yawRad: yaw, parent: parkGroup });
     const count = Math.max(2, Math.floor(len / 8) + 1);
     for (let i = 0; i < count; i++) {
       const t = i / Math.max(1, count - 1);
-      addBox(0.55, 2.05, 0.55, x1 + dx * t, 1.02, z1 + dz * t, 0x74b88e, palette.stone, { castShadow: true });
+      addBox(0.55, 2.05, 0.55, x1 + dx * t, 1.02, z1 + dz * t, 0x74b88e, palette.stone, {
+        castShadow: true,
+        parent: parkGroup,
+      });
     }
   };
   addMintFenceSpan(-51.5, 49.4, -4.5, 49.4);
@@ -869,8 +963,108 @@ export function buildKidapawanWorld(
   addMintFenceSpan(39.5, 49.4, 55.8, 49.4);
   addMintFenceSpan(55.8, -49.2, 55.8, -4.5);
   addMintFenceSpan(55.8, 4.5, 55.8, 49.4);
-  addBox(0.35, 1.1, 36, -52.2, 0.9, -29.5, 0xcbd5e1, palette.stone, { collider: true });
-  addBox(0.35, 1.1, 36, -52.2, 0.9, 29.5, 0xcbd5e1, palette.stone, { collider: true });
+  addMintFenceSpan(-51.5, -49.2, 55.8, -49.2);
+  addBox(0.35, 1.1, 36, -52.2, 0.9, -29.5, 0xcbd5e1, palette.stone, {
+    collider: true,
+    colliderTarget: 'lobby',
+    parent: parkGroup,
+  });
+  addBox(0.35, 1.1, 36, -52.2, 0.9, 29.5, 0xcbd5e1, palette.stone, {
+    collider: true,
+    colliderTarget: 'lobby',
+    parent: parkGroup,
+  });
+  // Invisible barrier bars across visual North/East/South gate gaps so Lobby remains strictly a safe enclosure
+  lobbyColliders.push({ cx: 0, cz: 49.6, halfW: 6, halfD: 0.6, yawRad: 0 });
+  lobbyColliders.push({ cx: 36, cz: 49.6, halfW: 5, halfD: 0.6, yawRad: 0 });
+  lobbyColliders.push({ cx: 56.0, cz: 0, halfW: 0.6, halfD: 6, yawRad: 0 });
+  lobbyColliders.push({ cx: -52.4, cz: 0, halfW: 0.4, halfD: 12, yawRad: 0 });
+
+  // Park Exit Gate Portal at West Promenade (-49.2, 0)
+  const exitPortalGroup = new THREE.Group();
+  exitPortalGroup.position.set(PARK_EXIT_PORTAL.x, 0.56, PARK_EXIT_PORTAL.z);
+  addBox(1.1, 5.2, 1.1, 0, 2.6, -4.4, 0x334155, palette.metal, { castShadow: true, parent: exitPortalGroup });
+  addBox(1.1, 5.2, 1.1, 0, 2.6, 4.4, 0x334155, palette.metal, { castShadow: true, parent: exitPortalGroup });
+  addBox(1.3, 0.95, 10.2, 0, 5.4, 0, 0xd97706, palette.lanternGlow, { parent: exitPortalGroup });
+  const exitPortalFieldMat = registry.trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      transparent: true,
+      opacity: 0.42,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  const exitPortalField = new THREE.Mesh(registry.trackGeo(new THREE.PlaneGeometry(7.8, 4.8)), exitPortalFieldMat);
+  exitPortalField.rotation.y = Math.PI / 2;
+  exitPortalField.position.set(0, 2.55, 0);
+  const exitPortalFloorRing = new THREE.Mesh(
+    registry.trackGeo(new THREE.RingGeometry(2.6, 3.3, 24).rotateX(-Math.PI / 2)),
+    exitPortalFieldMat
+  );
+  exitPortalFloorRing.position.set(0, 0.08, 0);
+  exitPortalGroup.add(exitPortalField, exitPortalFloorRing);
+  parkGroup.add(exitPortalGroup);
+
+  // Combat Zone Exterior Perimeter Seal around hidden Park area + Combat Return Portal at (-57.2, 0)
+  combatColliders.push({ cx: 2, cz: 0, halfW: 54.4, halfD: 50.0, yawRad: 0 });
+  addBox(108, 1.2, 99, 2, 0.6, 0, 0x3b444f, palette.stone, { receiveShadow: true, parent: combatGroup });
+  addBox(108.6, 2.0, 1.2, 2, 1.0, -49.6, 0x64748b, palette.metal, { parent: combatGroup });
+  addBox(108.6, 2.0, 1.2, 2, 1.0, 49.6, 0x64748b, palette.metal, { parent: combatGroup });
+  addBox(1.2, 2.0, 99.2, -52.2, 1.0, 0, 0x64748b, palette.metal, { parent: combatGroup });
+  addBox(1.2, 2.0, 99.2, 56.2, 1.0, 0, 0x64748b, palette.metal, { parent: combatGroup });
+
+  const returnPortalGroup = new THREE.Group();
+  returnPortalGroup.position.set(COMBAT_RETURN_PORTAL.x, 0.25, COMBAT_RETURN_PORTAL.z);
+  addBox(1.0, 4.8, 1.0, 0, 2.4, -3.6, 0x1e293b, palette.metal, { castShadow: true, parent: returnPortalGroup });
+  addBox(1.0, 4.8, 1.0, 0, 2.4, 3.6, 0x1e293b, palette.metal, { castShadow: true, parent: returnPortalGroup });
+  addBox(1.2, 0.85, 8.4, 0, 4.95, 0, 0x0ea5e9, palette.water, { parent: returnPortalGroup });
+  const returnPortalFieldMat = registry.trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.22,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  const returnPortalField = new THREE.Mesh(registry.trackGeo(new THREE.PlaneGeometry(6.4, 4.4)), returnPortalFieldMat);
+  returnPortalField.rotation.y = Math.PI / 2;
+  returnPortalField.position.set(0, 2.35, 0);
+  const returnPortalFloorRing = new THREE.Mesh(
+    registry.trackGeo(new THREE.RingGeometry(2.3, 3.0, 24).rotateX(-Math.PI / 2)),
+    returnPortalFieldMat
+  );
+  returnPortalFloorRing.position.set(0, 0.08, 0);
+  returnPortalGroup.add(returnPortalField, returnPortalFloorRing);
+  combatGroup.add(returnPortalGroup);
+
+  // Bounty & World Event 3D Sky Beacons in Combat Zone
+  const makeSkyBeacon = (hex: number): { group: THREE.Group; ring: THREE.Mesh } => {
+    const g = new THREE.Group();
+    const beamMat = registry.trackMat(
+      new THREE.MeshBasicMaterial({
+        color: hex,
+        transparent: true,
+        opacity: 0.28,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    const beam = new THREE.Mesh(registry.trackGeo(new THREE.CylinderGeometry(0.45, 0.95, 34, 8, 1, true)), beamMat);
+    beam.position.y = 17;
+    const ring = new THREE.Mesh(
+      registry.trackGeo(new THREE.RingGeometry(2.8, 3.4, 24).rotateX(-Math.PI / 2)),
+      beamMat
+    );
+    ring.position.y = 0.38;
+    g.add(beam, ring);
+    g.visible = false;
+    combatGroup.add(g);
+    return { group: g, ring };
+  };
+  const bountyBeacon = makeSkyBeacon(0xf59e0b);
+  const eventBeacon = makeSkyBeacon(0xef4444);
 
   // Osmeña Dr Corner Steps & Terracotta-Roofed Plaza Food Stalls along z = -49.2
   addBox(5.5, 0.65, 5.0, -50.2, 0.35, -49.5, 0xd6cfc2, palette.stone, { receiveShadow: true });
@@ -885,8 +1079,8 @@ export function buildKidapawanWorld(
     pyr.scale.set(7.1, 1.4, 4.8);
     pyr.castShadow = true;
     stall.add(pyr);
-    worldGroup.add(stall);
-    colliders.push({ cx: sx, cz: -49.2, halfW: 3.3, halfD: 2.15, yawRad: 0 });
+    combatGroup.add(stall);
+    combatColliders.push({ cx: sx, cz: -49.2, halfW: 3.3, halfD: 2.15, yawRad: 0 });
   }
 
   // =========================================================================
@@ -919,7 +1113,7 @@ export function buildKidapawanWorld(
   ): THREE.Group => {
     const g = new THREE.Group();
     g.position.set(x, 0.14, z);
-    worldGroup.add(g);
+    combatGroup.add(g);
 
     // Grounded foundation plinth & subtle dusk stone mass
     addBox(w + 1.0, 0.36, d + 1.0, 0, 0.18, 0, 0xa8b0ba, palette.stone, { receiveShadow: true, parent: g });
@@ -1088,10 +1282,10 @@ export function buildKidapawanWorld(
   chDomeLo.position.set(-1, 13.6, 0);
   hallLo.add(chDomeLo);
   hallLod.addLevel(hallLo, 145);
-  worldGroup.add(hallLod);
+  combatGroup.add(hallLod);
   lods.push(hallLod);
-  colliders.push({ cx: 96, cz: 56, halfW: 8.6, halfD: 25.6, yawRad: 0 });
-  colliders.push({ cx: 86, cz: 56, halfW: 4.6, halfD: 8.4, yawRad: 0 });
+  combatColliders.push({ cx: 96, cz: 56, halfW: 8.6, halfD: 25.6, yawRad: 0 });
+  combatColliders.push({ cx: 86, cz: 56, halfW: 4.6, halfD: 8.4, yawRad: 0 });
 
   // 6B. Post Office, CSWDO, City Police Station, Baptist Church & Grand Shine Hotel
   addDetailedBuilding(116, 34, 16, 7.5, 22, 0xa84d3c, 0xf2ece1, false);
@@ -1099,7 +1293,7 @@ export function buildKidapawanWorld(
   const policePad = new THREE.Mesh(new THREE.BoxGeometry(36, 0.24, 34), pavingMat);
   policePad.position.set(98, 0.12, 108);
   policePad.receiveShadow = true;
-  worldGroup.add(policePad);
+  combatGroup.add(policePad);
   addDetailedBuilding(98, 114, 24, 8.8, 22, 0x2563eb, 0xf1f5f9, true);
   addDetailedBuilding(156, -42, 20, 9.5, 24, 0x9c3b36, 0xf3efe8, false);
   addDetailedBuilding(158, 208, 22, 18.0, 28, 0x334155, 0xf1f5f9, true);
@@ -1142,9 +1336,9 @@ export function buildKidapawanWorld(
   addBox(26, 9.5, 42, 0, 4.8, 0, 0xf1ece3, palette.stone, { parent: gymLo });
   addBox(27, 1.2, 38, 0, 10.2, 4, 0xa84d3c, palette.matte, { parent: gymLo });
   gymLod.addLevel(gymLo, 145);
-  worldGroup.add(gymLod);
+  combatGroup.add(gymLod);
   lods.push(gymLod);
-  colliders.push({ cx: 46, cz: 109, halfW: 13.4, halfD: 21.8, yawRad: 0 });
+  combatColliders.push({ cx: 46, cz: 109, halfW: 13.4, halfD: 21.8, yawRad: 0 });
 
   // Curved Sky-Blue Retaining Wall & Dual Palm Island in front of Gymnasium (44, 0.2, 74)
   const blueIsland = new THREE.Group();
@@ -1184,8 +1378,8 @@ export function buildKidapawanWorld(
       });
     }
   }
-  worldGroup.add(blueIsland);
-  colliders.push({ cx: 44, cz: 74, halfW: 5.5, halfD: 4.5, yawRad: 0 });
+  combatGroup.add(blueIsland);
+  combatColliders.push({ cx: 44, cz: 74, halfW: 5.5, halfD: 4.5, yawRad: 0 });
 
   // 6D. KIDAPAWAN CITY PAVILION (-24, 0.2, 84), MULTI-COURTS (4, 0.22, 88), DBP (-36, 118) & KCDOTREMCO (-44, 154)
   const pavGroup = new THREE.Group();
@@ -1197,14 +1391,14 @@ export function buildKidapawanWorld(
   for (let px = -12; px <= 12; px += 6) {
     for (const pz of [-9.5, 9.5]) {
       addBox(0.85, 6.4, 0.85, px, 3.4, pz, 0xf1ece3, palette.stone, { castShadow: true, parent: pavGroup });
-      colliders.push({ cx: -24 + px, cz: 84 + pz, halfW: 0.55, halfD: 0.55, yawRad: 0 });
+      combatColliders.push({ cx: -24 + px, cz: 84 + pz, halfW: 0.55, halfD: 0.55, yawRad: 0 });
     }
   }
   addBox(30.6, 0.65, 13.0, 0, 7.9, -5.6, 0x4ca678, palette.matte, { rx: 0.22, castShadow: true, parent: pavGroup });
   addBox(30.6, 0.65, 13.0, 0, 7.9, 5.6, 0x408e66, palette.matte, { rx: -0.22, castShadow: true, parent: pavGroup });
   addBox(14, 1.4, 10, 0, 9.6, 0, 0x58b887, palette.matte, { castShadow: true, parent: pavGroup });
   addBox(10, 0.5, 4.5, 0, 5.6, -11.5, 0x4da075, palette.matte, { parent: pavGroup });
-  worldGroup.add(pavGroup);
+  combatGroup.add(pavGroup);
 
   addBox(14, 0.22, 30, -12, 0.11, 86, 0xb8a488, palette.stone, { receiveShadow: true });
   const courtsGroup = new THREE.Group();
@@ -1228,7 +1422,7 @@ export function buildKidapawanWorld(
     courtsGroup.add(pole);
     addBox(1.4, 0.85, 0.12, cx, 2.4, cz - 5.4, 0xf8fafc, palette.stone, { parent: courtsGroup });
   }
-  worldGroup.add(courtsGroup);
+  combatGroup.add(courtsGroup);
 
   addDetailedBuilding(-36, 118, 22, 10.5, 16, 0x1d4ed8, 0xf1f5f9, true);
   addDetailedBuilding(-44, 154, 18, 8.2, 18, 0x0f766e, 0xedeae4, true);
@@ -1266,7 +1460,7 @@ export function buildKidapawanWorld(
     ovalGroup.add(semiField);
   }
   addBox(32, 0.04, 0.5, 0, 0.31, 0, 0xf8fafc, palette.roadMarking, { parent: ovalGroup });
-  worldGroup.add(ovalGroup);
+  combatGroup.add(ovalGroup);
 
   // Pilot Elementary School Classroom Wings
   addDetailedBuilding(24, 166, 12, 5.2, 34, 0x64748b, 0xefeae2, false);
@@ -1288,10 +1482,10 @@ export function buildKidapawanWorld(
   addBox(30.2, 0.4, 3.8, 0, 9.2, 0, 0x3b82f6, palette.matte, { castShadow: true, parent: bridgeGroup });
   addBox(2.2, 0.5, 11, -15.5, 3.3, 5.2, 0x94a3b8, palette.stone, { rx: 0.54, castShadow: true, parent: bridgeGroup });
   addBox(2.2, 0.5, 11, 15.5, 3.3, -5.2, 0x94a3b8, palette.stone, { rx: -0.54, castShadow: true, parent: bridgeGroup });
-  worldGroup.add(bridgeGroup);
-  colliders.push({ cx: -81.8, cz: 146, halfW: 0.75, halfD: 0.9, yawRad: 0 });
-  colliders.push({ cx: -54.2, cz: 146, halfW: 0.75, halfD: 0.9, yawRad: 0 });
-  colliders.push({ cx: -68, cz: 146, halfW: 0.7, halfD: 0.8, yawRad: 0 });
+  combatGroup.add(bridgeGroup);
+  combatColliders.push({ cx: -81.8, cz: 146, halfW: 0.75, halfD: 0.9, yawRad: 0 });
+  combatColliders.push({ cx: -54.2, cz: 146, halfW: 0.75, halfD: 0.9, yawRad: 0 });
+  combatColliders.push({ cx: -68, cz: 146, halfW: 0.7, halfD: 0.8, yawRad: 0 });
 
   // =========================================================================
   // 8. West Expansion (Midway Hospital, CMC) & Across Quezon Blvd Urban Blocks
@@ -1306,7 +1500,7 @@ export function buildKidapawanWorld(
   const cmcPad = new THREE.Mesh(new THREE.BoxGeometry(66, 0.28, 86), pavingMat);
   cmcPad.position.set(68, 0.14, -114);
   cmcPad.receiveShadow = true;
-  worldGroup.add(cmcPad);
+  combatGroup.add(cmcPad);
   addDetailedBuilding(66, -86, 46, 11.5, 14, 0x9c3b36, 0xf2eee6, false);
   addDetailedBuilding(96, -114, 14, 10.5, 58, 0x8f3c2d, 0xf2eee6, false);
   addDetailedBuilding(62, -142, 42, 10.0, 14, 0x9c3b36, 0xf2eee6, false);
@@ -1325,8 +1519,8 @@ export function buildKidapawanWorld(
     queueWindow(-104 + 14.08, 0.2 + 3.5, -4 + wz, 1.6, 2.2, Math.PI / 2);
     queueWindow(-104 + 14.08, 0.2 + 7.4, -4 + wz, 1.6, 2.2, Math.PI / 2);
   }
-  worldGroup.add(blueBldg);
-  colliders.push({ cx: -104, cz: -4, halfW: 14.4, halfD: 5.8, yawRad: 0 });
+  combatGroup.add(blueBldg);
+  combatColliders.push({ cx: -104, cz: -4, halfW: 14.4, halfD: 5.8, yawRad: 0 });
 
   // 6-Story Construction Building (-106, 0.2, 34)
   const constrGroup = new THREE.Group();
@@ -1340,9 +1534,9 @@ export function buildKidapawanWorld(
   }
   addBox(22, 0.25, 18, 2, 0.12, 11, 0xa8825a, palette.stone, { receiveShadow: true, parent: constrGroup });
   addBox(0.4, 1.8, 18.4, 13.2, 0.9, 11, 0x2563eb, palette.matte, { parent: constrGroup });
-  worldGroup.add(constrGroup);
-  colliders.push({ cx: -106, cz: 28, halfW: 12.4, halfD: 6.8, yawRad: 0 });
-  colliders.push({ cx: -92.8, cz: 45, halfW: 0.45, halfD: 9.2, yawRad: 0 });
+  combatGroup.add(constrGroup);
+  combatColliders.push({ cx: -106, cz: 28, halfW: 12.4, halfD: 6.8, yawRad: 0 });
+  combatColliders.push({ cx: -92.8, cz: 45, halfW: 0.45, halfD: 9.2, yawRad: 0 });
 
   // Medical Center across Quezon Blvd (-106, 202) & 4-Roof Commercial Complex (-104/-134, -142/-110)
   addDetailedBuilding(-106, 202, 24, 13.0, 26, 0xdc2626, 0xf1f5f9, true);
@@ -1418,11 +1612,11 @@ export function buildKidapawanWorld(
     wfInst.instanceMatrix.needsUpdate = true;
     wgInst.computeBoundingSphere();
     wfInst.computeBoundingSphere();
-    worldGroup.add(wfInst, wgInst);
+    combatGroup.add(wfInst, wgInst);
   }
 
   // =========================================================================
-  // 9. Instanced Boulevard Pines & Multi-Lobe District Acacias
+  // 9. Instanced Boulevard Pines & Multi-Lobe District Acacias (Partitioned Park vs Combat)
   // =========================================================================
   const pineCoords: Array<{ x: number; z: number; s: number }> = [];
   medianSegments.forEach(([z0, z1]) => {
@@ -1469,7 +1663,7 @@ export function buildKidapawanWorld(
   pC1.computeBoundingSphere();
   pC2.computeBoundingSphere();
   pC3.computeBoundingSphere();
-  worldGroup.add(pTrunks, pC1, pC2, pC3);
+  combatGroup.add(pTrunks, pC1, pC2, pC3);
 
   const acaciaSpecs: Array<[number, number, number, number]> = [
     [-49, 0.48, -40, 1.1],
@@ -1519,39 +1713,52 @@ export function buildKidapawanWorld(
   const aTrunkGeo = colorizeGeometry(new THREE.CylinderGeometry(0.32, 0.54, 3.8, 6), 0x5c3f2c, 0.04, registry);
   const aCanopy1Geo = colorizeGeometry(new THREE.IcosahedronGeometry(2.6, 1), 0x458a30, 0.07, registry, 0.24);
   const aCanopy2Geo = colorizeGeometry(new THREE.IcosahedronGeometry(1.9, 1), 0x6ba63b, 0.07, registry, 0.18);
-  const aTrunks = new THREE.InstancedMesh(aTrunkGeo, palette.matte, acaciaSpecs.length);
-  const aC1 = new THREE.InstancedMesh(aCanopy1Geo, palette.foliage, acaciaSpecs.length);
-  const aC2 = new THREE.InstancedMesh(aCanopy2Geo, palette.foliage, acaciaSpecs.length);
-  aTrunks.castShadow = true;
-  aC1.castShadow = true;
-  aC2.castShadow = true;
 
-  acaciaSpecs.forEach(([ax, ay, az, as], idx) => {
-    dummy.position.set(ax, ay + 1.85 * as, az);
-    dummy.rotation.set(0, idx * 1.1, 0);
-    dummy.scale.setScalar(as);
-    dummy.updateMatrix();
-    aTrunks.setMatrixAt(idx, dummy.matrix);
+  const buildAcaciaBatch = (
+    specs: Array<[number, number, number, number]>,
+    targetGroup: THREE.Group,
+    targetColliders: OrientedCollider[]
+  ) => {
+    if (specs.length === 0) return;
+    const trunks = new THREE.InstancedMesh(aTrunkGeo, palette.matte, specs.length);
+    const c1 = new THREE.InstancedMesh(aCanopy1Geo, palette.foliage, specs.length);
+    const c2 = new THREE.InstancedMesh(aCanopy2Geo, palette.foliage, specs.length);
+    trunks.castShadow = true;
+    c1.castShadow = true;
+    c2.castShadow = true;
 
-    dummy.position.set(ax, ay + 4.9 * as, az);
-    dummy.scale.set(as * 1.25, as * 0.82, as * 1.25);
-    dummy.updateMatrix();
-    aC1.setMatrixAt(idx, dummy.matrix);
+    specs.forEach(([ax, ay, az, as], idx) => {
+      dummy.position.set(ax, ay + 1.85 * as, az);
+      dummy.rotation.set(0, idx * 1.1, 0);
+      dummy.scale.setScalar(as);
+      dummy.updateMatrix();
+      trunks.setMatrixAt(idx, dummy.matrix);
 
-    dummy.position.set(ax + 1.5 * as, ay + 4.3 * as, az - 1.0 * as);
-    dummy.scale.set(as * 1.1, as * 0.78, as * 1.1);
-    dummy.updateMatrix();
-    aC2.setMatrixAt(idx, dummy.matrix);
+      dummy.position.set(ax, ay + 4.9 * as, az);
+      dummy.scale.set(as * 1.25, as * 0.82, as * 1.25);
+      dummy.updateMatrix();
+      c1.setMatrixAt(idx, dummy.matrix);
 
-    colliders.push({ cx: ax, cz: az, halfW: 0.58 * as, halfD: 0.58 * as, yawRad: 0 });
-  });
-  aTrunks.instanceMatrix.needsUpdate = true;
-  aC1.instanceMatrix.needsUpdate = true;
-  aC2.instanceMatrix.needsUpdate = true;
-  aTrunks.computeBoundingSphere();
-  aC1.computeBoundingSphere();
-  aC2.computeBoundingSphere();
-  worldGroup.add(aTrunks, aC1, aC2);
+      dummy.position.set(ax + 1.5 * as, ay + 4.3 * as, az - 1.0 * as);
+      dummy.scale.set(as * 1.1, as * 0.78, as * 1.1);
+      dummy.updateMatrix();
+      c2.setMatrixAt(idx, dummy.matrix);
+
+      targetColliders.push({ cx: ax, cz: az, halfW: 0.58 * as, halfD: 0.58 * as, yawRad: 0 });
+    });
+    trunks.instanceMatrix.needsUpdate = true;
+    c1.instanceMatrix.needsUpdate = true;
+    c2.instanceMatrix.needsUpdate = true;
+    trunks.computeBoundingSphere();
+    c1.computeBoundingSphere();
+    c2.computeBoundingSphere();
+    targetGroup.add(trunks, c1, c2);
+  };
+
+  const parkAcaciaSpecs = acaciaSpecs.filter(([ax, , az]) => ax >= -52 && ax <= 56 && az >= -49.5 && az <= 49.5);
+  const combatAcaciaSpecs = acaciaSpecs.filter(([ax, , az]) => !(ax >= -52 && ax <= 56 && az >= -49.5 && az <= 49.5));
+  buildAcaciaBatch(parkAcaciaSpecs, parkGroup, lobbyColliders);
+  buildAcaciaBatch(combatAcaciaSpecs, combatGroup, combatColliders);
 
   // =========================================================================
   // 10. Instanced Flags, Lamps, Park Benches & Ambient Parked Vehicles
@@ -1567,24 +1774,35 @@ export function buildKidapawanWorld(
     fFlags.instanceMatrix.needsUpdate = true;
     fPoles.computeBoundingSphere();
     fFlags.computeBoundingSphere();
-    worldGroup.add(fPoles, fFlags);
+    combatGroup.add(fPoles, fFlags);
   }
 
-  if (lampMatrices.length > 0) {
-    const lPoleGeo = colorizeGeometry(new THREE.CylinderGeometry(0.11, 0.16, 4.8, 6), 0x374151, 0.025, registry);
-    const lHeadGeo = colorizeGeometry(new THREE.OctahedronGeometry(0.38, 0), 0xfef08a, 0.02, registry);
-    const lPoles = new THREE.InstancedMesh(lPoleGeo, palette.metal, lampMatrices.length);
-    const lHeads = new THREE.InstancedMesh(lHeadGeo, palette.lanternGlow, lampHeadMatrices.length);
-    lampMatrices.forEach((m, i) => lPoles.setMatrixAt(i, m));
-    lampHeadMatrices.forEach((m, i) => lHeads.setMatrixAt(i, m));
+  const lPoleGeo = colorizeGeometry(new THREE.CylinderGeometry(0.11, 0.16, 4.8, 6), 0x374151, 0.025, registry);
+  const lHeadGeo = colorizeGeometry(new THREE.OctahedronGeometry(0.38, 0), 0xfef08a, 0.02, registry);
+  if (combatLampMatrices.length > 0) {
+    const lPoles = new THREE.InstancedMesh(lPoleGeo, palette.metal, combatLampMatrices.length);
+    const lHeads = new THREE.InstancedMesh(lHeadGeo, palette.lanternGlow, combatLampHeadMatrices.length);
+    combatLampMatrices.forEach((m, i) => lPoles.setMatrixAt(i, m));
+    combatLampHeadMatrices.forEach((m, i) => lHeads.setMatrixAt(i, m));
     lPoles.instanceMatrix.needsUpdate = true;
     lHeads.instanceMatrix.needsUpdate = true;
     lPoles.computeBoundingSphere();
     lHeads.computeBoundingSphere();
-    worldGroup.add(lPoles, lHeads);
+    combatGroup.add(lPoles, lHeads);
+  }
+  if (parkLampMatrices.length > 0) {
+    const pPoles = new THREE.InstancedMesh(lPoleGeo, palette.metal, parkLampMatrices.length);
+    const pHeads = new THREE.InstancedMesh(lHeadGeo, palette.lanternGlow, parkLampHeadMatrices.length);
+    parkLampMatrices.forEach((m, i) => pPoles.setMatrixAt(i, m));
+    parkLampHeadMatrices.forEach((m, i) => pHeads.setMatrixAt(i, m));
+    pPoles.instanceMatrix.needsUpdate = true;
+    pHeads.instanceMatrix.needsUpdate = true;
+    pPoles.computeBoundingSphere();
+    pHeads.computeBoundingSphere();
+    parkGroup.add(pPoles, pHeads);
   }
 
-  // Park Benches around 1.32m Star Fountain Deck
+  // Park Benches around 1.32m Star Fountain Deck (Park Lobby)
   const benchSpecs: Array<[number, number, number]> = [
     [-13.5, 13.5, Math.PI * 0.75],
     [13.5, 13.5, -Math.PI * 0.75],
@@ -1604,7 +1822,7 @@ export function buildKidapawanWorld(
   });
   benchInst.instanceMatrix.needsUpdate = true;
   benchInst.computeBoundingSphere();
-  worldGroup.add(benchInst);
+  parkGroup.add(benchInst);
 
   // Ambient Parked Vehicles (City Hall Forecourt, Police Pad, Gym Courtyard & Osmeña Dr)
   const vehicleSpecs: Array<{
@@ -1632,24 +1850,24 @@ export function buildKidapawanWorld(
       addBox(1.5, 0.85, 3.4, 0, 0.6, 0, 0xf1f5f9, palette.stone, { castShadow: true, parent: v });
       addBox(1.45, 0.72, 1.5, 0, 1.32, 0.85, 0xf1f5f9, palette.stone, { castShadow: true, parent: v });
       addBox(1.3, 0.5, 0.15, 0, 1.25, 1.62, 0x7eb6c9, palette.water, { parent: v });
-      colliders.push({ cx: x, cz: z, halfW: 0.85, halfD: 1.75, yawRad: yaw });
+      combatColliders.push({ cx: x, cz: z, halfW: 0.85, halfD: 1.75, yawRad: yaw });
     } else if (kind === 'etrike') {
       addBox(1.3, 1.15, 2.6, 0, 0.75, 0, 0x16a34a, palette.matte, { castShadow: true, parent: v });
       addBox(1.34, 0.18, 2.5, 0, 1.55, 0, 0xf1f5f9, palette.stone, { parent: v });
-      colliders.push({ cx: x, cz: z, halfW: 0.75, halfD: 1.35, yawRad: yaw });
+      combatColliders.push({ cx: x, cz: z, halfW: 0.75, halfD: 1.35, yawRad: yaw });
     } else if (kind === 'suv') {
       addBox(1.8, 0.72, 4.3, 0, 0.55, 0, 0xdc2626, palette.matte, { castShadow: true, parent: v });
       addBox(1.65, 0.68, 2.35, 0, 1.25, -0.2, 0xef4444, palette.matte, { castShadow: true, parent: v });
       addBox(1.5, 0.48, 0.2, 0, 1.2, 1.0, 0x7eb6c9, palette.water, { parent: v });
-      colliders.push({ cx: x, cz: z, halfW: 0.98, halfD: 2.2, yawRad: yaw });
+      combatColliders.push({ cx: x, cz: z, halfW: 0.98, halfD: 2.2, yawRad: yaw });
     } else {
       addBox(0.65, 0.75, 1.85, 0, 0.55, 0, 0x334155, palette.metal, { castShadow: true, parent: v });
-      colliders.push({ cx: x, cz: z, halfW: 0.45, halfD: 0.95, yawRad: yaw });
+      combatColliders.push({ cx: x, cz: z, halfW: 0.45, halfD: 0.95, yawRad: yaw });
     }
-    worldGroup.add(v);
+    combatGroup.add(v);
   });
 
-  // Warm Dusk Amber Point Lights for the 4 Cardinal Kidapawan Plaza Ring Lamps
+  // Warm Dusk Amber Point Lights for the 4 Cardinal Kidapawan Plaza Ring Lamps (Park Lobby)
   const plazaLampLightCoords: Array<[number, number, number]> = [
     [22, 5.2, 22],
     [-22, 5.2, 22],
@@ -1659,41 +1877,137 @@ export function buildKidapawanWorld(
   plazaLampLightCoords.forEach(([lx, ly, lz]) => {
     const pLight = new THREE.PointLight(0xf59e0b, 1.85, 22, 1.5);
     pLight.position.set(lx, ly, lz);
-    worldGroup.add(pLight);
+    parkGroup.add(pLight);
   });
 
   const animDummy = new THREE.Object3D();
 
-  function updateWorld(elapsed: number): void {
-    for (let i = 0; i < dropCount; i++) {
-      const phase = (elapsed * 1.45 + i / dropCount) % 1;
-      const angle = (i / dropCount) * Math.PI * 2 + elapsed * 0.42;
-      const rad = 0.6 + phase * 4.8;
-      const arcY = 4.2 + Math.sin(phase * Math.PI) * 1.65 - phase * 1.8;
-      const s = 0.65 + Math.sin(phase * Math.PI) * 0.55;
-
-      animDummy.position.set(Math.cos(angle) * rad, Math.max(2.4, arcY), Math.sin(angle) * rad);
-      animDummy.rotation.set(elapsed * 2 + i, elapsed * 3, 0);
-      animDummy.scale.setScalar(s);
-      animDummy.updateMatrix();
-      fountainDrops.setMatrixAt(i, animDummy.matrix);
-    }
-    fountainDrops.instanceMatrix.needsUpdate = true;
-
-    for (let i = 0; i < rippleDiscs.length; i++) {
-      const rp = (elapsed * 0.62 + i * 0.5) % 1;
-      rippleDiscs[i].scale.setScalar(0.65 + rp * 2.35);
-    }
-
-    plazaAuraMat.uniforms.uTime.value = elapsed;
+  function setActiveZone(zone: PlayZone): void {
+    parkGroup.visible = zone === 'park_lobby';
+    combatGroup.visible = zone === 'combat_zone';
   }
 
-  updateWorld(0);
+  function setFountainVisualTier(tier: number): void {
+    fountainTier = Math.max(0, Math.min(4, Math.floor(tier)));
+    const tierColors = [0x38bdf8, 0x22d3ee, 0xfbbf24, 0xf59e0b, 0xe879f9];
+    const col = tierColors[fountainTier] ?? 0x38bdf8;
+    plazaAuraMat.uniforms.uColor.value.setHex(col);
+    shardCrystalMat.color.setHex(col);
+    shardCrystalMat.emissive.setHex(col);
+    shardCrystalMat.emissiveIntensity = 0.95 + fountainTier * 0.35;
+    fCentralJet.scale.set(1 + fountainTier * 0.14, 1 + fountainTier * 0.22, 1 + fountainTier * 0.14);
+    milestoneRing.visible = fountainTier >= 2;
+    milestoneRingMat.color.setHex(col);
+    milestoneRingMat.opacity = fountainTier >= 4 ? 0.58 : fountainTier >= 3 ? 0.42 : 0.26;
+  }
+
+  function triggerFountainPulse(colorHex = 0xf59e0b): void {
+    fountainPulseColor = colorHex;
+    fountainPulseTimer = 0.85;
+    surgeRing.visible = true;
+    surgeRingMat.color.setHex(fountainPulseColor);
+  }
+
+  function setReturnPortalActive(active: boolean): void {
+    returnPortalFieldMat.color.setHex(active ? 0x10b981 : 0x38bdf8);
+    returnPortalFieldMat.opacity = active ? 0.56 : 0.22;
+    returnPortalFloorRing.scale.setScalar(active ? 1.18 : 0.92);
+  }
+
+  function setBeaconPositions(bountyPos: [number, number] | null, eventPos: [number, number] | null): void {
+    if (bountyPos) {
+      bountyBeacon.group.visible = true;
+      bountyBeacon.group.position.set(bountyPos[0], 0, bountyPos[1]);
+    } else {
+      bountyBeacon.group.visible = false;
+    }
+    if (eventPos) {
+      eventBeacon.group.visible = true;
+      eventBeacon.group.position.set(eventPos[0], 0, eventPos[1]);
+    } else {
+      eventBeacon.group.visible = false;
+    }
+  }
+
+  function updateWorld(elapsed: number, dt = 0.016): void {
+    if (parkGroup.visible) {
+      for (let i = 0; i < dropCount; i++) {
+        const phase = (elapsed * 1.45 + i / dropCount) % 1;
+        const angle = (i / dropCount) * Math.PI * 2 + elapsed * 0.42;
+        const rad = 0.6 + phase * 4.8;
+        const arcY = 4.2 + Math.sin(phase * Math.PI) * 1.65 - phase * 1.8;
+        const s = 0.65 + Math.sin(phase * Math.PI) * 0.55;
+
+        animDummy.position.set(Math.cos(angle) * rad, Math.max(2.4, arcY), Math.sin(angle) * rad);
+        animDummy.rotation.set(elapsed * 2 + i, elapsed * 3, 0);
+        animDummy.scale.setScalar(s);
+        animDummy.updateMatrix();
+        fountainDrops.setMatrixAt(i, animDummy.matrix);
+      }
+      fountainDrops.instanceMatrix.needsUpdate = true;
+
+      for (let i = 0; i < rippleDiscs.length; i++) {
+        const rp = (elapsed * 0.62 + i * 0.5) % 1;
+        rippleDiscs[i].scale.setScalar(0.65 + rp * 2.35);
+      }
+
+      // Orbiting Apo Shard Crystals around fountain (0, 4, 8, 12, or 16 crystals depending on tier)
+      const activeShards = fountainTier * 4;
+      for (let i = 0; i < maxShardCrystals; i++) {
+        if (i < activeShards) {
+          const ang = (i / Math.max(1, activeShards)) * Math.PI * 2 + elapsed * (0.45 + fountainTier * 0.08);
+          const orbitRad = 6.4 + (i % 2) * 1.8;
+          const bobY = 2.6 + (i % 2) * 0.75 + Math.sin(elapsed * 2.4 + i) * 0.35;
+          animDummy.position.set(Math.cos(ang) * orbitRad, bobY, Math.sin(ang) * orbitRad);
+          animDummy.rotation.set(elapsed * 1.4, -ang, elapsed * 0.9);
+          animDummy.scale.setScalar(0.75 + fountainTier * 0.08);
+        } else {
+          animDummy.position.set(0, -20, 0);
+          animDummy.scale.setScalar(0.001);
+        }
+        animDummy.updateMatrix();
+        fountainShardsInst.setMatrixAt(i, animDummy.matrix);
+      }
+      fountainShardsInst.instanceMatrix.needsUpdate = true;
+
+      if (fountainPulseTimer > 0) {
+        fountainPulseTimer = Math.max(0, fountainPulseTimer - dt);
+        const prog = 1 - fountainPulseTimer / 0.85;
+        surgeRing.scale.setScalar(1 + prog * 6.5);
+        surgeRingMat.opacity = Math.max(0, (1 - prog) * 0.78);
+        if (fountainPulseTimer === 0) surgeRing.visible = false;
+      }
+
+      exitPortalFloorRing.scale.setScalar(0.95 + Math.sin(elapsed * 3.2) * 0.08);
+      plazaAuraMat.uniforms.uTime.value = elapsed;
+    }
+
+    if (combatGroup.visible) {
+      if (bountyBeacon.group.visible) {
+        bountyBeacon.ring.scale.setScalar(0.9 + Math.sin(elapsed * 3.4) * 0.14);
+      }
+      if (eventBeacon.group.visible) {
+        eventBeacon.ring.scale.setScalar(0.9 + Math.cos(elapsed * 4.2) * 0.16);
+      }
+      returnPortalFloorRing.scale.setScalar(0.96 + Math.sin(elapsed * 3.0) * 0.1);
+    }
+  }
+
+  setActiveZone('park_lobby');
+  setFountainVisualTier(0);
+  updateWorld(0, 0.016);
 
   return {
-    colliders,
+    colliders: lobbyColliders,
+    lobbyColliders,
+    combatColliders,
     lods,
     fountainDrops,
+    setActiveZone,
+    setFountainVisualTier,
+    triggerFountainPulse,
+    setReturnPortalActive,
+    setBeaconPositions,
     updateWorld,
   };
 }

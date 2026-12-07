@@ -1,0 +1,351 @@
+import { initializeApp } from 'firebase/app';
+import {
+  GoogleAuthProvider,
+  User,
+  getAuth,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+} from 'firebase/auth';
+import {
+  Timestamp,
+  collection,
+  doc,
+  getDoc,
+  getDocFromServer,
+  getDocs,
+  getFirestore,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import firebaseConfig from '../firebase-applet-config.json';
+import { AccessibilitySettings } from './game/constants';
+import { BuildPreset, RpgState, mergeRpgWithDefaults } from './game/rpg';
+
+export const app = initializeApp(firebaseConfig);
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const auth = getAuth(app);
+const googleProvider = new GoogleAuthProvider();
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+async function testConnection() {
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
+    }
+  }
+}
+void testConnection();
+
+export function subscribeAuth(cb: (user: User | null) => void): () => void {
+  return onAuthStateChanged(auth, cb);
+}
+
+export async function signInWithGoogle(): Promise<User> {
+  const res = await signInWithPopup(auth, googleProvider);
+  return res.user;
+}
+
+export async function signOutAccount(): Promise<void> {
+  await signOut(auth);
+}
+
+function sanitizeDisplayName(raw?: string | null): string {
+  const stripped = (raw ?? 'Kidapawan Vanguard').replace(/@.*/, '').replace(/[^\w\s\-'.]/g, '').trim();
+  const safe = stripped.slice(0, 80);
+  return safe.length > 0 ? safe : 'Kidapawan Vanguard';
+}
+
+function sanitizePresets(presets: BuildPreset[]): BuildPreset[] {
+  return presets.slice(0, 3).map((p, idx) => ({
+    ...p,
+    slotId: typeof p.slotId === 'number' ? p.slotId : idx,
+    name: (p.name || `Preset ${idx + 1}`).slice(0, 40),
+  }));
+}
+
+export interface CloudLoadedData {
+  rpg: RpgState;
+  bestScore: number;
+  bestWave: number;
+  accessibility: AccessibilitySettings;
+  existsInCloud: boolean;
+  updatedAtMs: number;
+}
+
+/**
+ * Loads the authenticated user's profile and presets from Firestore using one-time reads.
+ * Returns null if no cloud profile exists yet.
+ */
+export async function loadCloudUserProfile(user: User): Promise<CloudLoadedData | null> {
+  const userPath = `users/${user.uid}`;
+  try {
+    const snap = await getDoc(doc(db, 'users', user.uid));
+    if (!snap.exists()) {
+      return null;
+    }
+    const data = snap.data() as Record<string, unknown>;
+
+    // Load saved presets from subcollection (bounded <= 3)
+    let loadedPresets: BuildPreset[] = [];
+    const presetsPath = `users/${user.uid}/presets`;
+    try {
+      const pSnap = await getDocs(
+        query(collection(db, presetsPath), where('ownerId', '==', user.uid), limit(3))
+      );
+      loadedPresets = pSnap.docs
+        .map((d) => {
+          const pd = d.data() as Record<string, unknown>;
+          const slotNum = Number(String(pd.slotId ?? '0').replace(/\D+/g, '')) || 0;
+          return {
+            slotId: slotNum,
+            name: String(pd.name ?? `Preset ${slotNum + 1}`).slice(0, 40),
+            servantClass: (pd.servantClass as BuildPreset['servantClass']) ?? 'saber',
+            element: (pd.element as BuildPreset['element']) ?? 'pyro',
+            weaponId: pd.weaponId ? String(pd.weaponId) : null,
+            artifacts: (pd.artifactIds as BuildPreset['artifacts']) ?? {
+              flower: null,
+              feather: null,
+              sands: null,
+              goblet: null,
+              circlet: null,
+            },
+            runes: (pd.runeIds as BuildPreset['runes']) ?? { skill: null, charge: null, burst: null },
+          } satisfies BuildPreset;
+        })
+        .sort((a, b) => a.slotId - b.slotId);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, presetsPath);
+    }
+
+    const updatedTs = data.updatedAt instanceof Timestamp ? data.updatedAt.toMillis() : Date.now();
+
+    const mergedRpg = mergeRpgWithDefaults({
+      bankedExp: Number(data.bankedExp ?? 0),
+      apoShards: Number(data.apoShards ?? 0),
+      radiantShards: Number(data.radiantShards ?? 0),
+      highestWave: Number(data.highestWave ?? 1),
+      bountiesCompleted: Number(data.bountiesCompleted ?? 0),
+      masteryXp: Number(data.masteryXp ?? 0),
+      masteryRank: Number(data.masteryRank ?? 1),
+      fountainRanks: (data.fountainRanks as Record<string, number>) ?? {},
+      materials: data.materials as RpgState['materials'],
+      equippedWeapon: data.equippedWeapon ? String(data.equippedWeapon) : null,
+      equippedArtifacts: data.equippedArtifacts as RpgState['equippedArtifacts'],
+      unlockedRunes: Array.isArray(data.unlockedRunes) ? (data.unlockedRunes as string[]) : undefined,
+      equippedRunes: data.equippedRunes as RpgState['equippedRunes'],
+      weapons: Array.isArray(data.weapons) ? (data.weapons as RpgState['weapons']) : undefined,
+      artifacts: Array.isArray(data.artifacts) ? (data.artifacts as RpgState['artifacts']) : undefined,
+      dailyQuestDate: typeof data.dailyQuestDate === 'string' ? data.dailyQuestDate : undefined,
+      dailyQuests: Array.isArray(data.dailyQuests)
+        ? (data.dailyQuests as RpgState['dailyQuests'])
+        : undefined,
+      catchUpCharges: Number(data.catchUpCharges ?? 0),
+      achievements: (data.achievements as RpgState['achievements']) ?? {},
+      presets: loadedPresets.length > 0 ? sanitizePresets(loadedPresets) : undefined,
+      updatedAtMs: updatedTs,
+    });
+
+    return {
+      rpg: mergedRpg,
+      bestScore: Number(data.bestScore ?? 0),
+      bestWave: Number(data.highestWave ?? 1),
+      accessibility: {
+        shakeStrength:
+          typeof data.shakeStrength === 'number' ? Math.max(0, Math.min(1, data.shakeStrength)) : 1,
+        reducedMotion: Boolean(data.reducedMotion),
+      },
+      existsInCloud: true,
+      updatedAtMs: updatedTs,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, userPath);
+  }
+}
+
+function buildUserProfilePayload(
+  user: User,
+  rpg: RpgState,
+  bestScore: number,
+  bestWave: number,
+  accessibility: AccessibilitySettings
+) {
+  const sortedArtifacts = [...rpg.artifacts]
+    .sort((a, b) => b.rarity - a.rarity || b.level - a.level)
+    .slice(0, 60);
+
+  return {
+    ownerId: user.uid,
+    displayName: sanitizeDisplayName(user.displayName),
+    bankedExp: Math.max(0, Math.floor(rpg.bankedExp)),
+    apoShards: Math.max(0, Math.floor(rpg.apoShards)),
+    radiantShards: Math.max(0, Math.floor(rpg.radiantShards)),
+    highestWave: Math.max(1, Math.floor(Math.max(rpg.highestWave, bestWave))),
+    bestScore: Math.max(0, Math.floor(bestScore)),
+    masteryXp: Math.max(0, Math.floor(rpg.masteryXp)),
+    masteryRank: Math.max(1, Math.floor(rpg.masteryRank)),
+    bountiesCompleted: Math.max(0, Math.floor(rpg.bountiesCompleted)),
+    fountainRanks: rpg.fountainRanks,
+    materials: rpg.materials,
+    equippedWeapon: (rpg.equippedWeapon ?? '').slice(0, 64),
+    equippedArtifacts: rpg.equippedArtifacts,
+    unlockedRunes: rpg.unlockedRunes.slice(0, 42),
+    equippedRunes: rpg.equippedRunes,
+    weapons: rpg.weapons.slice(0, 32),
+    artifacts: sortedArtifacts,
+    dailyQuestDate: rpg.dailyQuestDate.slice(0, 20),
+    dailyQuests: rpg.dailyQuests.slice(0, 5),
+    catchUpCharges: Math.max(0, Math.floor(rpg.catchUpCharges)),
+    achievements: rpg.achievements,
+    shakeStrength: Math.max(0, Math.min(1, accessibility.shakeStrength)),
+    reducedMotion: Boolean(accessibility.reducedMotion),
+  };
+}
+
+/**
+ * Persists user progression to `/users/{uid}` respecting immutable `createdAt`/`ownerId` rules.
+ */
+export async function saveCloudUserProfile(
+  user: User,
+  rpg: RpgState,
+  bestScore: number,
+  bestWave: number,
+  accessibility: AccessibilitySettings,
+  existsInCloud: boolean
+): Promise<boolean> {
+  const userPath = `users/${user.uid}`;
+  const payload = buildUserProfilePayload(user, rpg, bestScore, bestWave, accessibility);
+
+  try {
+    if (!existsInCloud) {
+      await setDoc(doc(db, 'users', user.uid), {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      // Seed initial preset documents inside subcollection
+      for (const preset of sanitizePresets(rpg.presets)) {
+        await saveCloudBuildPreset(user, preset, false);
+      }
+      return true;
+    }
+
+    const { ownerId: _ignoredOwner, ...mutableFields } = payload;
+    await updateDoc(doc(db, 'users', user.uid), {
+      ...mutableFields,
+      updatedAt: serverTimestamp(),
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      existsInCloud ? OperationType.UPDATE : OperationType.CREATE,
+      userPath
+    );
+  }
+}
+
+export async function saveCloudBuildPreset(
+  user: User,
+  preset: BuildPreset,
+  checkExisting = true
+): Promise<void> {
+  const presetDocId = `slot_${Math.max(0, Math.min(2, Math.floor(preset.slotId)))}`;
+  const path = `users/${user.uid}/presets/${presetDocId}`;
+  const docRef = doc(db, 'users', user.uid, 'presets', presetDocId);
+
+  const body = {
+    ownerId: user.uid,
+    slotId: presetDocId,
+    name: (preset.name || `Preset ${preset.slotId + 1}`).slice(0, 40),
+    servantClass: String(preset.servantClass).slice(0, 24),
+    element: String(preset.element).slice(0, 24),
+    weaponId: (preset.weaponId ?? '').slice(0, 64),
+    artifactIds: preset.artifacts,
+    runeIds: preset.runes,
+  };
+
+  try {
+    let exists = false;
+    if (checkExisting) {
+      const snap = await getDoc(docRef);
+      exists = snap.exists();
+    }
+    if (!exists) {
+      await setDoc(docRef, {
+        ...body,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(docRef, {
+        name: body.name,
+        servantClass: body.servantClass,
+        element: body.element,
+        weaponId: body.weaponId,
+        artifactIds: body.artifactIds,
+        runeIds: body.runeIds,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}

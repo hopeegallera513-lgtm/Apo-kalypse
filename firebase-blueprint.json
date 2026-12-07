@@ -1,0 +1,128 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Owner-scoped Apo-Kalypse RPG career profile, Fountain upgrades, inventory, runes, quests, and mastery.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the profile owner."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Player display label."
+        },
+        "bankedExp": { "type": "number", "description": "Spendable EXP banked for Fountain upgrades." },
+        "apoShards": { "type": "number", "description": "Standard Apo Shards earned from wave clears." },
+        "radiantShards": { "type": "number", "description": "Rare Radiant Apo Shards from high waves and bosses." },
+        "highestWave": { "type": "number", "description": "Highest wave cleared." },
+        "bestScore": { "type": "number", "description": "Highest survival score." },
+        "masteryXp": { "type": "number", "description": "Account-wide Mastery experience." },
+        "masteryRank": { "type": "number", "description": "Account-wide Mastery rank." },
+        "bountiesCompleted": { "type": "number", "description": "Total Kidapawan district bounties completed." },
+        "fountainRanks": { "type": "object", "description": "Map of Fountain upgrade node IDs to rank numbers." },
+        "materials": { "type": "object", "description": "Forge and upgrade material counts." },
+        "equippedWeapon": { "type": "string", "maxLength": 64, "description": "Equipped weapon ID." },
+        "equippedArtifacts": { "type": "object", "description": "Equipped artifact IDs by slot." },
+        "unlockedRunes": { "type": "array", "description": "Unlocked skill rune IDs (bounded <= 42)." },
+        "equippedRunes": { "type": "object", "description": "Equipped skill runes per class." },
+        "weapons": { "type": "array", "description": "Owned weapons with level and awakening rank (bounded <= 32)." },
+        "artifacts": { "type": "array", "description": "Owned artifacts with level and reforge pity (bounded <= 60)." },
+        "dailyQuestDate": { "type": "string", "maxLength": 20, "description": "YYYY-MM-DD local quest reset date." },
+        "dailyQuests": { "type": "array", "description": "Active daily quests (bounded <= 5)." },
+        "catchUpCharges": { "type": "number", "description": "Missed-day catch-up bonus multiplier charges." },
+        "achievements": { "type": "object", "description": "Achievement progress and claimed milestones." },
+        "shakeStrength": { "type": "number", "description": "Screen shake intensity 0..1." },
+        "reducedMotion": { "type": "boolean", "description": "Reduced camera motion flag." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "bankedExp",
+        "apoShards",
+        "radiantShards",
+        "highestWave",
+        "bestScore",
+        "masteryXp",
+        "masteryRank",
+        "bountiesCompleted",
+        "fountainRanks",
+        "materials",
+        "equippedArtifacts",
+        "unlockedRunes",
+        "equippedRunes",
+        "weapons",
+        "artifacts",
+        "dailyQuestDate",
+        "dailyQuests",
+        "catchUpCharges",
+        "achievements",
+        "shakeStrength",
+        "reducedMotion",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BuildPreset": {
+      "title": "BuildPreset",
+      "description": "Saved character loadout preset under a player profile.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "slotId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "servantClass": { "type": "string", "maxLength": 24 },
+        "element": { "type": "string", "maxLength": 24 },
+        "weaponId": { "type": "string", "maxLength": 64 },
+        "artifactIds": { "type": "object" },
+        "runeIds": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "slotId",
+        "name",
+        "servantClass",
+        "element",
+        "weaponId",
+        "artifactIds",
+        "runeIds",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private owner-only career profile and progression state."
+    },
+    "/users/{userId}/presets/{presetId}": {
+      "schema": { "$ref": "#/entities/BuildPreset" },
+      "description": "Up to 3 saved build presets per player."
+    }
+  }
+}

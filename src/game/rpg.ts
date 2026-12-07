@@ -1,37 +1,75 @@
-import { CLASSES, ElementType, Loadout, combineMods } from './loadout';
+import { CLASSES, ElementType, Loadout, ServantClass, combineMods } from './loadout';
+import { PlayZone, computeFountainBonuses } from './fountain';
 
 export type StatKey = 'hp' | 'atk' | 'def' | 'hpPct' | 'atkPct' | 'defPct' | 'critRate' | 'critDmg' | 'er' | 'elemDmg';
 export interface StatEntry { stat: StatKey; value: number }
 
-/** Final combat stats (class + element + level + gear combined). */
+/** Final combat stats (class + element + gear + fountain + mastery combined). */
 export interface StatBlock {
-  hp: number; atk: number; def: number;
+  hp: number;
+  atk: number;
+  def: number;
   critRate: number; // 0..1
   critDmg: number; // bonus over 1x (0.5 = 1.5x on crit)
   er: number; // energy recharge multiplier (1 = 100%)
   elemDmg: number; // damage bonus (0.1 = +10%)
+  moveSpeedMult: number;
+  attackSpeedMult: number;
+  damageTakenMult: number;
+  maxStamina: number;
+  staminaRegenMult: number;
+  combatHpRegen: number;
+  healingMult: number;
 }
 
 export type ArtifactSlot = 'flower' | 'feather' | 'sands' | 'goblet' | 'circlet';
 export const ARTIFACT_SLOTS: ArtifactSlot[] = ['flower', 'feather', 'sands', 'goblet', 'circlet'];
 export const SLOT_LABEL: Record<ArtifactSlot, string> = {
-  flower: 'Flower of Life', feather: 'Plume of Death', sands: 'Sands of Eon', goblet: 'Goblet of Eonothem', circlet: 'Circlet of Logos',
+  flower: 'Flower of Life',
+  feather: 'Plume of Death',
+  sands: 'Sands of Eon',
+  goblet: 'Goblet of Eonothem',
+  circlet: 'Circlet of Logos',
 };
 
 export interface Weapon {
-  kind: 'weapon'; id: string; name: string; rarity: number; level: number;
-  baseAtk: number; atkGrowth: number; sub: StatEntry; desc: string;
+  kind: 'weapon';
+  id: string;
+  name: string;
+  rarity: number;
+  level: number;
+  awakeningRank?: number; // 1..5
+  baseAtk: number;
+  atkGrowth: number;
+  sub: StatEntry;
+  desc: string;
 }
+
 export interface Artifact {
-  kind: 'artifact'; id: string; name: string; setId: string; slot: ArtifactSlot; rarity: number; level: number;
-  main: StatEntry; mainGrowth: number; subs: StatEntry[];
+  kind: 'artifact';
+  id: string;
+  name: string;
+  setId: string;
+  slot: ArtifactSlot;
+  rarity: number;
+  level: number;
+  main: StatEntry;
+  mainGrowth: number;
+  subs: StatEntry[];
+  reforgeCount?: number;
+  pityCounter?: number; // 0..5
 }
 export type Item = Weapon | Artifact;
 
 export interface ArtifactSet {
-  id: string; name: string; element?: ElementType;
-  two: Partial<Record<StatKey, number>>; four: Partial<Record<StatKey, number>>;
-  twoDesc: string; fourDesc: string; affinityDesc?: string;
+  id: string;
+  name: string;
+  element?: ElementType;
+  two: Partial<Record<StatKey, number>>;
+  four: Partial<Record<StatKey, number>>;
+  twoDesc: string;
+  fourDesc: string;
+  affinityDesc?: string;
 }
 
 export const ARTIFACT_SETS: Record<string, ArtifactSet> = {
@@ -84,19 +122,353 @@ export const ARTIFACT_SETS: Record<string, ArtifactSet> = {
   },
 };
 
-export interface Materials { book: number; ore: number }
+export interface Materials {
+  book: number;
+  ore: number;
+  aetherDust: number;
+  reforgeCore: number;
+  awakeningShard: number;
+}
+
 export const MATERIAL_INFO: Record<keyof Materials, { name: string; desc: string }> = {
-  book: { name: "Wanderer's Advice", desc: 'Character EXP material. Used to level up your character.' },
-  ore: { name: 'Enhancement Ore', desc: 'Used to level up weapons and artifacts.' },
+  book: { name: "Wanderer's Tome", desc: 'Legacy tome material convertible or stored in your satchel.' },
+  ore: { name: 'Enhancement Ore', desc: 'Used at the Park Forge to reinforce weapons and artifacts.' },
+  aetherDust: { name: 'Aether Dust', desc: 'Obtained by salvaging spare gear. Used to unlock Skill Runes and Reforge.' },
+  reforgeCore: { name: 'Reforge Core', desc: 'Earned from waves & bounties. Re-rolls Artifact sub-stats with Stat-Lock.' },
+  awakeningShard: { name: 'Awakening Shard', desc: 'Forged into Weapons to elevate Awakening Rank (R1 → R5).' },
 };
 
+// ---- Skill Runes ----
+export type RuneSocket = 'skill' | 'charge' | 'burst';
+
+export interface SkillRuneDef {
+  id: string;
+  socket: RuneSocket;
+  name: string;
+  tier: 0 | 1 | 2 | 3; // corresponds to Fountain 'spc_rune_attune' rank required
+  costDust: number;
+  desc: string;
+  dmgMult: number;
+  cdMult: number;
+  poiseMult: number;
+  radiusMult: number;
+  healRatioBonus: number;
+  energyGainBonus: number;
+}
+
+export const SKILL_RUNES: SkillRuneDef[] = [
+  // SKILL SOCKET
+  {
+    id: 'rune_sk_haste',
+    socket: 'skill',
+    name: 'Chrono Sigil',
+    tier: 0,
+    costDust: 0,
+    desc: '-18% Skill Cooldown and +4 Bonus Burst Energy per cast.',
+    dmgMult: 1.0,
+    cdMult: 0.82,
+    poiseMult: 1.0,
+    radiusMult: 1.0,
+    healRatioBonus: 0,
+    energyGainBonus: 4,
+  },
+  {
+    id: 'rune_sk_shatter',
+    socket: 'skill',
+    name: 'Ruinous Cleave',
+    tier: 1,
+    costDust: 25,
+    desc: '+22% Skill Damage and +40% Poise Shred against Elites.',
+    dmgMult: 1.22,
+    cdMult: 1.0,
+    poiseMult: 1.4,
+    radiusMult: 1.0,
+    healRatioBonus: 0,
+    energyGainBonus: 0,
+  },
+  {
+    id: 'rune_sk_siphon',
+    socket: 'skill',
+    name: 'Mending Gale',
+    tier: 2,
+    costDust: 45,
+    desc: 'Skill casts restore 8% Max HP and widen AoE radius by +18%.',
+    dmgMult: 1.08,
+    cdMult: 0.94,
+    poiseMult: 1.1,
+    radiusMult: 1.18,
+    healRatioBonus: 0.08,
+    energyGainBonus: 2,
+  },
+
+  // CHARGE SOCKET
+  {
+    id: 'rune_ch_heavy',
+    socket: 'charge',
+    name: 'Colossus Edge',
+    tier: 0,
+    costDust: 0,
+    desc: '+24% Charge Attack Damage and +35% Poise Break force.',
+    dmgMult: 1.24,
+    cdMult: 1.0,
+    poiseMult: 1.35,
+    radiusMult: 1.0,
+    healRatioBonus: 0,
+    energyGainBonus: 0,
+  },
+  {
+    id: 'rune_ch_swift',
+    socket: 'charge',
+    name: 'Quick-Draw Focus',
+    tier: 1,
+    costDust: 25,
+    desc: 'Reduces Charge hold time by 25% and refunds 8 Stamina on hit.',
+    dmgMult: 1.08,
+    cdMult: 0.75,
+    poiseMult: 1.15,
+    radiusMult: 1.0,
+    healRatioBonus: 0,
+    energyGainBonus: 5,
+  },
+  {
+    id: 'rune_ch_vortex',
+    socket: 'charge',
+    name: 'Astral Surge',
+    tier: 2,
+    costDust: 45,
+    desc: '+25% Charge Radius & +10 Bonus Burst Energy on Charge release.',
+    dmgMult: 1.16,
+    cdMult: 0.9,
+    poiseMult: 1.25,
+    radiusMult: 1.25,
+    healRatioBonus: 0,
+    energyGainBonus: 10,
+  },
+
+  // BURST SOCKET
+  {
+    id: 'rune_bu_nova',
+    socket: 'burst',
+    name: 'Supernova Seal',
+    tier: 0,
+    costDust: 0,
+    desc: '+25% Elemental Burst Damage & +15% Blast Radius.',
+    dmgMult: 1.25,
+    cdMult: 1.0,
+    poiseMult: 1.2,
+    radiusMult: 1.15,
+    healRatioBonus: 0,
+    energyGainBonus: 0,
+  },
+  {
+    id: 'rune_bu_sanctum',
+    socket: 'burst',
+    name: 'Sanctuary Anthem',
+    tier: 1,
+    costDust: 30,
+    desc: 'Burst restores 20% Max HP and shreds +55% Boss Poise.',
+    dmgMult: 1.1,
+    cdMult: 1.0,
+    poiseMult: 1.55,
+    radiusMult: 1.1,
+    healRatioBonus: 0.2,
+    energyGainBonus: 0,
+  },
+  {
+    id: 'rune_bu_apollo',
+    socket: 'burst',
+    name: 'Apo Sovereign Crest',
+    tier: 3,
+    costDust: 65,
+    desc: '+42% Burst Damage, +30% Radius, and extends Overdrive Surge.',
+    dmgMult: 1.42,
+    cdMult: 1.0,
+    poiseMult: 1.45,
+    radiusMult: 1.3,
+    healRatioBonus: 0.1,
+    energyGainBonus: 15,
+  },
+];
+
+export const SKILL_RUNE_MAP: Record<string, SkillRuneDef> = Object.fromEntries(
+  SKILL_RUNES.map((r) => [r.id, r])
+);
+
+export interface BuildPreset {
+  slotId: number; // 0 | 1 | 2
+  name: string;
+  servantClass: ServantClass;
+  element: ElementType;
+  weaponId: string | null;
+  artifacts: Record<ArtifactSlot, string | null>;
+  runes: Record<RuneSocket, string | null>;
+}
+
+export interface DailyQuestProgress {
+  id: string;
+  title: string;
+  metric: 'kills' | 'waves' | 'dodges' | 'bounties' | 'fountain';
+  target: number;
+  progress: number;
+  rewardApoShards: number;
+  rewardCores: number;
+  rewardMasteryXp: number;
+  claimed: boolean;
+}
+
+export interface AchievementDef {
+  id: string;
+  title: string;
+  desc: string;
+  metric: 'kills' | 'highestWave' | 'bounties' | 'fountainRanks' | 'awakenMax';
+  target: number;
+  rewardRadiantShards: number;
+  rewardAwakeningShards: number;
+  rewardMasteryXp: number;
+}
+
+export const ACHIEVEMENTS: AchievementDef[] = [
+  {
+    id: 'ach_first_blood',
+    title: 'Plaza Defender',
+    desc: 'Reach Wave 5 and defeat the Quezon Blvd Warden.',
+    metric: 'highestWave',
+    target: 5,
+    rewardRadiantShards: 1,
+    rewardAwakeningShards: 2,
+    rewardMasteryXp: 120,
+  },
+  {
+    id: 'ach_wave10',
+    title: 'Twilight Vanguard',
+    desc: 'Survive through Wave 10 in the Kidapawan Combat Zone.',
+    metric: 'highestWave',
+    target: 10,
+    rewardRadiantShards: 2,
+    rewardAwakeningShards: 3,
+    rewardMasteryXp: 240,
+  },
+  {
+    id: 'ach_wave16',
+    title: 'Apo Cataclysm Survivor',
+    desc: 'Reach Wave 16+ endless Cataclysm encounters.',
+    metric: 'highestWave',
+    target: 16,
+    rewardRadiantShards: 4,
+    rewardAwakeningShards: 5,
+    rewardMasteryXp: 420,
+  },
+  {
+    id: 'ach_fountain_15',
+    title: 'Ascendant Devotee',
+    desc: 'Invest 15 total upgrade ranks into the Kidapawan Park Fountain.',
+    metric: 'fountainRanks',
+    target: 15,
+    rewardRadiantShards: 2,
+    rewardAwakeningShards: 3,
+    rewardMasteryXp: 200,
+  },
+  {
+    id: 'ach_bounty_5',
+    title: 'District Warden',
+    desc: 'Complete 5 District Bounty Contracts across Kidapawan.',
+    metric: 'bounties',
+    target: 5,
+    rewardRadiantShards: 2,
+    rewardAwakeningShards: 3,
+    rewardMasteryXp: 220,
+  },
+  {
+    id: 'ach_awaken_5',
+    title: 'Sovereign Relic',
+    desc: 'Awaken any Servant weapon to Rank 5 (R5).',
+    metric: 'awakenMax',
+    target: 5,
+    rewardRadiantShards: 3,
+    rewardAwakeningShards: 4,
+    rewardMasteryXp: 300,
+  },
+];
+
+export const MASTERY_MAX_RANK = 50;
+export const masteryXpForNext = (rank: number) => 80 + (rank - 1) * 35;
+
+export function getMasteryBonuses(rank: number): { atkPct: number; hpPct: number; expPct: number } {
+  const r = Math.max(0, Math.min(MASTERY_MAX_RANK, rank - 1));
+  return {
+    atkPct: r * 0.015,
+    hpPct: r * 0.015,
+    expPct: r * 0.02,
+  };
+}
+
+export function todayDateString(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function generateDailyQuests(): DailyQuestProgress[] {
+  return [
+    {
+      id: 'dq_waves',
+      title: 'Clear 3 Combat Waves',
+      metric: 'waves',
+      target: 3,
+      progress: 0,
+      rewardApoShards: 4,
+      rewardCores: 2,
+      rewardMasteryXp: 65,
+      claimed: false,
+    },
+    {
+      id: 'dq_dodges',
+      title: 'Land 3 Perfect Dodges or Kill 35 Zombies',
+      metric: 'kills',
+      target: 35,
+      progress: 0,
+      rewardApoShards: 3,
+      rewardCores: 2,
+      rewardMasteryXp: 55,
+      claimed: false,
+    },
+    {
+      id: 'dq_fountain',
+      title: 'Sacrifice at the Park Fountain (2 Upgrades)',
+      metric: 'fountain',
+      target: 2,
+      progress: 0,
+      rewardApoShards: 3,
+      rewardCores: 3,
+      rewardMasteryXp: 60,
+      claimed: false,
+    },
+  ];
+}
+
 export interface RpgState {
-  charLevel: number;
+  charLevel: number; // kept for legacy display & save compat
+  bankedExp: number;
+  apoShards: number;
+  radiantShards: number;
+  highestWave: number;
+  totalKills: number;
+  bountiesCompleted: number;
+  fountainRanks: Record<string, number>;
   materials: Materials;
   weapons: Weapon[];
   artifacts: Artifact[];
   equippedWeapon: string | null;
   equippedArtifacts: Record<ArtifactSlot, string | null>;
+  unlockedRunes: string[];
+  equippedRunes: Record<RuneSocket, string | null>;
+  presets: BuildPreset[];
+  masteryXp: number;
+  masteryRank: number;
+  dailyQuestDate: string;
+  dailyQuests: DailyQuestProgress[];
+  catchUpCharges: number;
+  achievements: Record<string, { progress: number; claimed: boolean }>;
+  updatedAtMs: number;
 }
 
 export const MAX_CHAR_LEVEL = 20;
@@ -104,9 +476,9 @@ export const MAX_WEAPON_LEVEL = 20;
 export const MAX_ARTIFACT_LEVEL = 12;
 
 const W = (id: string, name: string, rarity: number, baseAtk: number, atkGrowth: number, sub: StatEntry, desc: string): Weapon =>
-  ({ kind: 'weapon', id, name, rarity, level: 1, baseAtk, atkGrowth, sub, desc });
+  ({ kind: 'weapon', id, name, rarity, level: 1, awakeningRank: 1, baseAtk, atkGrowth, sub, desc });
 const A = (id: string, name: string, setId: string, slot: ArtifactSlot, main: StatEntry, mainGrowth: number, subs: StatEntry[], rarity = 4): Artifact =>
-  ({ kind: 'artifact', id, name, setId, slot, rarity, level: 0, main, mainGrowth, subs });
+  ({ kind: 'artifact', id, name, setId, slot, rarity, level: 0, main, mainGrowth, subs, reforgeCount: 0, pityCounter: 0 });
 
 export function createInitialRpg(): RpgState {
   const weapons = [
@@ -130,18 +502,72 @@ export function createInitialRpg(): RpgState {
     A('a_w_sands', "Warrior's Hourglass", 'warrior', 'sands', { stat: 'atkPct', value: 0.08 }, 0.012, [{ stat: 'atk', value: 5 }]),
     A('a_w_circlet', "Warrior's Circlet", 'warrior', 'circlet', { stat: 'critDmg', value: 0.1 }, 0.014, [{ stat: 'hp', value: 20 }]),
   ];
+  const achState: Record<string, { progress: number; claimed: boolean }> = {};
+  ACHIEVEMENTS.forEach((a) => {
+    achState[a.id] = { progress: 0, claimed: false };
+  });
+
   return {
     charLevel: 1,
-    materials: { book: 8, ore: 16 },
+    bankedExp: 60,
+    apoShards: 2,
+    radiantShards: 0,
+    highestWave: 1,
+    totalKills: 0,
+    bountiesCompleted: 0,
+    fountainRanks: {},
+    materials: { book: 8, ore: 16, aetherDust: 20, reforgeCore: 2, awakeningShard: 1 },
     weapons,
     artifacts,
     equippedWeapon: 'w_iron',
     equippedArtifacts: { flower: 'a_c_flower', feather: 'a_c_feather', sands: null, goblet: null, circlet: null },
+    unlockedRunes: ['rune_sk_haste', 'rune_ch_heavy', 'rune_bu_nova'],
+    equippedRunes: { skill: 'rune_sk_haste', charge: 'rune_ch_heavy', burst: 'rune_bu_nova' },
+    presets: [
+      {
+        slotId: 0,
+        name: 'Vanguard Preset',
+        servantClass: 'saber',
+        element: 'pyro',
+        weaponId: 'w_iron',
+        artifacts: { flower: 'a_c_flower', feather: 'a_c_feather', sands: null, goblet: null, circlet: null },
+        runes: { skill: 'rune_sk_haste', charge: 'rune_ch_heavy', burst: 'rune_bu_nova' },
+      },
+      {
+        slotId: 1,
+        name: 'Preset II',
+        servantClass: 'archer',
+        element: 'anemo',
+        weaponId: 'w_bow',
+        artifacts: { flower: 'a_c_flower', feather: 'a_c_feather', sands: null, goblet: 'a_v_goblet', circlet: null },
+        runes: { skill: 'rune_sk_haste', charge: 'rune_ch_heavy', burst: 'rune_bu_nova' },
+      },
+      {
+        slotId: 2,
+        name: 'Preset III',
+        servantClass: 'berserker',
+        element: 'geo',
+        weaponId: 'w_axe',
+        artifacts: { flower: 'a_g_flower', feather: 'a_th_feather', sands: 'a_w_sands', goblet: null, circlet: 'a_w_circlet' },
+        runes: { skill: 'rune_sk_haste', charge: 'rune_ch_heavy', burst: 'rune_bu_nova' },
+      },
+    ],
+    masteryXp: 0,
+    masteryRank: 1,
+    dailyQuestDate: todayDateString(),
+    dailyQuests: generateDailyQuests(),
+    catchUpCharges: 0,
+    achievements: achState,
+    updatedAtMs: Date.now(),
   };
 }
 
-export const weaponAtk = (w: Weapon) => Math.round(w.baseAtk + w.atkGrowth * (w.level - 1));
-export const weaponSub = (w: Weapon): StatEntry => ({ stat: w.sub.stat, value: w.sub.value * (1 + 0.05 * (w.level - 1)) });
+export const weaponAwakenMult = (w: Weapon) => 1 + ((w.awakeningRank ?? 1) - 1) * 0.14;
+export const weaponAtk = (w: Weapon) => Math.round((w.baseAtk + w.atkGrowth * (w.level - 1)) * weaponAwakenMult(w));
+export const weaponSub = (w: Weapon): StatEntry => ({
+  stat: w.sub.stat,
+  value: w.sub.value * (1 + 0.05 * (w.level - 1)) * (1 + ((w.awakeningRank ?? 1) - 1) * 0.1),
+});
 export const artifactMain = (a: Artifact): StatEntry => ({ stat: a.main.stat, value: a.main.value + a.mainGrowth * a.level });
 
 export const charLevelCost = (lv: number) => lv + 1;
@@ -171,6 +597,7 @@ export function activeSetBonuses(rpg: RpgState, element: ElementType): Array<{ s
   const out: Array<{ set: ArtifactSet; pieces: number; text: string[] }> = [];
   for (const [id, n] of Object.entries(counts)) {
     const set = ARTIFACT_SETS[id];
+    if (!set) continue;
     const text: string[] = [];
     if (n >= 2) text.push(`2pc: ${set.twoDesc}`);
     if (n >= 4) text.push(`4pc: ${set.fourDesc}`);
@@ -183,7 +610,9 @@ export function activeSetBonuses(rpg: RpgState, element: ElementType): Array<{ s
 export function computeStats(rpg: RpgState, loadout: Loadout): StatBlock {
   const mods = combineMods(loadout);
   const cls = CLASSES[loadout.servantClass];
-  const lv = rpg.charLevel - 1;
+  const fountain = computeFountainBonuses(rpg.fountainRanks);
+  const mastery = getMasteryBonuses(rpg.masteryRank);
+
   const add: Record<StatKey, number> = { hp: 0, atk: 0, def: 0, hpPct: 0, atkPct: 0, defPct: 0, critRate: 0, critDmg: 0, er: 0, elemDmg: 0 };
   const apply = (e: StatEntry) => { add[e.stat] += e.value; };
   const { weapon, artifacts } = equippedItems(rpg);
@@ -198,57 +627,366 @@ export function computeStats(rpg: RpgState, loadout: Loadout): StatBlock {
     if (b.pieces >= 4) merge(b.set.four);
     if (b.pieces >= 2 && b.set.element === loadout.element) add.elemDmg += 0.08;
   }
-  const baseHp = 100 + lv * 8;
-  const baseAtk = 20 + lv * 1.2;
-  const baseDef = 10 + lv * 1.5;
+
+  const baseHp = 100 + fountain.hpFlat;
+  const baseAtk = 20;
+  const baseDef = 10 + fountain.defFlat;
   const classCritDmg = cls.critMult ? cls.critMult - 1.5 : 0;
+
   return {
-    hp: Math.round((baseHp + add.hp) * (1 + add.hpPct) * mods.hp),
-    atk: Math.round((baseAtk + add.atk) * (1 + add.atkPct) * mods.damage * 10) / 10,
+    hp: Math.round((baseHp + add.hp) * (1 + add.hpPct + mastery.hpPct) * mods.hp),
+    atk: Math.round((baseAtk + add.atk) * (1 + add.atkPct + mastery.atkPct) * mods.damage * fountain.atkMult * 10) / 10,
     def: Math.round((baseDef + add.def) * (1 + add.defPct)),
-    critRate: Math.min(1, 0.05 + add.critRate + (cls.critChance ?? 0)),
-    critDmg: 0.5 + add.critDmg + classCritDmg,
+    critRate: Math.min(1, 0.05 + add.critRate + (cls.critChance ?? 0) + fountain.critRateBonus),
+    critDmg: 0.5 + add.critDmg + classCritDmg + fountain.critDmgBonus,
     er: 1 + add.er,
     elemDmg: add.elemDmg,
+    moveSpeedMult: fountain.moveSpeedMult,
+    attackSpeedMult: fountain.attackSpeedMult,
+    damageTakenMult: fountain.damageTakenMult,
+    maxStamina: 100 + fountain.maxStaminaBonus,
+    staminaRegenMult: fountain.staminaRegenMult,
+    combatHpRegen: fountain.combatHpRegen,
+    healingMult: fountain.healingMult,
   };
 }
 
-// ---- Pure state transitions (return null when the action is not possible) ----
+// ---- Pure state transitions ----
 export function levelUpCharacter(rpg: RpgState): RpgState | null {
   const cost = charLevelCost(rpg.charLevel);
   if (rpg.charLevel >= MAX_CHAR_LEVEL || rpg.materials.book < cost) return null;
-  return { ...rpg, charLevel: rpg.charLevel + 1, materials: { ...rpg.materials, book: rpg.materials.book - cost } };
+  return { ...rpg, charLevel: rpg.charLevel + 1, materials: { ...rpg.materials, book: rpg.materials.book - cost }, updatedAtMs: Date.now() };
 }
 
-export function levelUpItem(rpg: RpgState, id: string): RpgState | null {
+export function levelUpItem(rpg: RpgState, id: string, activeZone: PlayZone = 'park_lobby'): RpgState | null {
+  if (activeZone !== 'park_lobby') return null;
   const item = [...rpg.weapons, ...rpg.artifacts].find((i) => i.id === id);
   if (!item || item.level >= itemMaxLevel(item)) return null;
   const cost = itemLevelCost(item);
   if (rpg.materials.ore < cost) return null;
   const materials = { ...rpg.materials, ore: rpg.materials.ore - cost };
   return item.kind === 'weapon'
-    ? { ...rpg, materials, weapons: rpg.weapons.map((w) => (w.id === id ? { ...w, level: w.level + 1 } : w)) }
-    : { ...rpg, materials, artifacts: rpg.artifacts.map((a) => (a.id === id ? { ...a, level: a.level + 1 } : a)) };
+    ? { ...rpg, materials, weapons: rpg.weapons.map((w) => (w.id === id ? { ...w, level: w.level + 1 } : w)), updatedAtMs: Date.now() }
+    : { ...rpg, materials, artifacts: rpg.artifacts.map((a) => (a.id === id ? { ...a, level: a.level + 1 } : a)), updatedAtMs: Date.now() };
 }
 
 export function equipItem(rpg: RpgState, id: string): RpgState {
   const w = rpg.weapons.find((x) => x.id === id);
-  if (w) return { ...rpg, equippedWeapon: w.id };
+  if (w) return { ...rpg, equippedWeapon: w.id, updatedAtMs: Date.now() };
   const a = rpg.artifacts.find((x) => x.id === id);
-  if (a) return { ...rpg, equippedArtifacts: { ...rpg.equippedArtifacts, [a.slot]: a.id } };
+  if (a) return { ...rpg, equippedArtifacts: { ...rpg.equippedArtifacts, [a.slot]: a.id }, updatedAtMs: Date.now() };
   return rpg;
 }
 
 export function unequipItem(rpg: RpgState, id: string): RpgState {
-  if (rpg.equippedWeapon === id) return { ...rpg, equippedWeapon: null };
+  if (rpg.equippedWeapon === id) return { ...rpg, equippedWeapon: null, updatedAtMs: Date.now() };
   const a = rpg.artifacts.find((x) => x.id === id);
-  if (a && rpg.equippedArtifacts[a.slot] === id) return { ...rpg, equippedArtifacts: { ...rpg.equippedArtifacts, [a.slot]: null } };
+  if (a && rpg.equippedArtifacts[a.slot] === id) return { ...rpg, equippedArtifacts: { ...rpg.equippedArtifacts, [a.slot]: null }, updatedAtMs: Date.now() };
   return rpg;
 }
 
 export const isEquipped = (rpg: RpgState, id: string) =>
   rpg.equippedWeapon === id || Object.values(rpg.equippedArtifacts).includes(id);
 
+// ---- Forge Operations (Lobby-guarded) ----
+export function salvageArtifact(rpg: RpgState, id: string, activeZone: PlayZone = 'park_lobby'): RpgState | null {
+  if (activeZone !== 'park_lobby' || isEquipped(rpg, id)) return null;
+  const art = rpg.artifacts.find((a) => a.id === id);
+  if (!art) return null;
+  const dustGain = 4 + art.rarity * 4 + art.level * 2;
+  const coreGain = art.rarity >= 4 ? 1 : 0;
+  return {
+    ...rpg,
+    artifacts: rpg.artifacts.filter((a) => a.id !== id),
+    materials: {
+      ...rpg.materials,
+      aetherDust: rpg.materials.aetherDust + dustGain,
+      reforgeCore: rpg.materials.reforgeCore + coreGain,
+    },
+    updatedAtMs: Date.now(),
+  };
+}
+
+export function bulkSalvageByRarity(rpg: RpgState, maxRarity: number, activeZone: PlayZone = 'park_lobby'): { next: RpgState; count: number; dust: number } {
+  if (activeZone !== 'park_lobby') return { next: rpg, count: 0, dust: 0 };
+  let count = 0;
+  let dust = 0;
+  let cores = 0;
+  const kept: Artifact[] = [];
+  for (const a of rpg.artifacts) {
+    if (!isEquipped(rpg, a.id) && a.rarity <= maxRarity) {
+      count++;
+      dust += 4 + a.rarity * 4 + a.level * 2;
+      if (a.rarity >= 4) cores++;
+    } else {
+      kept.push(a);
+    }
+  }
+  if (count === 0) return { next: rpg, count: 0, dust: 0 };
+  return {
+    next: {
+      ...rpg,
+      artifacts: kept,
+      materials: {
+        ...rpg.materials,
+        aetherDust: rpg.materials.aetherDust + dust,
+        reforgeCore: rpg.materials.reforgeCore + cores,
+      },
+      updatedAtMs: Date.now(),
+    },
+    count,
+    dust,
+  };
+}
+
+const SUB_POOL: Array<{ stat: StatKey; min: number; max: number }> = [
+  { stat: 'critRate', min: 0.025, max: 0.055 },
+  { stat: 'critDmg', min: 0.05, max: 0.11 },
+  { stat: 'atkPct', min: 0.035, max: 0.08 },
+  { stat: 'hpPct', min: 0.04, max: 0.09 },
+  { stat: 'er', min: 0.04, max: 0.09 },
+  { stat: 'elemDmg', min: 0.035, max: 0.075 },
+];
+
+export function reforgeArtifact(
+  rpg: RpgState,
+  artifactId: string,
+  lockedSubIndex: number | null,
+  activeZone: PlayZone = 'park_lobby',
+  rnd: () => number = Math.random
+): RpgState | null {
+  if (activeZone !== 'park_lobby') return null;
+  if (rpg.materials.reforgeCore < 1 || rpg.materials.aetherDust < 8) return null;
+  const art = rpg.artifacts.find((a) => a.id === artifactId);
+  if (!art) return null;
+
+  const nextPity = (art.pityCounter ?? 0) + 1;
+  const isPityMax = nextPity >= 5;
+  const subCount = Math.max(2, Math.min(3, art.rarity - 1));
+  const newSubs: StatEntry[] = [];
+
+  for (let i = 0; i < subCount; i++) {
+    if (lockedSubIndex === i && art.subs[i]) {
+      newSubs.push({ ...art.subs[i] });
+      continue;
+    }
+    const tpl = SUB_POOL[Math.floor(rnd() * SUB_POOL.length)];
+    const val = isPityMax ? tpl.max : tpl.min + rnd() * (tpl.max - tpl.min);
+    newSubs.push({ stat: tpl.stat, value: Number(val.toFixed(3)) });
+  }
+
+  return {
+    ...rpg,
+    materials: {
+      ...rpg.materials,
+      reforgeCore: rpg.materials.reforgeCore - 1,
+      aetherDust: rpg.materials.aetherDust - 8,
+    },
+    artifacts: rpg.artifacts.map((a) =>
+      a.id === artifactId
+        ? {
+            ...a,
+            subs: newSubs,
+            reforgeCount: (a.reforgeCount ?? 0) + 1,
+            pityCounter: isPityMax ? 0 : nextPity,
+          }
+        : a
+    ),
+    updatedAtMs: Date.now(),
+  };
+}
+
+export function awakenWeapon(rpg: RpgState, weaponId: string, activeZone: PlayZone = 'park_lobby'): RpgState | null {
+  if (activeZone !== 'park_lobby') return null;
+  const w = rpg.weapons.find((x) => x.id === weaponId);
+  if (!w) return null;
+  const rank = w.awakeningRank ?? 1;
+  if (rank >= 5) return null;
+  const shardCost = rank;
+  const oreCost = rank * 4;
+  if (rpg.materials.awakeningShard < shardCost || rpg.materials.ore < oreCost) return null;
+
+  const updated = rpg.weapons.map((item) =>
+    item.id === weaponId ? { ...item, awakeningRank: rank + 1 } : item
+  );
+  const maxAwaken = Math.max(...updated.map((x) => x.awakeningRank ?? 1));
+  let next: RpgState = {
+    ...rpg,
+    weapons: updated,
+    materials: {
+      ...rpg.materials,
+      awakeningShard: rpg.materials.awakeningShard - shardCost,
+      ore: rpg.materials.ore - oreCost,
+    },
+    updatedAtMs: Date.now(),
+  };
+  next = updateAchievementProgress(next, 'awakenMax', maxAwaken, true);
+  return next;
+}
+
+// ---- Skill Runes & Build Presets ----
+export function unlockAndEquipRune(rpg: RpgState, runeId: string, activeZone: PlayZone = 'park_lobby'): RpgState | null {
+  if (activeZone !== 'park_lobby') return null;
+  const def = SKILL_RUNE_MAP[runeId];
+  if (!def) return null;
+  const bonuses = computeFountainBonuses(rpg.fountainRanks);
+  if (def.tier > bonuses.runeTierUnlocked) return null;
+
+  const alreadyUnlocked = rpg.unlockedRunes.includes(runeId);
+  if (!alreadyUnlocked && rpg.materials.aetherDust < def.costDust) return null;
+
+  return {
+    ...rpg,
+    materials: alreadyUnlocked
+      ? rpg.materials
+      : { ...rpg.materials, aetherDust: rpg.materials.aetherDust - def.costDust },
+    unlockedRunes: alreadyUnlocked ? rpg.unlockedRunes : [...rpg.unlockedRunes, runeId],
+    equippedRunes: { ...rpg.equippedRunes, [def.socket]: runeId },
+    updatedAtMs: Date.now(),
+  };
+}
+
+export function saveBuildPreset(rpg: RpgState, slotId: number, loadout: Loadout, customName?: string): RpgState {
+  const presets = [...rpg.presets];
+  const idx = presets.findIndex((p) => p.slotId === slotId);
+  const entry: BuildPreset = {
+    slotId,
+    name: customName ?? presets[idx]?.name ?? `Preset ${slotId + 1}`,
+    servantClass: loadout.servantClass,
+    element: loadout.element,
+    weaponId: rpg.equippedWeapon,
+    artifacts: { ...rpg.equippedArtifacts },
+    runes: { ...rpg.equippedRunes },
+  };
+  if (idx >= 0) presets[idx] = entry;
+  else presets.push(entry);
+  return { ...rpg, presets, updatedAtMs: Date.now() };
+}
+
+export function applyBuildPreset(rpg: RpgState, slotId: number): { next: RpgState; loadout: Loadout } | null {
+  const preset = rpg.presets.find((p) => p.slotId === slotId);
+  if (!preset) return null;
+  const validArtifacts: Record<ArtifactSlot, string | null> = { ...rpg.equippedArtifacts };
+  for (const s of ARTIFACT_SLOTS) {
+    const id = preset.artifacts[s];
+    validArtifacts[s] = id && rpg.artifacts.some((a) => a.id === id) ? id : null;
+  }
+  const weaponId = preset.weaponId && rpg.weapons.some((w) => w.id === preset.weaponId) ? preset.weaponId : rpg.equippedWeapon;
+  return {
+    next: {
+      ...rpg,
+      equippedWeapon: weaponId,
+      equippedArtifacts: validArtifacts,
+      equippedRunes: { ...preset.runes },
+      updatedAtMs: Date.now(),
+    },
+    loadout: { servantClass: preset.servantClass, element: preset.element },
+  };
+}
+
+// ---- Daily Quests, Achievements & Mastery ----
+export function addMasteryXp(rpg: RpgState, xpGain: number): RpgState {
+  if (xpGain <= 0) return rpg;
+  let xp = rpg.masteryXp + xpGain;
+  let rank = rpg.masteryRank;
+  while (rank < MASTERY_MAX_RANK && xp >= masteryXpForNext(rank)) {
+    xp -= masteryXpForNext(rank);
+    rank++;
+  }
+  return { ...rpg, masteryXp: xp, masteryRank: rank, updatedAtMs: Date.now() };
+}
+
+export function refreshDailyQuestsIfNeeded(rpg: RpgState): RpgState {
+  const today = todayDateString();
+  if (rpg.dailyQuestDate === today) return rpg;
+  const prevIncomplete = rpg.dailyQuests.filter((q) => !q.claimed).length;
+  return {
+    ...rpg,
+    dailyQuestDate: today,
+    dailyQuests: generateDailyQuests(),
+    catchUpCharges: Math.min(3, rpg.catchUpCharges + (prevIncomplete > 0 ? 1 : 0)),
+    updatedAtMs: Date.now(),
+  };
+}
+
+export function updateAchievementProgress(
+  rpg: RpgState,
+  metric: AchievementDef['metric'],
+  value: number,
+  absolute = false
+): RpgState {
+  const nextAch = { ...rpg.achievements };
+  for (const def of ACHIEVEMENTS) {
+    if (def.metric !== metric) continue;
+    const prev = nextAch[def.id] ?? { progress: 0, claimed: false };
+    nextAch[def.id] = {
+      ...prev,
+      progress: absolute ? Math.max(prev.progress, value) : prev.progress + value,
+    };
+  }
+  return { ...rpg, achievements: nextAch };
+}
+
+export function recordQuestProgress(
+  rpg: RpgState,
+  metric: DailyQuestProgress['metric'],
+  delta: number
+): RpgState {
+  let next = refreshDailyQuestsIfNeeded(rpg);
+  next = {
+    ...next,
+    dailyQuests: next.dailyQuests.map((q) =>
+      q.metric === metric ? { ...q, progress: Math.min(q.target, q.progress + delta) } : q
+    ),
+    updatedAtMs: Date.now(),
+  };
+  return next;
+}
+
+export function claimAllDailyQuests(rpg: RpgState): { next: RpgState; claimedCount: number } {
+  let apo = 0;
+  let cores = 0;
+  let mxp = 0;
+  let claimedCount = 0;
+  const updated = rpg.dailyQuests.map((q) => {
+    if (!q.claimed && q.progress >= q.target) {
+      claimedCount++;
+      apo += q.rewardApoShards;
+      cores += q.rewardCores;
+      mxp += q.rewardMasteryXp;
+      return { ...q, claimed: true };
+    }
+    return q;
+  });
+  if (claimedCount === 0) return { next: rpg, claimedCount: 0 };
+  let next: RpgState = {
+    ...rpg,
+    apoShards: rpg.apoShards + apo,
+    materials: { ...rpg.materials, reforgeCore: rpg.materials.reforgeCore + cores },
+    dailyQuests: updated,
+  };
+  next = addMasteryXp(next, mxp);
+  return { next, claimedCount };
+}
+
+export function claimAchievement(rpg: RpgState, achId: string): RpgState | null {
+  const def = ACHIEVEMENTS.find((a) => a.id === achId);
+  const st = rpg.achievements[achId];
+  if (!def || !st || st.claimed || st.progress < def.target) return null;
+  let next: RpgState = {
+    ...rpg,
+    radiantShards: rpg.radiantShards + def.rewardRadiantShards,
+    materials: {
+      ...rpg.materials,
+      awakeningShard: rpg.materials.awakeningShard + def.rewardAwakeningShards,
+    },
+    achievements: { ...rpg.achievements, [achId]: { ...st, claimed: true } },
+  };
+  next = addMasteryXp(next, def.rewardMasteryXp);
+  return next;
+}
+
+// ---- Loot Drops ----
 export interface LootToastItem {
   id: number;
   name: string;
@@ -271,7 +1009,13 @@ export function rollKillLoot(
   if (isBoss) {
     next = {
       ...next,
-      materials: { book: next.materials.book + 4, ore: next.materials.ore + 6 },
+      materials: {
+        ...next.materials,
+        book: next.materials.book + 4,
+        ore: next.materials.ore + 6,
+        awakeningShard: next.materials.awakeningShard + 1,
+        reforgeCore: next.materials.reforgeCore + 1,
+      },
     };
     const rarity = rnd() < 0.45 ? 5 : 4;
     const sets = Object.keys(ARTIFACT_SETS);
@@ -301,7 +1045,7 @@ export function rollKillLoot(
       subs,
       rarity
     );
-    next = { ...next, artifacts: [...next.artifacts, art] };
+    next = { ...next, artifacts: [...next.artifacts, art], updatedAtMs: Date.now() };
     toast = {
       id: nextToastId++,
       name: artName,
@@ -311,12 +1055,12 @@ export function rollKillLoot(
     return { next, toast };
   }
 
-  const oreChance = isElite ? 0.75 : 0.32;
-  const bookChance = isElite ? 0.5 : 0.16;
-  const artChance = isElite ? 0.18 : 0.025;
+  const oreChance = isElite ? 0.75 : 0.34;
+  const dustChance = isElite ? 0.6 : 0.25;
+  const artChance = isElite ? 0.2 : 0.03;
 
   if (rnd() < oreChance) next = { ...next, materials: { ...next.materials, ore: next.materials.ore + (isElite ? 2 : 1) } };
-  if (rnd() < bookChance) next = { ...next, materials: { ...next.materials, book: next.materials.book + 1 } };
+  if (rnd() < dustChance) next = { ...next, materials: { ...next.materials, aetherDust: next.materials.aetherDust + (isElite ? 5 : 2) } };
   if (rnd() < artChance) {
     const sets = Object.keys(ARTIFACT_SETS);
     const setId = sets[Math.floor(rnd() * sets.length)];
@@ -340,7 +1084,7 @@ export function rollKillLoot(
       [{ stat: 'critDmg', value: rarity === 4 ? 0.06 : 0.04 }],
       rarity
     );
-    next = { ...next, artifacts: [...next.artifacts, art] };
+    next = { ...next, artifacts: [...next.artifacts, art], updatedAtMs: Date.now() };
     if (rarity >= 4) {
       toast = {
         id: nextToastId++,
@@ -407,6 +1151,7 @@ export function autoEquipBest(rpg: RpgState, loadout: Loadout): RpgState {
     ...rpg,
     equippedWeapon: bestW ? bestW.id : rpg.equippedWeapon,
     equippedArtifacts: nextEquipped,
+    updatedAtMs: Date.now(),
   };
 }
 
@@ -420,6 +1165,31 @@ export interface SavedProfile {
 }
 
 const SAVE_STORAGE_KEY = 'apokalypse_save_v1';
+
+export function mergeRpgWithDefaults(partial?: Partial<RpgState>): RpgState {
+  const init = createInitialRpg();
+  if (!partial) return init;
+  const existingWIds = new Set((partial.weapons ?? []).map((w) => w.id));
+  const mergedWeapons = [
+    ...(partial.weapons ?? []).map((w) => ({ ...w, awakeningRank: w.awakeningRank ?? 1 })),
+    ...init.weapons.filter((w) => !existingWIds.has(w.id)),
+  ];
+  const mergedAch = { ...init.achievements, ...(partial.achievements ?? {}) };
+  return refreshDailyQuestsIfNeeded({
+    ...init,
+    ...partial,
+    materials: { ...init.materials, ...(partial.materials ?? {}) },
+    fountainRanks: { ...(partial.fountainRanks ?? {}) },
+    weapons: mergedWeapons,
+    artifacts: Array.isArray(partial.artifacts) ? partial.artifacts : init.artifacts,
+    equippedArtifacts: { ...init.equippedArtifacts, ...(partial.equippedArtifacts ?? {}) },
+    unlockedRunes: Array.isArray(partial.unlockedRunes) ? Array.from(new Set([...init.unlockedRunes, ...partial.unlockedRunes])) : init.unlockedRunes,
+    equippedRunes: { ...init.equippedRunes, ...(partial.equippedRunes ?? {}) },
+    presets: Array.isArray(partial.presets) && partial.presets.length > 0 ? partial.presets : init.presets,
+    dailyQuests: Array.isArray(partial.dailyQuests) && partial.dailyQuests.length > 0 ? partial.dailyQuests : init.dailyQuests,
+    achievements: mergedAch,
+  });
+}
 
 export function loadSavedProfile(): SavedProfile {
   const fallback: SavedProfile = {
@@ -436,22 +1206,9 @@ export function loadSavedProfile(): SavedProfile {
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<SavedProfile>;
     if (!parsed || typeof parsed !== 'object' || !parsed.rpg) return fallback;
-    const init = createInitialRpg();
-    // Ensure any newly added starter weapons exist in older saves
-    const existingWIds = new Set((parsed.rpg.weapons ?? []).map((w) => w.id));
-    const mergedWeapons = [
-      ...(parsed.rpg.weapons ?? []),
-      ...init.weapons.filter((w) => !existingWIds.has(w.id)),
-    ];
     return {
       version: 1,
-      rpg: {
-        ...init,
-        ...parsed.rpg,
-        weapons: mergedWeapons,
-        artifacts: Array.isArray(parsed.rpg.artifacts) ? parsed.rpg.artifacts : init.artifacts,
-        equippedArtifacts: { ...init.equippedArtifacts, ...(parsed.rpg.equippedArtifacts ?? {}) },
-      },
+      rpg: mergeRpgWithDefaults(parsed.rpg),
       bestScore: typeof parsed.bestScore === 'number' ? parsed.bestScore : 0,
       bestWave: typeof parsed.bestWave === 'number' ? parsed.bestWave : 1,
       shakeStrength: typeof parsed.shakeStrength === 'number' ? Math.max(0, Math.min(1, parsed.shakeStrength)) : 1,
@@ -542,4 +1299,3 @@ export const MUTATIONS: MutationDef[] = [
     lifesteal: 0,
   },
 ];
-
