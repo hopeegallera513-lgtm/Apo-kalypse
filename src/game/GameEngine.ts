@@ -255,6 +255,8 @@ export class KidapawanGameEngine {
 
   private titleViewMode: 'hero' | 'map' = 'hero';
   private characterFocus = false;
+  private menuOrbitAngle = 0;
+  private menuOrbitBlend = 0;
   private titleHeroYawOffset = 0;
   private titleMapPan = { x: 4, z: 12 };
 
@@ -740,11 +742,17 @@ export class KidapawanGameEngine {
   }
 
   public setCharacterFocus(focused: boolean): void {
+    if (this.characterFocus === focused) return;
     this.characterFocus = focused;
-    if (this.camera) {
-      this.camera.zoom = focused ? 2.85 : this.baseZoom;
-      this.camera.updateProjectionMatrix();
+    if (focused) {
+      // Face the character toward the front camera angle when opening the menu
+      this.menuOrbitAngle = 0;
     }
+  }
+
+  public rotateCharacterMenu(dx: number): void {
+    if (!this.characterFocus) return;
+    this.menuOrbitAngle -= dx * 0.008;
   }
 
   public triggerUpgradeEffect(): void {
@@ -2672,11 +2680,13 @@ export class KidapawanGameEngine {
 
     if (this.phase !== 'paused') {
       this.elapsed += dt;
-      this.updateWorldFn(this.elapsed);
+      if (!this.characterFocus) {
+        this.updateWorldFn(this.elapsed);
+      }
       this.particles.update(dt);
     }
 
-    if (this.phase === 'playing') {
+    if (this.phase === 'playing' && !this.characterFocus) {
       if (this.hitstopTimer > 0) {
         this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
       } else {
@@ -2687,6 +2697,22 @@ export class KidapawanGameEngine {
         }
       }
     }
+
+    if (this.characterFocus && this.phase !== 'title') {
+      this.playerRig.updateAnimation(dt, 0, false);
+      this.playerRig.elementalAuraGroup.rotation.y += dt * 1.6;
+      this.playerRig.elementalAuraGroup.position.y = 1.42 + Math.sin(this.elapsed * 3.0) * 0.08;
+      if (!this.reducedMotion) {
+        this.menuOrbitAngle += dt * 0.22;
+      }
+    }
+
+    this.menuOrbitBlend = THREE.MathUtils.damp(
+      this.menuOrbitBlend,
+      this.characterFocus ? 1 : 0,
+      7.5,
+      dt
+    );
 
     if (this.phase === 'title') {
       this.playerRig.updateAnimation(dt, 0, false);
@@ -2702,6 +2728,13 @@ export class KidapawanGameEngine {
       const nextTitleZoom = THREE.MathUtils.damp(this.camera.zoom, targetTitleZoom, 7.5, dt);
       if (Math.abs(this.camera.zoom - nextTitleZoom) > 0.0005) {
         this.camera.zoom = nextTitleZoom;
+        this.camera.updateProjectionMatrix();
+      }
+    } else if (this.characterFocus || this.menuOrbitBlend > 0.002) {
+      const targetMenuZoom = this.characterFocus ? 2.95 : this.baseZoom;
+      const nextMenuZoom = THREE.MathUtils.damp(this.camera.zoom, targetMenuZoom, 8.0, dt);
+      if (Math.abs(this.camera.zoom - nextMenuZoom) > 0.0005) {
+        this.camera.zoom = nextMenuZoom;
         this.camera.updateProjectionMatrix();
       }
     } else if (this.zoomPunch > 0.001) {
@@ -2736,6 +2769,13 @@ export class KidapawanGameEngine {
         );
       }
       _camTarget.lerp(_projVec, smooth);
+    } else if (this.characterFocus) {
+      _projVec.set(
+        this.playerRig.group.position.x,
+        this.playerRig.group.position.y + 1.15,
+        this.playerRig.group.position.z
+      );
+      _camTarget.lerp(_projVec, smooth);
     } else {
       // Exponential smoothed velocity + locked-target look-ahead (camera-systems Pattern 2 & 3)
       if (this.reducedMotion || this.playerState.dashTimer > 0) {
@@ -2752,7 +2792,21 @@ export class KidapawanGameEngine {
       _camTarget.lerp(_projVec, smooth);
     }
 
-    this.camera.position.copy(_camTarget).add(_isoOffset);
+    if (this.menuOrbitBlend > 0.001 && this.phase !== 'title') {
+      const horizDist = Math.hypot(_isoOffset.x, _isoOffset.z);
+      const baseAngle = Math.atan2(_isoOffset.x, _isoOffset.z);
+      const frontAngle = this.playerRig.group.rotation.y + this.menuOrbitAngle;
+      const orbX = Math.sin(frontAngle) * horizDist * 0.82;
+      const orbZ = Math.cos(frontAngle) * horizDist * 0.82;
+      const orbY = _isoOffset.y * 0.42;
+      const ox = THREE.MathUtils.lerp(_isoOffset.x, orbX, this.menuOrbitBlend);
+      const oy = THREE.MathUtils.lerp(_isoOffset.y, orbY, this.menuOrbitBlend);
+      const oz = THREE.MathUtils.lerp(_isoOffset.z, orbZ, this.menuOrbitBlend);
+      void baseAngle;
+      this.camera.position.set(_camTarget.x + ox, _camTarget.y + oy, _camTarget.z + oz);
+    } else {
+      this.camera.position.copy(_camTarget).add(_isoOffset);
+    }
 
     // Decaying trauma^2 multi-sine shake in real dt (game-feel Pattern 1)
     if (this.trauma > 0.001) {

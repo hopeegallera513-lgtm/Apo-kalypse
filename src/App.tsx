@@ -615,7 +615,7 @@ function GameViewport() {
       )}
 
       {/* Compact Top-Left Mobile HP Bar (on narrow screens < md) */}
-      {phase !== 'title' && phase !== 'gameover' && (
+      {phase !== 'title' && phase !== 'gameover' && !menu && (
         <div className="pointer-events-none fixed top-16 left-3 z-15 flex w-60 flex-col gap-1 rounded-lg border border-stone-700/80 bg-stone-950/94 px-3 py-1.5 shadow-md md:hidden">
           <div className="flex justify-between text-[10px] font-bold text-stone-200">
             <span>HP</span>
@@ -646,11 +646,12 @@ function GameViewport() {
           bestScore={bestScore}
           bestWave={bestWave}
           onResetSave={handleResetSave}
+          onDragRotate={(dx) => engineRef.current?.rotateCharacterMenu(dx)}
         />
       )}
 
       {/* Unified Action Arc & Movement Joystick (visible during active play) */}
-      {phase === 'playing' && (
+      {phase === 'playing' && !menu && (
         <TouchControls
           servantClass={activeLoadout.servantClass}
           element={activeLoadout.element}

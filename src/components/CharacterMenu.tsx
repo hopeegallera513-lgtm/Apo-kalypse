@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Sparkles, Trash2, X } from 'lucide-react';
 import { AccessibilitySettings } from '../game/constants';
 import { CLASSES, ELEMENTS, Loadout } from '../game/loadout';
@@ -49,6 +49,7 @@ interface Props {
   bestWave: number;
   onResetSave: () => void;
   onUpgradeEffect?: () => void;
+  onDragRotate?: (dx: number) => void;
 }
 
 const stars = (n: number) => '★'.repeat(n);
@@ -84,10 +85,12 @@ export const CharacterMenu: React.FC<Props> = ({
   bestWave,
   onResetSave,
   onUpgradeEffect,
+  onDragRotate,
 }) => {
   const [filter, setFilter] = useState<'weapon' | 'artifact' | 'material'>('weapon');
   const [selected, setSelected] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const dragXRef = useRef<number | null>(null);
 
   const cls = CLASSES[loadout.servantClass];
   const el = ELEMENTS[loadout.element];
@@ -117,44 +120,113 @@ export const CharacterMenu: React.FC<Props> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-end bg-gradient-to-l from-stone-950/80 via-stone-950/20 to-transparent p-2 sm:p-5"
-      onPointerDown={(e) => e.stopPropagation()}
+      className="pointer-events-none fixed inset-0 z-50 flex select-none items-center justify-between px-3 py-3 sm:px-6 sm:py-5"
     >
-      <div
-        className="flex max-h-full w-full max-w-3xl flex-col overflow-hidden rounded-2xl border bg-stone-950/97 text-stone-100 shadow-2xl"
-        style={{ borderColor: `${el.color}66` }}
+      {/* Top-Left Floating Element / Class Header */}
+      <div className="pointer-events-auto fixed top-3 left-3 z-50 flex items-center gap-2.5 sm:top-5 sm:left-6">
+        <span
+          className="flex h-9 w-9 items-center justify-center rounded-full border bg-stone-950/55 shadow-lg backdrop-blur-md"
+          style={{ borderColor: `${el.color}88`, color: el.color }}
+        >
+          <ElementEmblem element={loadout.element} className="h-5 w-5" />
+        </span>
+        <div className="drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
+          <div className="text-xs font-semibold tracking-wider text-stone-200">
+            <span style={{ color: el.color }}>{el.name}</span> / {cls.name}
+          </div>
+          <div className="font-mono-num text-[10px] text-stone-300/90">
+            Books {rpg.materials.book} · Ore {rpg.materials.ore}
+          </div>
+        </div>
+      </div>
+
+      {/* Top-Right Floating Circular Close (X) Button */}
+      <button
+        type="button"
+        aria-label="Close"
+        onClick={onClose}
+        onPointerDown={(e) => e.stopPropagation()}
+        className="pointer-events-auto fixed top-3 right-3 z-50 flex h-10 w-10 items-center justify-center rounded-full border border-stone-200/35 bg-stone-950/55 text-stone-100 shadow-lg backdrop-blur-md transition hover:scale-105 hover:bg-stone-900/75 active:scale-95 sm:top-5 sm:right-6"
       >
-        <div className="flex items-center gap-2 border-b border-stone-800 p-2 sm:p-3">
-          {(['character', 'bag', 'settings'] as MenuTab[]).map((t) => (
+        <X className="h-5 w-5" />
+      </button>
+
+      {/* Left Floating Vertical Nav Tabs (No Party Strip, No Opaque Box) */}
+      <nav
+        aria-label="Character menu sections"
+        onPointerDown={(e) => e.stopPropagation()}
+        className="pointer-events-auto z-40 flex flex-col gap-2.5 pl-1 sm:pl-2"
+      >
+        {([
+          { id: 'character' as MenuTab, label: 'Attributes' },
+          { id: 'bag' as MenuTab, label: 'Weapons & Gear' },
+          { id: 'settings' as MenuTab, label: 'Settings' },
+        ]).map((item) => {
+          const active = tab === item.id;
+          return (
             <button
-              key={t}
+              key={item.id}
               type="button"
               onClick={() => {
                 setConfirmReset(false);
-                onTab(t);
+                onTab(item.id);
               }}
-              className={`${btn} ${tab === t ? 'text-stone-950' : 'bg-stone-900 text-stone-300 hover:bg-stone-800'}`}
-              style={tab === t ? { backgroundColor: el.color } : undefined}
+              className={`group flex items-center gap-2.5 rounded-full px-3 py-1.5 text-left transition-all ${
+                active
+                  ? 'bg-stone-950/55 text-white shadow-lg backdrop-blur-md'
+                  : 'text-stone-200/85 hover:bg-stone-950/35 hover:text-white'
+              }`}
+              style={active ? { borderLeft: `2px solid ${el.color}` } : undefined}
             >
-              {t === 'character' ? 'Character' : t === 'bag' ? 'Bag' : 'Settings'}
+              <span
+                className={`inline-block h-2 w-2 rotate-45 transition-transform ${
+                  active ? 'scale-125' : 'bg-stone-300/70 group-hover:scale-110'
+                }`}
+                style={active ? { backgroundColor: el.color, boxShadow: `0 0 10px ${el.color}` } : undefined}
+              />
+              <span className="font-display text-sm font-semibold tracking-wide drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)] sm:text-base">
+                {item.label}
+              </span>
             </button>
-          ))}
-          <span className="ml-auto font-mono-num text-[11px] text-stone-400">
-            Books {rpg.materials.book} · Ore {rpg.materials.ore}
-          </span>
-          <button
-            type="button"
-            aria-label="Close"
-            onClick={onClose}
-            className="flex h-10 w-10 items-center justify-center rounded-lg bg-stone-900 hover:bg-stone-800"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+          );
+        })}
+      </nav>
 
+      {/* Center Open 3D Character Viewport — Transparent Drag-to-Rotate Zone */}
+      <div
+        aria-label="Drag to rotate character"
+        className="pointer-events-auto h-[72vh] flex-1 cursor-grab active:cursor-grabbing"
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          dragXRef.current = e.clientX;
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          if (dragXRef.current === null) return;
+          const dx = e.clientX - dragXRef.current;
+          dragXRef.current = e.clientX;
+          onDragRotate?.(dx);
+        }}
+        onPointerUp={(e) => {
+          dragXRef.current = null;
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+          }
+        }}
+        onPointerCancel={() => {
+          dragXRef.current = null;
+        }}
+      />
+
+      {/* Right Floating Compact Translucent Panel */}
+      <div
+        onPointerDown={(e) => e.stopPropagation()}
+        className="pointer-events-auto z-40 mt-10 flex max-h-[82vh] w-full max-w-[320px] flex-col overflow-hidden rounded-2xl border bg-stone-950/50 text-stone-100 shadow-2xl backdrop-blur-md sm:max-w-[380px]"
+        style={{ borderColor: `${el.color}55` }}
+      >
         <div className="overflow-y-auto p-3 sm:p-4">
           {tab === 'character' && (
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="flex flex-col gap-4">
               <div>
                 <div className="flex items-center gap-2.5">
                   <span
