@@ -107,12 +107,12 @@ export interface HudSnapshot {
   activeBoss: ActiveBossHud | null;
 }
 
-// Map bounds from satellite-aligned Kidapawan City Plaza 3D layout (meters, fountain = 0,0)
+// Expanded Kidapawan City Plaza District bounds (meters, fountain = 0,0)
 export const WORLD_BOUNDS: Bounds2D = {
-  minX: -148,
-  maxX: 155,
-  minZ: -120,
-  maxZ: 192,
+  minX: -168,
+  maxX: 178,
+  minZ: -216,
+  maxZ: 304,
 };
 
 // Kidapawan City Plaza Safe Zone polygon (x: [-52, 56], z: [-49.5, 49.5])
@@ -129,8 +129,9 @@ export const TRUE_NORTH_YAW_RAD = (-28 * Math.PI) / 180;
 
 export const ORTHO_SIZE = 18;
 export const ISO_OFFSET_VEC = { x: -48, y: 48, z: 48 };
-export const MIN_ZOOM = 0.55;
-export const MAX_ZOOM = 2.4;
+export const DEFAULT_GAMEPLAY_ZOOM = 1.65;
+export const MIN_ZOOM = 0.62;
+export const MAX_ZOOM = 3.2;
 
 export const FIXED_DT = 1 / 60;
 export const MAX_FRAME_DT = 0.05;
@@ -163,13 +164,13 @@ export interface RoadPolylineSpec {
 export const KIDAPAWAN_ROADS: ReadonlyArray<RoadPolylineSpec> = [
   {
     id: 'quezon_blvd',
-    name: 'Quezon Blvd / Davao-Cotabato Rd (AH26)',
+    name: 'M. L. Quezon Blvd / Davao-Cotabato Rd (AH26)',
     carriagewayWidth: 26.0,
     dividedMedian: true,
-    medianWidth: 3.4,
+    medianWidth: 3.6,
     points: [
-      [-68, -120],
-      [-68, 192],
+      [-68, -222],
+      [-68, 312],
     ],
   },
   {
@@ -179,8 +180,8 @@ export const KIDAPAWAN_ROADS: ReadonlyArray<RoadPolylineSpec> = [
     dividedMedian: false,
     medianWidth: 0,
     points: [
-      [-148, -56],
-      [152, -56],
+      [-172, -56],
+      [178, -56],
     ],
   },
   {
@@ -190,19 +191,63 @@ export const KIDAPAWAN_ROADS: ReadonlyArray<RoadPolylineSpec> = [
     dividedMedian: false,
     medianWidth: 0,
     points: [
-      [-148, 56],
+      [-172, 56],
       [64, 56],
     ],
   },
   {
     id: 'east_perimeter_rd',
     name: 'East Plaza Perimeter Rd',
+    carriagewayWidth: 10.0,
+    dividedMedian: false,
+    medianWidth: 0,
+    points: [
+      [64, -162],
+      [64, 56],
+    ],
+  },
+  {
+    id: 'quirino_dr',
+    name: 'Quirino Drive',
     carriagewayWidth: 11.0,
     dividedMedian: false,
     medianWidth: 0,
     points: [
-      [64, -118],
-      [64, 56],
+      [134, -220],
+      [134, 312],
+    ],
+  },
+  {
+    id: 'laurel_st',
+    name: 'Jose P. Laurel St',
+    carriagewayWidth: 10.0,
+    dividedMedian: false,
+    medianWidth: 0,
+    points: [
+      [-172, 135],
+      [178, 135],
+    ],
+  },
+  {
+    id: 'pilot_perimeter_st',
+    name: 'East Pilot School Perimeter St',
+    carriagewayWidth: 10.0,
+    dividedMedian: false,
+    medianWidth: 0,
+    points: [
+      [-172, 265],
+      [178, 265],
+    ],
+  },
+  {
+    id: 'west_cross_st',
+    name: 'West Commercial Cross-Street',
+    carriagewayWidth: 10.0,
+    dividedMedian: false,
+    medianWidth: 0,
+    points: [
+      [-172, -175],
+      [178, -175],
     ],
   },
   {
@@ -213,7 +258,7 @@ export const KIDAPAWAN_ROADS: ReadonlyArray<RoadPolylineSpec> = [
     medianWidth: 0,
     points: [
       [66, 64],
-      [66, 135],
+      [66, 140],
     ],
   },
   {
@@ -224,18 +269,18 @@ export const KIDAPAWAN_ROADS: ReadonlyArray<RoadPolylineSpec> = [
     medianWidth: 0,
     points: [
       [26, 56],
-      [26, 135],
+      [26, 140],
     ],
   },
   {
-    id: 'laurel_st',
-    name: 'Laurel St',
-    carriagewayWidth: 9.5,
+    id: 'aluyot_st',
+    name: 'Aluyot Street',
+    carriagewayWidth: 8.5,
     dividedMedian: false,
     medianWidth: 0,
     points: [
-      [-148, 135],
-      [152, 135],
+      [42, -210],
+      [42, -60],
     ],
   },
 ];
@@ -243,9 +288,9 @@ export const KIDAPAWAN_ROADS: ReadonlyArray<RoadPolylineSpec> = [
 // Camera & Input tuning
 export const CAMERA_FOLLOW_LERP = 8.5;
 export const CAMERA_SHAKE_DECAY = 18;
-export const CAMERA_LOOKAHEAD_DIST = 2.6;
+export const CAMERA_LOOKAHEAD_DIST = 1.9;
 export const CAMERA_TRAUMA_DECAY = 1.35;
-export const FINISHER_ZOOM_PUNCH = 0.08;
+export const FINISHER_ZOOM_PUNCH = 0.1;
 export const ZOOM_LERP_SPEED = 10;
 export const ZOOM_WHEEL_STEP = 0.0012;
 export const CAMERA_PAN_DRAG_SCALE = 0.08;
@@ -386,32 +431,41 @@ export const LEVEL_HP_BONUS = 15;
 export const LEVEL_ATK_BONUS = 2;
 
 /**
- * Returns terrain elevation (meters) at (x, z) matching the satellite-aligned
+ * Returns terrain elevation (meters) at (x, z) matching the expanded
  * Kidapawan City Plaza 3D map:
- * - Central Plaza 360° stepped fountain terrace: 1.25m star deck stepping down to 0.52m lawn
- * - Civic aprons (City Hall, Gymnasium, Pavilion, Multi-Court, Pilot Oval): 0.28m..0.45m
- * - Streets & surrounding district: 0.12m
+ * - Central Plaza 360° 5-stepped fountain terrace: 1.32m star deck stepping down to 0.48m lawn
+ * - Civic aprons (City Hall, Police Station, Gymnasium, Pavilion, Multi-Court, Pilot Oval, CMC): 0.24m..0.50m
+ * - Streets & surrounding district: 0.14m
  */
 export function getGroundElevation(x: number, z: number): number {
   // Kidapawan City Plaza (x: [-52, 56], z: [-49.5, 49.5])
   if (x >= -52 && x <= 56 && z >= -49.5 && z <= 49.5) {
     const r = Math.hypot(x, z);
-    if (r <= 23.6) return 1.25;
-    if (r <= 25.7) return 1.04;
-    if (r <= 27.8) return 0.85;
-    if (r <= 29.9) return 0.66;
-    return 0.52;
+    if (r <= 20.2) return 1.32;
+    if (r <= 22.4) return 1.24;
+    if (r <= 24.3) return 1.04;
+    if (r <= 26.2) return 0.85;
+    if (r <= 28.1) return 0.68;
+    if (r <= 30.0) return 0.54;
+    return 0.48;
   }
   // City Hall concrete forecourt
-  if (x >= 73 && x <= 115 && z >= 25 && z <= 87) return 0.35;
+  if (x >= 70 && x <= 118 && z >= 25 && z <= 87) return 0.34;
+  // Police Station paved pad
+  if (x >= 80 && x <= 116 && z >= 91 && z <= 125) return 0.24;
   // City Gymnasium parking courtyard
-  if (x >= 30 && x <= 62 && z >= 78 && z <= 130) return 0.32;
+  if (x >= 30 && x <= 62 && z >= 78 && z <= 134) return 0.32;
   // City Pavilion slab
-  if (x >= -38 && x <= -10 && z >= 73 && z <= 95) return 0.45;
+  if (x >= -38 && x <= -10 && z >= 73 && z <= 95) return 0.5;
   // Multi-Court slab
   if (x >= -8 && x <= 16 && z >= 74 && z <= 102) return 0.36;
-  // Pilot Elementary School Athletic Oval
-  if (x >= 22 && x <= 106 && z >= 142 && z <= 182) return 0.28;
+  // Pilot Elementary School Campus & Athletic Oval (z: 142..258)
+  if (x >= -50 && x <= 126 && z >= 142 && z <= 258) {
+    if (x >= 64 && x <= 108 && z >= 166 && z <= 258) return 0.35;
+    return 0.32;
+  }
+  // Central Mindanao Colleges (CMC) Campus courtyard
+  if (x >= 35 && x <= 101 && z >= -157 && z <= -71) return 0.28;
 
-  return 0.12;
+  return 0.14;
 }

@@ -23,6 +23,7 @@ import { TitleSelectionStage } from './components/TitleSelectionStage';
 import { TouchControls } from './components/TouchControls';
 import {
   AccessibilitySettings,
+  DEFAULT_GAMEPLAY_ZOOM,
   FloatTextItem,
   GamePhase,
   HudSnapshot,
@@ -66,7 +67,7 @@ const INITIAL_HUD: HudSnapshot = {
   dashCooldownSec: 0,
   attackCooldownRatio: 0,
   fps: 60,
-  zoom: 1,
+  zoom: DEFAULT_GAMEPLAY_ZOOM,
   isMuted: false,
   level: 1,
   exp: 0,

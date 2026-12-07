@@ -126,9 +126,12 @@ export interface MaterialPalette {
   cloth: THREE.MeshStandardMaterial;
   stone: THREE.MeshStandardMaterial;
   foliage: THREE.MeshStandardMaterial;
+  blossomFoliage: THREE.MeshStandardMaterial;
   metal: THREE.MeshStandardMaterial;
   water: THREE.MeshStandardMaterial;
   lanternGlow: THREE.MeshStandardMaterial;
+  windowGlow: THREE.MeshStandardMaterial;
+  fireflyMat: THREE.MeshBasicMaterial;
   roadMarking: THREE.MeshStandardMaterial;
   hitFlash: THREE.MeshStandardMaterial;
   playerFlash: THREE.MeshStandardMaterial;
@@ -157,7 +160,7 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
     })
   );
 
-  // Earth, sandstone, concrete & rock strata
+  // Earth, sandstone, concrete & rock strata with warm dusk tinting
   const stone = registry.trackMat(
     new THREE.MeshStandardMaterial({
       vertexColors: true,
@@ -167,13 +170,23 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
     })
   );
 
-  // Crisp sunlit low-poly foliage canopies
+  // Crisp low-poly foliage canopies (pine greens, acacias, bushes)
   const foliage = registry.trackMat(
     new THREE.MeshStandardMaterial({
       vertexColors: true,
       flatShading: true,
       roughness: 0.82,
       metalness: 0.02,
+    })
+  );
+
+  // Stylized low-poly pink fantasy/cherry blossom tree canopy
+  const blossomFoliage = registry.trackMat(
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      flatShading: true,
+      roughness: 0.72,
+      metalness: 0.01,
     })
   );
 
@@ -199,14 +212,38 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
     })
   );
 
+  // Warm golden lantern light glass (cozy dusk lamp-posts and lanterns)
   const lanternGlow = registry.trackMat(
     new THREE.MeshStandardMaterial({
       vertexColors: true,
       flatShading: true,
-      roughness: 0.35,
-      metalness: 0.05,
+      roughness: 0.22,
+      metalness: 0.04,
+      emissive: new THREE.Color(0xf59e0b),
+      emissiveIntensity: 1.55,
+    })
+  );
+
+  // Cozy warm amber lit cottage and building windows
+  const windowGlow = registry.trackMat(
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      flatShading: true,
+      roughness: 0.25,
+      metalness: 0.03,
       emissive: new THREE.Color(0xfbbf24),
-      emissiveIntensity: 0.8,
+      emissiveIntensity: 1.45,
+    })
+  );
+
+  // Floating luminescent firefly / ember particles
+  const fireflyMat = registry.trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
     })
   );
 
@@ -276,9 +313,12 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
     cloth,
     stone,
     foliage,
+    blossomFoliage,
     metal,
     water,
     lanternGlow,
+    windowGlow,
+    fireflyMat,
     roadMarking,
     hitFlash,
     playerFlash,

@@ -1,0 +1,1503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Kidapawan City Plaza — Expanded Detailed 3D Map</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: linear-gradient(180deg, #7db9e8 0%, #bdddf5 55%, #e3eff7 100%);
+    }
+    #canvas-container {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      cursor: grab; touch-action: none;
+    }
+    #canvas-container:active { cursor: grabbing; }
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.25);
+    }
+    .pin-label {
+      position: absolute;
+      transform: translate(-50%, -100%);
+      pointer-events: auto;
+      cursor: pointer;
+      transition: transform 0.16s ease, opacity 0.18s ease;
+      white-space: nowrap;
+      z-index: 15;
+    }
+    .pin-label:hover {
+      transform: translate(-50%, -112%) scale(1.06);
+      z-index: 25;
+    }
+    .pin-dot {
+      width: 8px; height: 8px; border-radius: 9999px;
+      box-shadow: 0 0 0 2px rgba(255,255,255,0.9);
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="text-slate-100">
+  <div id="canvas-container"></div>
+  <div id="labels-layer" class="fixed inset-0 pointer-events-none overflow-hidden z-10"></div>
+
+  <!-- Top Header & Controls -->
+  <header class="fixed top-3 left-3 right-3 z-30 flex flex-wrap items-start justify-between gap-2 pointer-events-none">
+    <div class="glass-panel pointer-events-auto rounded-2xl px-3.5 py-2.5 flex items-center gap-3 max-w-full">
+      <div class="relative w-9 h-9 rounded-xl bg-slate-900/80 border border-white/15 flex items-center justify-center shrink-0" title="Compass (True North)">
+        <svg id="compass-needle" class="w-6 h-6 transition-transform duration-100" viewBox="0 0 24 24" fill="none">
+          <polygon points="12,2 15.5,12 12,10.5 8.5,12" fill="#ef4444" />
+          <polygon points="12,22 15.5,12 12,13.5 8.5,12" fill="#e2e8f0" />
+        </svg>
+        <span class="absolute -top-1 text-[8px] font-bold text-red-400 tracking-wider">N</span>
+      </div>
+      <div class="min-w-0">
+        <h1 class="text-sm sm:text-base font-bold text-white leading-tight truncate">Kidapawan City Plaza District</h1>
+        <p class="text-[11px] text-slate-300 truncate">Expanded 3D Map · 7°00'30"N 125°05'22"E</p>
+      </div>
+    </div>
+
+    <div class="glass-panel pointer-events-auto rounded-2xl p-1.5 flex items-center gap-1 overflow-x-auto no-scrollbar max-w-full">
+      <div class="flex items-center gap-1 pr-1.5 border-r border-white/15" id="camera-buttons">
+        <button data-cam="overview" class="cam-btn px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-400 text-slate-950 transition">Overview</button>
+        <button data-cam="fountain" class="cam-btn px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-100 hover:bg-white/10 transition">Fountain</button>
+        <button data-cam="cityhall" class="cam-btn px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-100 hover:bg-white/10 transition">City Hall</button>
+        <button data-cam="gym" class="cam-btn px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-100 hover:bg-white/10 transition">Gymnasium</button>
+        <button data-cam="oval" class="cam-btn px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-100 hover:bg-white/10 transition">School Oval</button>
+        <button data-cam="highway" class="cam-btn px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-100 hover:bg-white/10 transition">Highway</button>
+        <button data-cam="drone" class="cam-btn px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-100 hover:bg-white/10 transition">Drone Tour</button>
+      </div>
+      <div class="flex items-center gap-1 pl-1">
+        <button id="btn-labels" class="px-2.5 py-1.5 rounded-xl text-xs font-medium bg-sky-400/25 text-sky-100 border border-sky-300/40 transition">Labels</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Landmark Info Card (Bottom-Left) -->
+  <aside id="info-card" class="fixed bottom-3 left-3 z-30 glass-panel rounded-2xl p-3.5 w-72 sm:w-80 max-w-[calc(100vw-1.5rem)] transition-all duration-200">
+    <div class="flex items-start justify-between gap-2">
+      <div>
+        <span id="info-category" class="inline-block text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200 border border-emerald-300/35 mb-1">Central Plaza</span>
+        <h2 id="info-title" class="text-sm font-bold text-white leading-snug">Kidapawan City Plaza Fountain</h2>
+      </div>
+      <button id="btn-close-info" class="text-slate-300 hover:text-white p-1 rounded-lg hover:bg-white/10 transition" aria-label="Close info card">✕</button>
+    </div>
+    <p id="info-desc" class="text-xs text-slate-200 mt-1.5 leading-relaxed">
+      Central octagonal water fountain framed by a manicured green hedge, concentric steel jet rings, curved amphitheater steps, and triple-globe plaza lamps.
+    </p>
+    <div class="mt-2.5 pt-2.5 border-t border-white/15 flex items-center justify-between gap-2 text-[11px]">
+      <span id="info-street" class="text-slate-300 truncate">M. L. Quezon Blvd / Tomas Claudio St</span>
+      <a id="info-link" href="https://maps.google.com/maps?cid=16051098681968701994" target="_blank" rel="noopener noreferrer" class="text-sky-300 hover:text-white font-medium shrink-0">Google Maps ↗</a>
+    </div>
+    <div class="mt-2 text-[10px] text-slate-400 flex items-center justify-between">
+      <span>Drag: Orbit · Right-Drag/WASD: Pan · Scroll: Zoom</span>
+      <button id="btn-reset-view" class="text-emerald-300 hover:underline font-medium">Reset (R)</button>
+    </div>
+  </aside>
+
+  <button id="btn-open-info" class="hidden fixed bottom-3 left-3 z-30 glass-panel rounded-xl px-3 py-2 text-xs font-medium text-slate-100 hover:bg-white/10 transition">
+    Landmarks &amp; Guide
+  </button>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // ============================================================
+      // 1. EXPANDED LANDMARKS & CAMERA PRESETS (GEOLIBRE + GOOGLE EARTH)
+      // ============================================================
+      const LANDMARKS = [
+        {
+          id: 'fountain',
+          name: 'City Plaza Fountain',
+          category: 'Central Plaza',
+          color: '#38bdf8',
+          pos: [0, 7, 0],
+          camOffset: [-42, 34, 42],
+          street: 'M. L. Quezon Blvd / Tomas Claudio St',
+          desc: 'Central octagonal water fountain framed by a manicured green hedge, concentric steel jet rings, curved amphitheater steps, and triple-globe plaza lamps.',
+          mapUrl: 'https://maps.google.com/maps?cid=16051098681968701994'
+        },
+        {
+          id: 'signage',
+          name: 'KIDAPAWAN Monument',
+          category: 'Plaza Landmark',
+          color: '#f472b6',
+          pos: [22, 8, -22],
+          camOffset: [-30, 22, 30],
+          street: 'North Terrace, City Plaza',
+          desc: 'Colorful 3D KIDAPAWAN signage and city seal emblem overlooking the plaza fountain, fronted by the fenced white-rose lawn and dense sculpted acacia trees.',
+          mapUrl: 'https://maps.google.com/maps?cid=16051098681968701994'
+        },
+        {
+          id: 'cityhall',
+          name: 'Kidapawan City Hall',
+          category: 'Government',
+          color: '#ef4444',
+          pos: [94, 18, 56],
+          camOffset: [-66, 38, 28],
+          street: 'Roundabout / Quirino Drive',
+          desc: 'Neoclassical white two-story City Hall centered directly east of the roundabout at the end of Tomas Claudio St, flanked by the Post Office and CSWDO along Quirino Drive.',
+          mapUrl: 'https://maps.google.com/maps?cid=11730766122023355512'
+        },
+        {
+          id: 'police',
+          name: 'City Police Station',
+          category: 'Civic / Safety',
+          color: '#3b82f6',
+          pos: [98, 12, 114],
+          camOffset: [-44, 34, -36],
+          street: 'Quirino Dr cor. Jose P. Laurel St',
+          desc: 'Kidapawan City Police Station situated east of City Hall and CSWDO along Quirino Drive, adjacent to the public parking area and Jose P. Laurel Street.',
+          mapUrl: 'https://maps.google.com/maps?cid=11730766122023355512'
+        },
+        {
+          id: 'gym',
+          name: 'Kidapawan City Gymnasium',
+          category: 'Sports & Events',
+          color: '#f97316',
+          pos: [46, 14, 108],
+          camOffset: [-28, 32, -60],
+          street: 'Tomas Claudio St / Jose P. Laurel St',
+          desc: 'Large civic gymnasium situated between the City Hall roundabout road and the multi-court access road, facing Tomas Claudio St with its white arched entrance gable and teal canopy.',
+          mapUrl: 'https://maps.google.com/maps?cid=10127368227030143799'
+        },
+        {
+          id: 'pavilion',
+          name: 'Kidapawan City Pavilion',
+          category: 'Civic Venue',
+          color: '#22c55e',
+          pos: [-24, 11, 84],
+          camOffset: [-44, 34, 44],
+          street: 'M. L. Quezon Blvd cor. Tomas Claudio St',
+          desc: 'Large seafoam-green hip-roofed open-air community pavilion on the southern corner next to M. L. Quezon Boulevard.',
+          mapUrl: 'https://maps.google.com/maps?cid=11715477285080709898'
+        },
+        {
+          id: 'courts',
+          name: 'Multi-Court Complex',
+          category: 'Recreation',
+          color: '#60a5fa',
+          pos: [4, 6, 88],
+          camOffset: [-38, 36, 44],
+          street: 'Between Pavilion & Gymnasium',
+          desc: 'Outdoor sky-blue basketball and multi-sport courts situated between the City Pavilion and City Gymnasium.',
+          mapUrl: 'https://maps.google.com/maps?cid=11715477285080709898'
+        },
+        {
+          id: 'deped',
+          name: 'DepEd Division Office',
+          category: 'Education',
+          color: '#eab308',
+          pos: [108, 12, 162],
+          camOffset: [-46, 36, -42],
+          street: 'Quirino Dr cor. Jose P. Laurel St',
+          desc: 'DepEd Kidapawan City Division Office occupying the L-shaped institutional complex at the northwest corner of the Pilot Elementary School grounds.',
+          mapUrl: 'https://maps.google.com/maps?cid=7738914070082917275'
+        },
+        {
+          id: 'oval',
+          name: 'Pilot Elem. School Oval',
+          category: 'Athletic Field',
+          color: '#84cc16',
+          pos: [86, 8, 212],
+          camOffset: [-76, 56, 48],
+          street: 'East of Jose P. Laurel St',
+          desc: 'Expansive green athletic oval and multi-wing campus of Kidapawan City Pilot Elementary School stretching east of Jose P. Laurel Street.',
+          mapUrl: 'https://maps.google.com/maps?cid=7738914070082917275'
+        },
+        {
+          id: 'dbp',
+          name: 'DBP & KCDOTREMCO',
+          category: 'Commercial',
+          color: '#14b8a6',
+          pos: [-38, 12, 134],
+          camOffset: [-48, 34, 34],
+          street: 'M. L. Quezon Blvd cor. Jose P. Laurel St',
+          desc: 'Development Bank of the Philippines (DBP) and KCDOTREMCO commercial buildings flanking the junction of Jose P. Laurel Street and M. L. Quezon Boulevard.',
+          mapUrl: 'https://maps.google.com/maps?cid=16051098681968701994'
+        },
+        {
+          id: 'cmc',
+          name: 'Central Mindanao Colleges',
+          category: 'Education',
+          color: '#a855f7',
+          pos: [64, 14, -112],
+          camOffset: [-52, 42, 48],
+          street: 'West of Osmeña Dr / Aluyot St',
+          desc: 'Large multi-wing college campus west of Osmeña Drive and north of Aluyot Street with elevated academic halls.',
+          mapUrl: 'https://maps.google.com/maps?cid=16325734762306834270'
+        },
+        {
+          id: 'osmena',
+          name: 'Osmeña Drive',
+          category: 'Arterial Road',
+          color: '#2dd4bf',
+          pos: [-22, 6, -56],
+          camOffset: [-46, 36, -48],
+          street: 'Northwest Plaza Perimeter',
+          desc: 'Commercial street bordering the northwest side of Kidapawan City Plaza, lined with Midway Hospital, Allan\'s Bookstore, and plaza-side stalls.',
+          mapUrl: 'https://maps.google.com/maps?cid=16325734762306834270'
+        },
+        {
+          id: 'midway',
+          name: 'Midway Hospital',
+          category: 'Healthcare',
+          color: '#f43f5e',
+          pos: [-10, 16, -72],
+          camOffset: [-44, 34, -36],
+          street: 'Osmeña Drive',
+          desc: 'Four-story hospital complex bordering the western side of Osmeña Drive across from Kidapawan City Plaza, next to Allan\'s Bookstore.',
+          mapUrl: 'https://maps.google.com/maps?cid=16325734762306834270'
+        },
+        {
+          id: 'overpass',
+          name: 'M. L. Quezon Blvd & Overpass',
+          category: 'Highway',
+          color: '#facc15',
+          pos: [-68, 10, 146],
+          camOffset: [-56, 38, 52],
+          street: 'National Highway (Route 75)',
+          desc: 'Four-lane divided M. L. Quezon Boulevard lined with sculpted pine median trees and spanned by the pedestrian overpass near Jose P. Laurel St.',
+          mapUrl: 'https://maps.google.com/maps?cid=16051098681968701994'
+        }
+      ];
+
+      const CAMERA_PRESETS = {
+        overview: { target: [26, 0, 58], radius: 285, theta: -0.78, phi: 0.94 },
+        fountain: { target: [2, 2, -2], radius: 64, theta: -0.68, phi: 1.02 },
+        cityhall: { target: [86, 6, 66], radius: 102, theta: -1.28, phi: 1.08 },
+        gym:      { target: [50, 5, 96], radius: 88, theta: -2.42, phi: 1.08 },
+        oval:     { target: [68, 4, 204], radius: 155, theta: -0.82, phi: 0.96 },
+        highway:  { target: [-68, 4, 68], radius: 135, theta: -0.25, phi: 1.1 }
+      };
+
+      // ============================================================
+      // 2. THREE.JS SCENE, SOFT ARCHITECTURAL SHADOWS & ATMOSPHERE
+      // ============================================================
+      const container = document.getElementById('canvas-container');
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0xcce2f0);
+      scene.fog = new THREE.Fog(0xd8e8f2, 360, 920);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.physicallyCorrectLights = false;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.12;
+      container.appendChild(renderer.domElement);
+
+      const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 1, 1600);
+
+      // Procedural Sky Dome for natural zenith-to-horizon tropical daylight gradient
+      const skyGeo = new THREE.SphereGeometry(950, 24, 16);
+      const skyMat = new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        uniforms: {
+          topColor: { value: new THREE.Color(0x66aee6) },
+          midColor: { value: new THREE.Color(0xbce0f7) },
+          botColor: { value: new THREE.Color(0xe6f1f7) }
+        },
+        vertexShader: `
+          varying vec3 vWorldPos;
+          void main() {
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vWorldPos = wp.xyz;
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 topColor;
+          uniform vec3 midColor;
+          uniform vec3 botColor;
+          varying vec3 vWorldPos;
+          void main() {
+            float h = normalize(vWorldPos).y;
+            vec3 col = mix(botColor, midColor, smoothstep(0.0, 0.24, max(h, 0.0)));
+            col = mix(col, topColor, smoothstep(0.22, 0.72, max(h, 0.0)));
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `
+      });
+      scene.add(new THREE.Mesh(skyGeo, skyMat));
+
+      const hemiLight = new THREE.HemisphereLight(0xe4f3ff, 0x486636, 0.78);
+      scene.add(hemiLight);
+
+      const sunLight = new THREE.DirectionalLight(0xfff6e3, 1.48);
+      sunLight.position.set(175, 240, -130);
+      sunLight.castShadow = true;
+      sunLight.shadow.mapSize.width = 4096;
+      sunLight.shadow.mapSize.height = 4096;
+      sunLight.shadow.camera.near = 30;
+      sunLight.shadow.camera.far = 760;
+      const sd = 310;
+      sunLight.shadow.camera.left = -sd;
+      sunLight.shadow.camera.right = sd;
+      sunLight.shadow.camera.top = sd;
+      sunLight.shadow.camera.bottom = -sd;
+      sunLight.shadow.bias = -0.00028;
+      sunLight.shadow.normalBias = 0.035;
+      scene.add(sunLight);
+
+      const bounceLight = new THREE.DirectionalLight(0x9bd0f8, 0.34);
+      bounceLight.position.set(-140, 85, 160);
+      scene.add(bounceLight);
+
+      let seed = 4219;
+      function rand() {
+        seed = (seed * 16807) % 2147483647;
+        return (seed - 1) / 2147483646;
+      }
+
+      // ============================================================
+      // 3. PROCEDURAL CANVAS TEXTURES
+      // ============================================================
+      function makeSolarTexture() {
+        const c = document.createElement('canvas');
+        c.width = 128; c.height = 128;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#1d477a';
+        ctx.fillRect(0, 0, 128, 128);
+        const g = ctx.createLinearGradient(0, 0, 128, 128);
+        g.addColorStop(0, 'rgba(96, 165, 250, 0.28)');
+        g.addColorStop(1, 'rgba(15, 23, 42, 0.25)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 128, 128);
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 2;
+        for (let i = 0; i <= 128; i += 16) {
+          ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 128); ctx.stroke();
+        }
+        for (let j = 0; j <= 128; j += 32) {
+          ctx.beginPath(); ctx.moveTo(0, j); ctx.lineTo(128, j); ctx.stroke();
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.encoding = THREE.sRGBEncoding;
+        tex.anisotropy = 4;
+        return tex;
+      }
+
+      function makeCourtTexture() {
+        const c = document.createElement('canvas');
+        c.width = 256; c.height = 256;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#5bc0eb';
+        ctx.fillRect(0, 0, 256, 256);
+        ctx.fillStyle = '#2b93c9';
+        ctx.fillRect(16, 16, 224, 224);
+        ctx.fillStyle = '#6fd0f6';
+        ctx.fillRect(28, 28, 200, 200);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(24, 24, 208, 208);
+        ctx.beginPath(); ctx.moveTo(24, 128); ctx.lineTo(232, 128); ctx.stroke();
+        ctx.beginPath(); ctx.arc(128, 128, 26, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = '#2989bd';
+        ctx.fillRect(98, 24, 60, 48);
+        ctx.strokeRect(98, 24, 60, 48);
+        ctx.fillRect(98, 184, 60, 48);
+        ctx.strokeRect(98, 184, 60, 48);
+        ctx.beginPath(); ctx.arc(128, 24, 66, 0.12 * Math.PI, 0.88 * Math.PI); ctx.stroke();
+        ctx.beginPath(); ctx.arc(128, 232, 66, 1.12 * Math.PI, 1.88 * Math.PI); ctx.stroke();
+        const tex = new THREE.CanvasTexture(c);
+        tex.encoding = THREE.sRGBEncoding;
+        tex.anisotropy = 4;
+        return tex;
+      }
+
+      function makeCorrugatedRoofTexture(baseHex, stripeHex) {
+        const c = document.createElement('canvas');
+        c.width = 128; c.height = 128;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = baseHex;
+        ctx.fillRect(0, 0, 128, 128);
+        ctx.fillStyle = stripeHex;
+        for (let x = 0; x < 128; x += 8) {
+          ctx.fillRect(x, 0, 3, 128);
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(4, 3);
+        tex.encoding = THREE.sRGBEncoding;
+        return tex;
+      }
+
+      function makePavingTexture() {
+        const c = document.createElement('canvas');
+        c.width = 128; c.height = 128;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#e5dccb';
+        ctx.fillRect(0, 0, 128, 128);
+        ctx.strokeStyle = 'rgba(130, 120, 102, 0.22)';
+        ctx.lineWidth = 2;
+        for (let i = 0; i <= 128; i += 32) {
+          ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 128); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(128, i); ctx.stroke();
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(6, 6);
+        tex.encoding = THREE.sRGBEncoding;
+        return tex;
+      }
+
+      const solarMat = new THREE.MeshStandardMaterial({ map: makeSolarTexture(), roughness: 0.24, metalness: 0.45 });
+      const courtMat = new THREE.MeshStandardMaterial({ map: makeCourtTexture(), roughness: 0.72, metalness: 0.02 });
+      const gymRoofMat = new THREE.MeshStandardMaterial({ map: makeCorrugatedRoofTexture('#a84d3c', '#8f3c2d'), roughness: 0.78, flatShading: true });
+      const pavRoofMat = new THREE.MeshStandardMaterial({ map: makeCorrugatedRoofTexture('#6bc295', '#58ad80'), roughness: 0.65, flatShading: true });
+      const pavingMat = new THREE.MeshStandardMaterial({ map: makePavingTexture(), roughness: 0.85, metalness: 0.02 });
+
+      const matCache = {};
+      function styMat(hex, opts) {
+        const key = hex + JSON.stringify(opts || {});
+        if (matCache[key]) return matCache[key];
+        const m = new THREE.MeshStandardMaterial(Object.assign({
+          color: hex,
+          flatShading: true,
+          roughness: 0.8,
+          metalness: 0.04
+        }, opts || {}));
+        matCache[key] = m;
+        return m;
+      }
+
+      const waterUniforms = {
+        uTime: { value: 0 },
+        uBase: { value: new THREE.Color(0x4fc3f7) },
+        uDeep: { value: new THREE.Color(0x2196d3) },
+        uFoam: { value: new THREE.Color(0xe1f7ff) },
+        uSunDir: { value: new THREE.Vector3(175, 240, -130).normalize() }
+      };
+      const fountainWaterMat = new THREE.ShaderMaterial({
+        uniforms: waterUniforms,
+        transparent: true,
+        vertexShader: `
+          varying vec3 vWorldPos;
+          varying vec3 vNormal;
+          void main() {
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vWorldPos = wp.xyz;
+            vNormal = normalize(mat3(modelMatrix) * normal);
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform vec3 uBase;
+          uniform vec3 uDeep;
+          uniform vec3 uFoam;
+          uniform vec3 uSunDir;
+          varying vec3 vWorldPos;
+          varying vec3 vNormal;
+          void main() {
+            float dist = length(vWorldPos.xz) / 8.5;
+            float rip = sin(dist * 22.0 - uTime * 2.4) * 0.5 + 0.5;
+            vec3 col = mix(uDeep, uBase, clamp(dist * 0.75 + rip * 0.14, 0.0, 1.0));
+            vec3 viewDir = normalize(cameraPosition - vWorldPos);
+            vec3 halfVec = normalize(uSunDir + viewDir);
+            float spec = pow(max(dot(vNormal, halfVec), 0.0), 80.0);
+            col += vec3(0.95, 0.99, 1.0) * spec * 0.7;
+            float edge = smoothstep(0.86, 0.97, dist + rip * 0.03);
+            col = mix(col, uFoam, edge * 0.85);
+            gl_FragColor = vec4(col, 0.93);
+          }
+        `
+      });
+
+      function addMesh(parent, geo, mat, x, y, z, rx, ry, rz, cast, recv) {
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(x || 0, y || 0, z || 0);
+        if (rx) mesh.rotation.x = rx;
+        if (ry) mesh.rotation.y = ry;
+        if (rz) mesh.rotation.z = rz;
+        mesh.castShadow = cast !== false;
+        mesh.receiveShadow = recv !== false;
+        parent.add(mesh);
+        return mesh;
+      }
+
+      function makeWallTexture(baseHex) {
+        const c = document.createElement('canvas');
+        c.width = 128; c.height = 128;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#' + baseHex.toString(16).padStart(6, '0');
+        ctx.fillRect(0, 0, 128, 128);
+        // Subtle architectural concrete/stucco horizontal band & soft ambient occlusion near bottom
+        const ao = ctx.createLinearGradient(0, 0, 0, 128);
+        ao.addColorStop(0, 'rgba(255,255,255,0.06)');
+        ao.addColorStop(0.82, 'rgba(0,0,0,0.0)');
+        ao.addColorStop(1, 'rgba(30,41,59,0.16)');
+        ctx.fillStyle = ao;
+        ctx.fillRect(0, 0, 128, 128);
+        ctx.strokeStyle = 'rgba(100,116,139,0.12)';
+        ctx.lineWidth = 1;
+        for (let y = 32; y < 128; y += 32) {
+          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(128, y); ctx.stroke();
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.encoding = THREE.sRGBEncoding;
+        tex.anisotropy = 4;
+        return tex;
+      }
+
+      function makeGlassTexture() {
+        const c = document.createElement('canvas');
+        c.width = 64; c.height = 64;
+        const ctx = c.getContext('2d');
+        const g = ctx.createLinearGradient(0, 0, 64, 64);
+        g.addColorStop(0, '#3e6282');
+        g.addColorStop(0.48, '#233b52');
+        g.addColorStop(0.52, '#4d7aa1');
+        g.addColorStop(1, '#1a2d40');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 64, 64);
+        // Crisp window mullion crossbars
+        ctx.strokeStyle = 'rgba(226, 232, 240, 0.72)';
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(32, 0); ctx.lineTo(32, 64); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, 32); ctx.lineTo(64, 32); ctx.stroke();
+        const tex = new THREE.CanvasTexture(c);
+        tex.encoding = THREE.sRGBEncoding;
+        return tex;
+      }
+
+      function makeAsphaltTexture() {
+        const c = document.createElement('canvas');
+        c.width = 128; c.height = 128;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#474e57';
+        ctx.fillRect(0, 0, 128, 128);
+        for (let i = 0; i < 650; i++) {
+          const x = Math.floor(rand() * 128);
+          const y = Math.floor(rand() * 128);
+          ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.045)' : 'rgba(15,23,42,0.08)';
+          ctx.fillRect(x, y, 2, 2);
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(8, 24);
+        tex.encoding = THREE.sRGBEncoding;
+        tex.anisotropy = 4;
+        return tex;
+      }
+
+      const wallMatCache = {};
+      function wallMat(hex) {
+        if (wallMatCache[hex]) return wallMatCache[hex];
+        const m = new THREE.MeshStandardMaterial({
+          map: makeWallTexture(hex),
+          roughness: 0.78,
+          metalness: 0.03
+        });
+        wallMatCache[hex] = m;
+        return m;
+      }
+
+      const roofMatCache = {};
+      function roofMat(hex) {
+        if (roofMatCache[hex]) return roofMatCache[hex];
+        const c = new THREE.Color(hex);
+        const dark = c.clone().multiplyScalar(0.84);
+        const m = new THREE.MeshStandardMaterial({
+          map: makeCorrugatedRoofTexture('#' + c.getHexString(), '#' + dark.getHexString()),
+          roughness: 0.68,
+          metalness: 0.14,
+          flatShading: true
+        });
+        roofMatCache[hex] = m;
+        return m;
+      }
+
+      const winGlassMat = new THREE.MeshStandardMaterial({ map: makeGlassTexture(), roughness: 0.18, metalness: 0.45 });
+      const winFrameMat = styMat(0xf1f5f9, { roughness: 0.65 });
+      const winSillMat = styMat(0xcbd5e1, { roughness: 0.75 });
+      function addFramedWindow(parent, x, y, z, w, h, d, ry) {
+        const g = new THREE.Group();
+        g.position.set(x, y, z);
+        if (ry) g.rotation.y = ry;
+        addMesh(g, new THREE.BoxGeometry(w + 0.28, h + 0.28, d), winFrameMat, 0, 0, 0, 0, 0, 0, false, false);
+        addMesh(g, new THREE.BoxGeometry(w, h, d + 0.06), winGlassMat, 0, 0, 0, 0, 0, 0, false, false);
+        // Protruding architectural window sill & top sunshade lintel
+        addMesh(g, new THREE.BoxGeometry(w + 0.44, 0.14, d + 0.26), winSillMat, 0, -h / 2 - 0.14, 0.08, 0, 0, 0, true, false);
+        addMesh(g, new THREE.BoxGeometry(w + 0.44, 0.12, d + 0.3), winSillMat, 0, h / 2 + 0.14, 0.1, 0, 0, 0, true, false);
+        parent.add(g);
+      }
+
+      // ============================================================
+      // 4. EXPANDED VALLEY GROUND & STREET NETWORK
+      // ============================================================
+      const worldGroup = new THREE.Group();
+      scene.add(worldGroup);
+
+      // Expansive valley floor & expanded downtown pad (x: -200..+200, z: -240..+320)
+      addMesh(worldGroup, new THREE.BoxGeometry(1500, 2, 1500), styMat(0x639445), 20, -1.2, 40, 0, 0, 0, false, true);
+      addMesh(worldGroup, new THREE.BoxGeometry(440, 0.4, 600), styMat(0x74a84c), 10, -0.2, 45, 0, 0, 0, false, true);
+
+      const asphaltMat = new THREE.MeshStandardMaterial({ map: makeAsphaltTexture(), roughness: 0.88, metalness: 0.03 });
+      const curbMat = styMat(0xded9cf, { roughness: 0.85 });
+      const stripeMat = styMat(0xf8fafc, { roughness: 0.55 });
+
+      function buildRoad(x, z, w, l, horizontal) {
+        addMesh(worldGroup, new THREE.BoxGeometry(w, 0.18, l), asphaltMat, x, 0.05, z, 0, 0, 0, false, true);
+        if (horizontal) {
+          addMesh(worldGroup, new THREE.BoxGeometry(w, 0.26, 0.6), curbMat, x, 0.12, z - l / 2 - 0.3, 0, 0, 0, false, true);
+          addMesh(worldGroup, new THREE.BoxGeometry(w, 0.26, 0.6), curbMat, x, 0.12, z + l / 2 + 0.3, 0, 0, 0, false, true);
+        } else {
+          addMesh(worldGroup, new THREE.BoxGeometry(0.6, 0.26, l), curbMat, x - w / 2 - 0.3, 0.12, z, 0, 0, 0, false, true);
+          addMesh(worldGroup, new THREE.BoxGeometry(0.6, 0.26, l), curbMat, x + w / 2 + 0.3, 0.12, z, 0, 0, 0, false, true);
+        }
+        const len = horizontal ? w : l;
+        const count = Math.floor(len / 9);
+        for (let i = 0; i < count; i++) {
+          const offset = -len / 2 + 4.5 + i * 9;
+          if (horizontal) {
+            addMesh(worldGroup, new THREE.BoxGeometry(3.4, 0.04, 0.32), stripeMat, x + offset, 0.15, z, 0, 0, 0, false, false);
+          } else {
+            addMesh(worldGroup, new THREE.BoxGeometry(0.32, 0.04, 3.4), stripeMat, x, 0.15, z + offset, 0, 0, 0, false, false);
+          }
+        }
+      }
+
+      // M. L. Quezon Boulevard (x = -68, expanded across z = -230..+325)
+      addMesh(worldGroup, new THREE.BoxGeometry(26, 0.2, 560), asphaltMat, -68, 0.05, 48, 0, 0, 0, false, true);
+      for (let z = -225; z <= 320; z += 9) {
+        addMesh(worldGroup, new THREE.BoxGeometry(0.3, 0.04, 3.6), stripeMat, -74.5, 0.16, z, 0, 0, 0, false, false);
+        addMesh(worldGroup, new THREE.BoxGeometry(0.3, 0.04, 3.6), stripeMat, -61.5, 0.16, z, 0, 0, 0, false, false);
+      }
+      addMesh(worldGroup, new THREE.BoxGeometry(2.8, 0.3, 560), curbMat, -54, 0.14, 48, 0, 0, 0, false, true);
+      addMesh(worldGroup, new THREE.BoxGeometry(2.8, 0.3, 560), curbMat, -82, 0.14, 48, 0, 0, 0, false, true);
+
+      const medianSegments = [[-225, -184], [-166, -65], [-47, 47], [66, 126], [144, 256], [274, 322]];
+      medianSegments.forEach(([z0, z1]) => {
+        const len = z1 - z0;
+        const cz = (z0 + z1) / 2;
+        addMesh(worldGroup, new THREE.BoxGeometry(3.6, 0.38, len), curbMat, -68, 0.19, cz, 0, 0, 0, true, true);
+        addMesh(worldGroup, new THREE.BoxGeometry(2.6, 0.44, len - 1), styMat(0x528f3b), -68, 0.23, cz, 0, 0, 0, false, true);
+      });
+
+      function addCrosswalk(cx, cz, width, isHoriz) {
+        for (let i = -width / 2 + 1; i <= width / 2 - 1; i += 1.9) {
+          if (isHoriz) {
+            addMesh(worldGroup, new THREE.BoxGeometry(0.85, 0.05, 3.8), stripeMat, cx + i, 0.16, cz, 0, 0, 0, false, false);
+          } else {
+            addMesh(worldGroup, new THREE.BoxGeometry(3.8, 0.05, 0.85), stripeMat, cx, 0.16, cz + i, 0, 0, 0, false, false);
+          }
+        }
+      }
+      addCrosswalk(-61.5, 0, 10, false);
+      addCrosswalk(-74.5, 0, 10, false);
+      addCrosswalk(-61.5, -50, 9, true);
+      addCrosswalk(-74.5, -50, 9, true);
+      addCrosswalk(-61.5, 50, 9, true);
+      addCrosswalk(-74.5, 50, 9, true);
+      addCrosswalk(-61.5, 130, 9, true);
+      addCrosswalk(-74.5, 130, 9, true);
+
+      // Core & Expanded Arterial Roads (exact GeoLibre grid!)
+      buildRoad(0, -56, 360, 11, true);          // Osmeña Drive (z = -56)
+      buildRoad(-58, 56, 244, 11, true);         // Tomas Claudio St (z = +56 to Roundabout)
+      buildRoad(0, 135, 360, 10, true);          // Jose P. Laurel Street (z = +135)
+      buildRoad(0, 265, 360, 10, true);          // East Pilot School Perimeter St (z = +265)
+      buildRoad(0, -175, 360, 10, true);         // West Commercial Cross-Street (z = -175)
+      buildRoad(134, 48, 11, 560, false);        // Quirino Drive (x = +134, behind City Hall, Police & DepEd!)
+      buildRoad(64, -52, 10, 224, false);        // Road behind Plaza leading into Roundabout (x = +64)
+      buildRoad(66, 102, 8.5, 76, false);        // Upper Gymnasium Compound Road (x = +66)
+      buildRoad(26, 98, 8.5, 84, false);         // Lower Gymnasium Compound Road (x = +26)
+      buildRoad(42, -135, 8.5, 150, false);      // Aluyot Street (x = +42, west of Osmeña Dr)
+
+      // Tomas Claudio St Center Hedge Planters, Flagpoles & White Marker Monument
+      for (let tx = -44; tx <= 46; tx += 7.5) {
+        addMesh(worldGroup, new THREE.BoxGeometry(4.2, 0.45, 2.2), curbMat, tx, 0.25, 56);
+        addMesh(worldGroup, new THREE.BoxGeometry(3.6, 0.65, 1.6), styMat(0x3f8432), tx, 0.68, 56);
+        if (Math.round(tx) % 15 === 1 || tx === -36.5 || tx === -21.5 || tx === -6.5 || tx === 8.5 || tx === 23.5 || tx === 38.5) {
+          addMesh(worldGroup, new THREE.CylinderGeometry(0.08, 0.12, 4.6, 6), styMat(0xcbd5e1), tx, 2.8, 56);
+          addMesh(worldGroup, new THREE.BoxGeometry(0.9, 0.55, 0.08), styMat(0xdc2626), tx + 0.45, 4.6, 56);
+        } else {
+          addMesh(worldGroup, new THREE.CylinderGeometry(0.1, 0.14, 5.0, 6), styMat(0x5c4638), tx, 3.0, 56);
+          addMesh(worldGroup, new THREE.SphereGeometry(0.34, 8, 6), styMat(0xfffde7, { emissive: 0xfff3c4, emissiveIntensity: 0.4 }), tx, 5.6, 56, 0, 0, 0, false, false);
+        }
+      }
+      addMesh(worldGroup, new THREE.BoxGeometry(1.5, 2.2, 1.4), styMat(0xf8fafc), -48, 1.3, 56);
+      addMesh(worldGroup, new THREE.CylinderGeometry(0.65, 0.65, 0.5, 10), styMat(0xf8fafc), -48, 2.6, 56, 0, 0, Math.PI / 2);
+
+      // Mint-Green Wall & Black Wrought-Iron Fence along Plaza's Tomas Claudio St border
+      const mintWallMat = styMat(0x88d4a6);
+      const fenceIronMat = styMat(0x263238);
+      for (let fx = -48; fx <= 52; fx += 8) {
+        addMesh(worldGroup, new THREE.BoxGeometry(0.55, 2.1, 0.55), mintWallMat, fx, 1.05, 49.4);
+        if (fx < 52) {
+          addMesh(worldGroup, new THREE.BoxGeometry(7.6, 0.95, 0.3), mintWallMat, fx + 4, 0.5, 49.4);
+          addMesh(worldGroup, new THREE.BoxGeometry(7.5, 0.85, 0.12), fenceIronMat, fx + 4, 1.45, 49.4);
+        }
+      }
+
+      // Axis-aligned 1x1x1 square pyramid geometry (rotation baked into geometry so non-uniform scaling never skews roofs)
+      const unitPyramidGeo = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4);
+      unitPyramidGeo.rotateY(Math.PI / 4);
+
+      // Osmeña Dr / Quezon Blvd Corner Steps, Railings & Plaza-side Food Stalls
+      addMesh(worldGroup, new THREE.BoxGeometry(5.5, 0.7, 5.0), curbMat, -50.5, 0.45, -49.5);
+      addMesh(worldGroup, new THREE.BoxGeometry(0.3, 1.1, 46), styMat(0x94a3b8), -52.8, 0.95, -24);
+      for (let sx = -36; sx <= 34; sx += 10) {
+        addMesh(worldGroup, new THREE.BoxGeometry(6.5, 2.6, 4.2), styMat(0xf5f2eb), sx, 1.5, -49.2);
+        const stallRoof = addMesh(worldGroup, unitPyramidGeo, styMat(0xd96b43), sx, 3.5, -49.2);
+        stallRoof.scale.set(7.1, 1.4, 4.8);
+      }
+
+      // Roundabout at (x = +64, z = +56)
+      addMesh(worldGroup, new THREE.CylinderGeometry(12.2, 12.2, 0.2, 24), asphaltMat, 64, 0.07, 56, 0, 0, 0, false, true);
+      addMesh(worldGroup, new THREE.CylinderGeometry(6.2, 6.6, 0.48, 20), curbMat, 64, 0.24, 56, 0, 0, 0, true, true);
+      addMesh(worldGroup, new THREE.CylinderGeometry(5.2, 5.4, 0.58, 20), styMat(0x5fa841), 64, 0.3, 56, 0, 0, 0, false, true);
+      addMesh(worldGroup, new THREE.CylinderGeometry(1.1, 1.5, 1.4, 10), styMat(0xebe6dc), 64, 1.1, 56);
+      addMesh(worldGroup, new THREE.CylinderGeometry(0.1, 0.16, 11, 6), styMat(0xe2e8f0), 64, 6.8, 56);
+
+      // ============================================================
+      // 5. KIDAPAWAN CITY PLAZA (CORE — UNCHANGED)
+      // ============================================================
+      const plazaGroup = new THREE.Group();
+      worldGroup.add(plazaGroup);
+
+      addMesh(plazaGroup, new THREE.BoxGeometry(108, 0.46, 98), styMat(0x74b542), 2, 0.23, 0, 0, 0, 0, false, true);
+      addMesh(plazaGroup, new THREE.BoxGeometry(108, 0.54, 4.5), pavingMat, 2, 0.26, -47, 0, 0, 0, false, true);
+      addMesh(plazaGroup, new THREE.BoxGeometry(108, 0.54, 4.5), pavingMat, 2, 0.26, 47, 0, 0, 0, false, true);
+      addMesh(plazaGroup, new THREE.BoxGeometry(4.5, 0.54, 98), pavingMat, 54, 0.26, 0, 0, 0, 0, false, true);
+      addMesh(plazaGroup, new THREE.BoxGeometry(5.0, 0.54, 98), pavingMat, -50, 0.26, 0, 0, 0, 0, false, true);
+
+      for (let s = 0; s < 5; s++) {
+        const r = 20.5 + s * 1.9;
+        const h = 0.54 + s * 0.24;
+        addMesh(plazaGroup, new THREE.CylinderGeometry(r + 1.85, r + 1.92, h, 32), s % 2 === 0 ? styMat(0xdbd6cc) : styMat(0xcac4b8), 0, h / 2, 0, 0, 0, 0, true, true);
+      }
+      addMesh(plazaGroup, new THREE.CylinderGeometry(20.2, 20.2, 1.32, 32), pavingMat, 0, 0.66, 0, 0, 0, 0, false, true);
+
+      addMesh(plazaGroup, new THREE.BoxGeometry(34, 0.62, 18), pavingMat, -33, 0.31, 0, 0, 0, 0, false, true);
+      addMesh(plazaGroup, new THREE.BoxGeometry(34, 0.62, 8), pavingMat, 36, 0.31, 0, 0, 0, 0, false, true);
+      addMesh(plazaGroup, new THREE.BoxGeometry(8, 0.62, 32), pavingMat, 0, 0.31, -32, 0, 0, 0, false, true);
+      addMesh(plazaGroup, new THREE.BoxGeometry(8, 0.62, 32), pavingMat, 0, 0.31, 32, 0, 0, 0, false, true);
+
+      // Octagonal Fountain with Green Hedge Collar & Concentric Chrome Jet Rings
+      addMesh(plazaGroup, new THREE.CylinderGeometry(11.4, 11.8, 0.95, 8), styMat(0x468831), 0, 1.48, 0, 0, Math.PI / 8);
+      addMesh(plazaGroup, new THREE.CylinderGeometry(10.0, 10.3, 1.18, 8), styMat(0xf4f1ea), 0, 1.6, 0, 0, Math.PI / 8);
+      addMesh(plazaGroup, new THREE.CylinderGeometry(8.9, 8.9, 1.22, 8), styMat(0x1f8ec7, { roughness: 0.3 }), 0, 1.62, 0, 0, Math.PI / 8);
+      const waterMesh = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 8.5, 0.14, 8), fountainWaterMat);
+      waterMesh.position.set(0, 2.18, 0);
+      waterMesh.rotation.y = Math.PI / 8;
+      plazaGroup.add(waterMesh);
+      const chromeMat = styMat(0x94a3b8, { roughness: 0.3, metalness: 0.65 });
+      [5.8, 3.4, 1.4].forEach((rad) => {
+        addMesh(plazaGroup, new THREE.TorusGeometry(rad, 0.16, 6, 8), chromeMat, 0, 2.34, 0, Math.PI / 2, 0, Math.PI / 8, false, false);
+      });
+      const globeMat = styMat(0xffffff, { emissive: 0xfff8dc, emissiveIntensity: 0.45, roughness: 0.25 });
+      for (let i = 0; i < 8; i++) {
+        const ang = (i / 8) * Math.PI * 2 + Math.PI / 8;
+        const lx = Math.cos(ang) * 28.2;
+        const lz = Math.sin(ang) * 28.2;
+        addMesh(plazaGroup, new THREE.CylinderGeometry(0.14, 0.22, 4.4, 6), styMat(0x374151), lx, 2.5, lz);
+        addMesh(plazaGroup, new THREE.SphereGeometry(0.42, 8, 6), globeMat, lx, 4.9, lz, 0, 0, 0, false, false);
+        addMesh(plazaGroup, new THREE.SphereGeometry(0.32, 8, 6), globeMat, lx + 0.55, 4.5, lz, 0, 0, 0, false, false);
+        addMesh(plazaGroup, new THREE.SphereGeometry(0.32, 8, 6), globeMat, lx - 0.55, 4.5, lz, 0, 0, 0, false, false);
+      }
+
+      [-1, 1].forEach((side) => {
+        const hz = side * 24;
+        addMesh(plazaGroup, new THREE.BoxGeometry(2.6, 0.65, 22), curbMat, -42, 0.54, hz);
+        for (let f = -9; f <= 9; f += 2.6) {
+          addMesh(plazaGroup, new THREE.DodecahedronGeometry(0.75, 0), styMat(f % 5 === 0 ? 0xf59e0b : 0x458b34), -42, 1.18, hz + f);
+        }
+      });
+
+      // Colorful KIDAPAWAN Monument + City Seal + White-Rose Garden
+      const signGroup = new THREE.Group();
+      signGroup.position.set(22, 0.6, -24);
+      signGroup.rotation.y = -Math.PI * 0.25;
+      plazaGroup.add(signGroup);
+      addMesh(signGroup, new THREE.BoxGeometry(26, 1.4, 3.2), curbMat, 0, 0.7, 0);
+      addMesh(signGroup, new THREE.BoxGeometry(25, 0.4, 2.4), styMat(0x334155), 0, 1.5, 0);
+      addMesh(signGroup, new THREE.CylinderGeometry(2.1, 2.1, 0.6, 14), styMat(0xf8fafc), -11.4, 3.3, 0, Math.PI / 2, 0, 0);
+      addMesh(signGroup, new THREE.CylinderGeometry(1.5, 1.5, 0.7, 12), styMat(0x2563eb), -11.4, 3.3, 0, Math.PI / 2, 0, 0);
+      addMesh(signGroup, new THREE.CylinderGeometry(0.7, 0.7, 0.78, 8), styMat(0xf59e0b), -11.4, 3.3, 0, Math.PI / 2, 0, 0);
+      [0x1d4ed8, 0x0284c7, 0x06b6d4, 0xf59e0b, 0xef4444, 0x16a34a, 0xeab308, 0xec4899, 0xdc2626].forEach((col, idx) => {
+        const lx = -7.6 + idx * 2.25;
+        addMesh(signGroup, new THREE.BoxGeometry(1.65, 3.1, 0.78), styMat(col), lx, 3.25, 0);
+        addMesh(signGroup, new THREE.BoxGeometry(1.15, 0.55, 0.86), styMat(0xffffff), lx, 4.9, 0);
+      });
+      addMesh(signGroup, new THREE.BoxGeometry(22, 0.2, 10.5), styMat(0x6db33f), 0, 0.1, 7.2, 0, 0, 0, false, true);
+      addMesh(signGroup, new THREE.BoxGeometry(22.4, 0.7, 0.2), styMat(0x64748b), 0, 0.5, 12.4);
+      const roseGeo = new THREE.OctahedronGeometry(0.28, 0);
+      const roseMat = styMat(0xffffff, { emissive: 0xfefce8, emissiveIntensity: 0.35 });
+      for (let rx = -9.5; rx <= 9.5; rx += 1.7) {
+        for (let rz = 3.2; rz <= 11.4; rz += 1.7) {
+          addMesh(signGroup, roseGeo, roseMat, rx, 0.62, rz, 0, rand() * 3, 0, false, false);
+        }
+      }
+
+      // Plaza Mayor's Office / Tourism Building with Solar Grid
+      const officeGroup = new THREE.Group();
+      officeGroup.position.set(28, 0.45, 28);
+      plazaGroup.add(officeGroup);
+      addMesh(officeGroup, new THREE.BoxGeometry(11, 4.2, 14), styMat(0xf4efe6), 0, 2.1, 0);
+      addMesh(officeGroup, new THREE.BoxGeometry(6.8, 0.5, 15.2), gymRoofMat, -3.1, 5.2, 0, 0, 0, 0.28);
+      addMesh(officeGroup, new THREE.BoxGeometry(6.8, 0.5, 15.2), gymRoofMat, 3.1, 5.2, 0, 0, 0, -0.28);
+      addMesh(officeGroup, new THREE.BoxGeometry(4.6, 0.18, 11.2), solarMat, -2.9, 5.65, 0, 0, 0, 0.28);
+      addMesh(officeGroup, new THREE.BoxGeometry(4.6, 0.18, 11.2), solarMat, 2.9, 5.65, 0, 0, 0, -0.28);
+      [-4, 0, 4].forEach((wz) => addFramedWindow(officeGroup, -5.55, 2.1, wz, 1.5, 1.6, 0.16, Math.PI / 2));
+
+      // ============================================================
+      // 6. CIVIC CENTER: CITY HALL, POST OFFICE, CSWDO, POLICE, GYM, PAVILION
+      // ============================================================
+
+      // 6A. KIDAPAWAN CITY HALL (x = +94, z = +56, facing West -X — upgraded neoclassical LOD)
+      const hallGroup = new THREE.Group();
+      hallGroup.position.set(94, 0.2, 56);
+      worldGroup.add(hallGroup);
+      addMesh(hallGroup, new THREE.BoxGeometry(40, 0.34, 62), pavingMat, -4, 0.17, 0, 0, 0, 0, false, true);
+      // Grounded stone plinth base
+      addMesh(hallGroup, new THREE.BoxGeometry(17.2, 0.9, 51.2), styMat(0xcbd5e1), 2, 0.45, 0);
+      addMesh(hallGroup, new THREE.BoxGeometry(16, 10.6, 50), wallMat(0xf8f8f6), 2, 5.6, 0);
+      // Horizontal cornice, mid-story stringcourse & rooftop parapet balustrade
+      addMesh(hallGroup, new THREE.BoxGeometry(17.4, 0.75, 51.4), styMat(0xe5e7eb), 2, 11.1, 0);
+      addMesh(hallGroup, new THREE.BoxGeometry(16.8, 0.42, 50.6), styMat(0xdce1e8), 2, 5.7, 0);
+      addMesh(hallGroup, new THREE.BoxGeometry(0.45, 0.9, 50.6), styMat(0xf1f5f9), -6.4, 11.8, 0);
+      // Central projecting portico with classical columns, bases, capitals & recessed glass doors
+      addMesh(hallGroup, new THREE.BoxGeometry(6.5, 11.4, 16.8), wallMat(0xffffff), -7.5, 5.8, 0);
+      addFramedWindow(hallGroup, -10.8, 2.6, 0, 4.2, 3.8, 0.22, Math.PI / 2);
+      addFramedWindow(hallGroup, -10.8, 7.8, 0, 4.2, 2.4, 0.22, Math.PI / 2);
+      for (let cz = -6.2; cz <= 6.2; cz += 2.48) {
+        addMesh(hallGroup, new THREE.BoxGeometry(1.15, 0.7, 1.15), styMat(0xdce1e8), -10.9, 0.7, cz);
+        addMesh(hallGroup, new THREE.CylinderGeometry(0.4, 0.48, 9.2, 12), styMat(0xf8fafc), -10.9, 5.5, cz);
+        addMesh(hallGroup, new THREE.BoxGeometry(1.2, 0.55, 1.2), styMat(0xe5e7eb), -10.9, 10.3, cz);
+      }
+      // Tiered front entry staircase
+      for (let st = 0; st < 3; st++) {
+        addMesh(hallGroup, new THREE.BoxGeometry(1.4 + st * 1.1, 0.35, 14 + st * 1.2), styMat(0xd6d3cb), -12.0 - st * 0.55, 0.9 - st * 0.28, 0);
+      }
+      addMesh(hallGroup, new THREE.CylinderGeometry(0.1, 9.2, 3.8, 3), styMat(0xebe9e4), -8.4, 13.0, 0, 0, Math.PI / 2);
+      // Ribbed Maroon Dome + Drum Windows + Golden Finial Spire
+      addMesh(hallGroup, new THREE.CylinderGeometry(6.4, 6.6, 3.4, 18), wallMat(0xf8fafc), -1, 12.4, 0);
+      for (let a = 0; a < 12; a++) {
+        const ang = (a / 12) * Math.PI * 2;
+        addMesh(hallGroup, new THREE.BoxGeometry(0.95, 1.7, 0.25), winGlassMat, -1 + Math.cos(ang) * 6.5, 12.5, Math.sin(ang) * 6.5, 0, -ang + Math.PI / 2, 0, false, false);
+      }
+      addMesh(hallGroup, new THREE.SphereGeometry(6.35, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), styMat(0x9c3b36, { roughness: 0.55 }), -1, 13.8, 0);
+      for (let r = 0; r < 10; r++) {
+        addMesh(hallGroup, new THREE.TorusGeometry(6.42, 0.13, 5, 12, Math.PI * 0.55), styMat(0x7d2925), -1, 13.8, 0, 0, (r / 10) * Math.PI * 2, 0, false, false);
+      }
+      addMesh(hallGroup, new THREE.CylinderGeometry(1.15, 1.35, 2.2, 10), styMat(0xf8fafc), -1, 20.5, 0);
+      addMesh(hallGroup, new THREE.ConeGeometry(1.35, 1.9, 10), styMat(0x9c3b36), -1, 22.4, 0);
+      addMesh(hallGroup, new THREE.CylinderGeometry(0.08, 0.12, 2.2, 6), styMat(0xf59e0b, { metalness: 0.7, roughness: 0.25 }), -1, 24.2, 0);
+      [-16.5, 16.5].forEach((wz) => {
+        addMesh(hallGroup, new THREE.BoxGeometry(16.6, 1.8, 17), gymRoofMat, 2, 11.8, wz);
+        for (let sz = -5.4; sz <= 5.4; sz += 3.6) {
+          addMesh(hallGroup, new THREE.BoxGeometry(5.6, 0.22, 2.9), solarMat, -1.5, 12.9, wz + sz, 0, 0, 0.15);
+          addMesh(hallGroup, new THREE.BoxGeometry(5.6, 0.22, 2.9), solarMat, 5.2, 12.9, wz + sz, 0, 0, -0.15);
+        }
+        for (let fz = -6; fz <= 6; fz += 3.0) {
+          addFramedWindow(hallGroup, -6.08, 3.6, wz + fz, 1.45, 2.3, 0.16, Math.PI / 2);
+          addFramedWindow(hallGroup, -6.08, 7.8, wz + fz, 1.45, 2.3, 0.16, Math.PI / 2);
+        }
+      });
+
+      // 6B. EXPANDED CIVIC & URBAN BUILDINGS (UPGRADED ARCHITECTURAL LOD: plinths, floor ledges, 4-sided windows, canopies, rooftop HVAC)
+      function addDetailedBuilding(x, z, w, h, d, roofHex, wallHex, isFlat) {
+        const g = new THREE.Group();
+        g.position.set(x, 0.15, z);
+        worldGroup.add(g);
+        const wMat = wallMat(wallHex || 0xf4f2ec);
+        const rMat = roofMat(roofHex || 0x8f3c2d);
+        const trimMat = styMat(0xdce1e8, { roughness: 0.72 });
+
+        // Grounded foundation plinth & subtle sidewalk pad
+        addMesh(g, new THREE.BoxGeometry(w + 1.2, 0.36, d + 1.2), styMat(0xb8c0c8), 0, 0.18, 0);
+        // Main building mass with textured stucco walls
+        addMesh(g, new THREE.BoxGeometry(w, h, d), wMat, 0, h / 2 + 0.2, 0);
+
+        // Corner pilasters & horizontal floor stringcourse ledges
+        const floors = Math.max(1, Math.min(5, Math.floor(h / 3.6)));
+        for (let fl = 1; fl < floors; fl++) {
+          addMesh(g, new THREE.BoxGeometry(w + 0.34, 0.28, d + 0.34), trimMat, 0, 0.2 + fl * 3.5, 0);
+        }
+        // Top cornice band
+        addMesh(g, new THREE.BoxGeometry(w + 0.65, 0.42, d + 0.65), trimMat, 0, h + 0.2, 0);
+
+        if (isFlat) {
+          // Raised parapet wall + recessed dark roof deck + rooftop HVAC / stairwell mechanical units
+          addMesh(g, new THREE.BoxGeometry(w + 0.5, 0.85, d + 0.5), rMat, 0, h + 0.65, 0);
+          addMesh(g, new THREE.BoxGeometry(w - 0.8, 0.2, d - 0.8), styMat(0x64748b), 0, h + 0.98, 0, 0, 0, 0, false, true);
+          if (h >= 8) {
+            addMesh(g, new THREE.BoxGeometry(w * 0.26, 2.2, d * 0.26), wallMat(0xe2e8f0), w * 0.18, h + 2.0, -d * 0.16);
+            addMesh(g, new THREE.BoxGeometry(2.2, 1.1, 1.8), styMat(0x94a3b8), -w * 0.22, h + 1.5, d * 0.18);
+          }
+        } else {
+          // Straight, axis-aligned overhanging corrugated hip/pyramid roof
+          const rh = Math.min(3.8, h * 0.45);
+          const r = addMesh(g, unitPyramidGeo, rMat, 0, h + rh / 2 + 0.35, 0);
+          r.scale.set(w + 1.2, rh, d + 1.2);
+        }
+
+        // Ground-floor entrance canopy & glass doorway
+        addMesh(g, new THREE.BoxGeometry(Math.min(5.2, w * 0.35), 0.28, 1.8), rMat, 0, 3.0, d / 2 + 0.9);
+        addFramedWindow(g, 0, 1.6, d / 2 + 0.08, Math.min(3.2, w * 0.22), 2.4, 0.16, 0);
+
+        // 4-sided framed architectural windows with sills & sunshades
+        const colsX = Math.max(2, Math.floor(w / 5.2));
+        const colsZ = Math.max(2, Math.floor(d / 5.6));
+        for (let fl = 0; fl < floors; fl++) {
+          const wy = 2.2 + fl * 3.5;
+          if (wy > h - 0.9) break;
+          for (let c = 0; c < colsX; c++) {
+            const wx = -w * 0.36 + (colsX > 1 ? (c / (colsX - 1)) * w * 0.72 : 0);
+            if (!(fl === 0 && Math.abs(wx) < 2.2)) {
+              addFramedWindow(g, wx, wy, d / 2 + 0.06, 1.55, 1.65, 0.12, 0);
+            }
+            addFramedWindow(g, wx, wy, -d / 2 - 0.06, 1.55, 1.65, 0.12, 0);
+          }
+          for (let c = 0; c < colsZ; c++) {
+            const wz = -d * 0.34 + (colsZ > 1 ? (c / (colsZ - 1)) * d * 0.68 : 0);
+            addFramedWindow(g, w / 2 + 0.06, wy, wz, 1.55, 1.65, 0.12, Math.PI / 2);
+            addFramedWindow(g, -w / 2 - 0.06, wy, wz, 1.55, 1.65, 0.12, Math.PI / 2);
+          }
+        }
+        return g;
+      }
+
+      // Kidapawan City Post Office (x=+116, z=+34) & CSWDO (x=+114, z=+78) behind City Hall
+      addDetailedBuilding(116, 34, 16, 7.5, 22, 0xa84d3c, 0xf5f0e6, false);
+      addDetailedBuilding(114, 78, 18, 7.2, 24, 0x7c8794, 0xf1f5f9, false);
+      // Kidapawan City Police Station (x=+98, z=+114, near Jose P. Laurel St) + Parking Pad
+      addMesh(worldGroup, new THREE.BoxGeometry(36, 0.24, 34), pavingMat, 98, 0.12, 108, 0, 0, 0, false, true);
+      addDetailedBuilding(98, 114, 24, 8.8, 22, 0x2563eb, 0xf8fafc, true);
+      // Kidapawan City Ambassador Baptist Church (x=+156, z=-42, north of Quirino Dr / Osmeña Dr)
+      addDetailedBuilding(156, -42, 20, 9.5, 24, 0x9c3b36, 0xfaf7f2, false);
+      // Kidapawan Grand Shine Hotel (x=+158, z=+208, tall hotel north of Quirino Dr!)
+      addDetailedBuilding(158, 208, 22, 18.0, 28, 0x334155, 0xf8fafc, true);
+
+      // 6C. KIDAPAWAN CITY GYMNASIUM (exact pos x = +46, z = +108, facing -Z)
+      const gymGroup = new THREE.Group();
+      gymGroup.position.set(46, 0.2, 108);
+      worldGroup.add(gymGroup);
+      addMesh(gymGroup, new THREE.BoxGeometry(32, 0.28, 52), pavingMat, 0, 0.14, -4, 0, 0, 0, false, true);
+      addMesh(gymGroup, new THREE.BoxGeometry(26, 9.2, 36), styMat(0xf8f8f6), 0, 4.7, 4);
+      for (let gz = -10; gz <= 18; gz += 7) {
+        addMesh(gymGroup, new THREE.BoxGeometry(26.7, 9.2, 0.9), styMat(0xe5e7eb), 0, 4.7, gz);
+      }
+      addMesh(gymGroup, new THREE.BoxGeometry(14.8, 0.7, 37.6), gymRoofMat, -6.5, 10.6, 4, 0, 0, 0.24);
+      addMesh(gymGroup, new THREE.BoxGeometry(14.8, 0.7, 37.6), gymRoofMat, 6.5, 10.6, 4, 0, 0, -0.24);
+      addMesh(gymGroup, new THREE.BoxGeometry(1.1, 0.5, 37.8), styMat(0xe2e8f0), 0, 12.2, 4);
+      addMesh(gymGroup, new THREE.BoxGeometry(26, 6.4, 7.5), styMat(0xf4f4f2), 0, 3.3, -17.5);
+      addMesh(gymGroup, new THREE.CylinderGeometry(5.2, 5.2, 1.4, 16, 1, false, 0, Math.PI), styMat(0xffffff), 6.5, 6.5, -20.8, Math.PI / 2, 0, 0);
+      addMesh(gymGroup, new THREE.BoxGeometry(8.5, 4.2, 2.2), styMat(0x1f7a72), -2.5, 2.2, -21.8);
+      for (let gz = -7; gz <= 15; gz += 7) {
+        addFramedWindow(gymGroup, -13.1, 6.4, gz, 3.2, 1.8, 0.16, Math.PI / 2);
+        addFramedWindow(gymGroup, 13.1, 6.4, gz, 3.2, 1.8, 0.16, Math.PI / 2);
+      }
+
+      const blueIsland = new THREE.Group();
+      blueIsland.position.set(44, 0.2, 74);
+      worldGroup.add(blueIsland);
+      addMesh(blueIsland, new THREE.CylinderGeometry(6.8, 7.1, 1.3, 16, 1, false, 0, Math.PI), styMat(0x38bdf8), 0, 0.65, 0, 0, Math.PI * 0.75, 0);
+      addMesh(blueIsland, new THREE.CylinderGeometry(6.4, 6.4, 0.2, 16, 1, false, 0, Math.PI), styMat(0x63a83d), 0, 1.32, 0, 0, Math.PI * 0.75, 0, false, true);
+      [[-1.6, -1.0], [1.5, 0.8]].forEach(([px, pz]) => {
+        addMesh(blueIsland, new THREE.CylinderGeometry(0.22, 0.34, 6.5, 7), styMat(0x7c5a44), px, 4.4, pz);
+        for (let f = 0; f < 6; f++) {
+          const fa = (f / 6) * Math.PI * 2;
+          addMesh(blueIsland, new THREE.BoxGeometry(2.8, 0.16, 0.68), styMat(0x3d8b38), px + Math.cos(fa) * 1.25, 7.5, pz + Math.sin(fa) * 1.25, 0, -fa, -0.28);
+        }
+      });
+
+      // 6D. KIDAPAWAN CITY PAVILION, MULTI-COURTS & DBP (between Tomas Claudio & Jose P. Laurel St)
+      const pavGroup = new THREE.Group();
+      pavGroup.position.set(-24, 0.2, 84);
+      worldGroup.add(pavGroup);
+      addMesh(pavGroup, new THREE.BoxGeometry(28, 0.5, 22), pavingMat, 0, 0.25, 0, 0, 0, 0, false, true);
+      for (let px = -12; px <= 12; px += 6) {
+        addMesh(pavGroup, new THREE.BoxGeometry(0.85, 6.4, 0.85), styMat(0xf4f4f2), px, 3.4, -9.5);
+        addMesh(pavGroup, new THREE.BoxGeometry(0.85, 6.4, 0.85), styMat(0xf4f4f2), px, 3.4, 9.5);
+      }
+      addMesh(pavGroup, new THREE.BoxGeometry(30.6, 0.65, 13.0), pavRoofMat, 0, 7.9, -5.6, 0.22, 0, 0);
+      addMesh(pavGroup, new THREE.BoxGeometry(30.6, 0.65, 13.0), pavRoofMat, 0, 7.9, 5.6, -0.22, 0, 0);
+      addMesh(pavGroup, new THREE.BoxGeometry(14, 1.4, 10), pavRoofMat, 0, 9.6, 0);
+      addMesh(pavGroup, new THREE.BoxGeometry(10, 0.5, 4.5), styMat(0x52a87b), 0, 5.6, -11.5);
+
+      addMesh(worldGroup, new THREE.BoxGeometry(14, 0.22, 30), styMat(0xc4b195), -12, 0.11, 86, 0, 0, 0, false, true);
+      const courtsGroup = new THREE.Group();
+      courtsGroup.position.set(4, 0.22, 88);
+      worldGroup.add(courtsGroup);
+      addMesh(courtsGroup, new THREE.BoxGeometry(24, 0.3, 28), styMat(0xf1f5f9), 0, 0.15, 0, 0, 0, 0, false, true);
+      [[-5.5, -6.8], [5.5, -6.8], [-5.5, 6.8], [5.5, 6.8]].forEach(([cx, cz]) => {
+        addMesh(courtsGroup, new THREE.BoxGeometry(9.6, 0.09, 11.8), courtMat, cx, 0.33, cz, 0, 0, 0, false, true);
+        addMesh(courtsGroup, new THREE.CylinderGeometry(0.08, 0.1, 2.4, 5), styMat(0x475569), cx, 1.4, cz - 5.6);
+        addMesh(courtsGroup, new THREE.BoxGeometry(1.4, 0.85, 0.12), styMat(0xffffff), cx, 2.4, cz - 5.4);
+      });
+
+      // DBP (Development Bank of the Philippines, x=-36, z=+118) & KCDOTREMCO (x=-44, z=+154)
+      addDetailedBuilding(-36, 118, 22, 10.5, 16, 0x1d4ed8, 0xf8fafc, true);
+      addDetailedBuilding(-44, 154, 18, 8.2, 18, 0x0f766e, 0xf5f5f4, true);
+
+      // ============================================================
+      // 7. EAST EXPANSION: DEPED DIVISION OFFICE & PILOT ELEMENTARY SCHOOL OVAL
+      // ============================================================
+      // School grounds green campus pad (east of Jose P. Laurel St z=142..258, x=-50..+126)
+      addMesh(worldGroup, new THREE.BoxGeometry(176, 0.32, 116), styMat(0x88ba57), 38, 0.16, 200, 0, 0, 0, false, true);
+
+      // DepEd Kidapawan City Division Office (L-shaped institutional complex at x=+108, z=+162)
+      addDetailedBuilding(110, 156, 30, 8.2, 12, 0x2563eb, 0xf8fafc, false);
+      addDetailedBuilding(118, 174, 12, 8.2, 26, 0x2563eb, 0xf8fafc, false);
+
+      // Kidapawan City Pilot Elementary School Athletic Oval (aligned to GeoLibre & Google Earth: x=+86, z=+212, long axis along Z!)
+      const ovalGroup = new THREE.Group();
+      ovalGroup.position.set(86, 0.2, 212);
+      worldGroup.add(ovalGroup);
+      const trackMat = styMat(0xdfd8cb);
+      const fieldMat = styMat(0x6bb03d);
+      addMesh(ovalGroup, new THREE.BoxGeometry(44, 0.22, 46), trackMat, 0, 0.11, 0, 0, 0, 0, false, true);
+      addMesh(ovalGroup, new THREE.CylinderGeometry(22, 22, 0.22, 24), trackMat, 0, 0.11, -23, 0, 0, 0, false, true);
+      addMesh(ovalGroup, new THREE.CylinderGeometry(22, 22, 0.22, 24), trackMat, 0, 0.11, 23, 0, 0, 0, false, true);
+      addMesh(ovalGroup, new THREE.BoxGeometry(34, 0.28, 44), fieldMat, 0, 0.15, 0, 0, 0, 0, false, true);
+      addMesh(ovalGroup, new THREE.CylinderGeometry(17, 17, 0.28, 24), fieldMat, 0, 0.15, -22, 0, 0, 0, false, true);
+      addMesh(ovalGroup, new THREE.CylinderGeometry(17, 17, 0.28, 24), fieldMat, 0, 0.15, 22, 0, 0, 0, false, true);
+      addMesh(ovalGroup, new THREE.BoxGeometry(32, 0.04, 0.5), stripeMat, 0, 0.31, 0, 0, 0, 0, false, false);
+
+      // Pilot Elementary School Classroom Wings (south of Oval, matching exact GeoLibre footprints!)
+      addDetailedBuilding(24, 166, 12, 5.2, 34, 0x64748b, 0xf5f5f4, false);
+      addDetailedBuilding(24, 218, 12, 5.2, 38, 0x2e8b57, 0xf5f5f4, false);
+      addDetailedBuilding(-6, 172, 16, 6.0, 32, 0x2e8b57, 0xf8fafc, false);
+      addDetailedBuilding(-6, 224, 14, 5.5, 36, 0x3b82f6, 0xf8fafc, false);
+      addDetailedBuilding(-34, 198, 16, 5.5, 44, 0xa84d3c, 0xf5f0e6, false);
+      addDetailedBuilding(-32, 244, 18, 5.5, 22, 0x64748b, 0xf5f5f4, false);
+
+      // Pedestrian Overpass across M. L. Quezon Blvd (aligned to GeoLibre near Jose P. Laurel St z = +146)
+      const bridgeGroup = new THREE.Group();
+      bridgeGroup.position.set(-68, 0, 146);
+      worldGroup.add(bridgeGroup);
+      addMesh(bridgeGroup, new THREE.BoxGeometry(1.1, 6.2, 1.4), styMat(0x94a3b8), -13.8, 3.1, 0);
+      addMesh(bridgeGroup, new THREE.BoxGeometry(1.1, 6.2, 1.4), styMat(0x94a3b8), 13.8, 3.1, 0);
+      addMesh(bridgeGroup, new THREE.BoxGeometry(1.0, 6.2, 1.2), styMat(0x94a3b8), 0, 3.1, 0);
+      addMesh(bridgeGroup, new THREE.BoxGeometry(29.5, 0.7, 3.2), styMat(0xcbd5e1), 0, 6.3, 0);
+      addMesh(bridgeGroup, new THREE.BoxGeometry(29.5, 1.3, 0.25), styMat(0x475569), 0, 7.2, -1.5);
+      addMesh(bridgeGroup, new THREE.BoxGeometry(29.5, 1.3, 0.25), styMat(0x475569), 0, 7.2, 1.5);
+      addMesh(bridgeGroup, new THREE.BoxGeometry(30.2, 0.4, 3.8), styMat(0x3b82f6), 0, 9.2, 0);
+      addMesh(bridgeGroup, new THREE.BoxGeometry(2.2, 0.5, 11), styMat(0x94a3b8), -15.5, 3.3, 5.2, 0.54, 0, 0);
+      addMesh(bridgeGroup, new THREE.BoxGeometry(2.2, 0.5, 11), styMat(0x94a3b8), 15.5, 3.3, -5.2, -0.54, 0, 0);
+
+      // ============================================================
+      // 8. WEST EXPANSION (OSMEÑA DR, MIDWAY HOSPITAL, CMC) & SOUTH OF QUEZON BLVD
+      // ============================================================
+      // Midway Hospital (x=-10, z=-72) & Allan's Bookstore (x=-42, z=-76)
+      addDetailedBuilding(-10, -72, 22, 14.5, 14, 0x0f766e, 0xfef3c7, true);
+      addDetailedBuilding(-42, -76, 16, 8.5, 14, 0xa8382b, 0xf1f5f9, false);
+
+      // Central Mindanao Colleges (CMC, multi-wing campus at x=+64, z=-112, north of Aluyot St)
+      addMesh(worldGroup, new THREE.BoxGeometry(66, 0.28, 86), pavingMat, 68, 0.14, -114, 0, 0, 0, false, true);
+      addDetailedBuilding(66, -86, 46, 11.5, 14, 0x9c3b36, 0xf6f3ec, false);
+      addDetailedBuilding(96, -114, 14, 10.5, 58, 0x8f3c2d, 0xf6f3ec, false);
+      addDetailedBuilding(62, -142, 42, 10.0, 14, 0x9c3b36, 0xf6f3ec, false);
+
+      // Across M. L. Quezon Blvd: Blue Solar Building, 6-Story Building, Kidapawan Hospital, 4-Roof Commercial Complex
+      const blueBldg = new THREE.Group();
+      blueBldg.position.set(-104, 0.2, -4);
+      worldGroup.add(blueBldg);
+      addMesh(blueBldg, new THREE.BoxGeometry(28, 10.6, 11), styMat(0xf5f7fa), 0, 5.3, 0);
+      addMesh(blueBldg, new THREE.BoxGeometry(29, 1.2, 12), styMat(0x2563eb), 0, 11.0, 0);
+      for (let bx = -11; bx <= 11; bx += 3.6) {
+        addMesh(blueBldg, new THREE.BoxGeometry(3.0, 0.24, 9.0), solarMat, bx, 11.78, 0);
+      }
+      for (let wz = -3.4; wz <= 3.4; wz += 2.2) {
+        addFramedWindow(blueBldg, 14.08, 3.5, wz, 1.6, 2.2, 0.16, Math.PI / 2);
+        addFramedWindow(blueBldg, 14.08, 7.4, wz, 1.6, 2.2, 0.16, Math.PI / 2);
+      }
+
+      const constrGroup = new THREE.Group();
+      constrGroup.position.set(-106, 0.2, 34);
+      worldGroup.add(constrGroup);
+      addMesh(constrGroup, new THREE.BoxGeometry(24, 22, 13), styMat(0x525c68), 0, 11, -6);
+      for (let fl = 0; fl < 6; fl++) {
+        addMesh(constrGroup, new THREE.BoxGeometry(24.8, 0.55, 13.8), styMat(0x7c8794), 0, 3.5 + fl * 3.4, -6);
+        for (let wz = -10.5; wz <= -1.5; wz += 3.0) {
+          addFramedWindow(constrGroup, 12.1, 2.1 + fl * 3.4, wz, 2.0, 1.8, 0.16, Math.PI / 2);
+        }
+      }
+      addMesh(constrGroup, new THREE.BoxGeometry(22, 0.25, 18), styMat(0xa8825a), 2, 0.12, 11, 0, 0, 0, false, true);
+      addMesh(constrGroup, new THREE.BoxGeometry(0.4, 1.8, 18.4), styMat(0x2563eb), 13.2, 0.9, 11);
+
+      // Medical Center across Quezon Blvd (bottom-right of GeoLibre, x=-106, z=+202)
+      addDetailedBuilding(-106, 202, 24, 13.0, 26, 0xdc2626, 0xf8fafc, true);
+
+      // 4-Roof Commercial / Sports Complex across Quezon Blvd (bottom-left of Google Earth, x=-118, z=-126)
+      [[-104, -142], [-104, -110], [-134, -142], [-134, -110]].forEach(([cx, cz]) => {
+        addDetailedBuilding(cx, cz, 22, 7.5, 24, 0xdce1e8, 0xf1f5f9, true);
+      });
+
+      // Surrounding Expanded Urban Fabric (filling north of Quirino Dr, east of Laurel/Pilot School, west of CMC, south of Quezon Blvd)
+      const roofPalette = [0xb34739, 0x2f74c0, 0x3b8f64, 0x64748b, 0xc27038, 0x4b5563];
+      const wallPalette = [0xf6f4ee, 0xebe6dc, 0xf7efd8, 0xe8eff5, 0xf2f0eb];
+
+      const blocks = [
+        // Between Plaza & Quirino Dr west of City Hall
+        [92, -26, 22, 7.5, 20], [116, -24, 16, 6.5, 18], [94, 4, 20, 7.0, 20], [118, 4, 16, 6.0, 18],
+        // North of Quirino Dr (x = +156..+186)
+        [156, -86, 20, 7.0, 22], [156, -124, 22, 6.5, 22], [158, 8, 22, 7.5, 26], [158, 52, 20, 8.0, 26],
+        [158, 98, 22, 7.0, 24], [158, 158, 20, 7.5, 22], [158, 250, 22, 6.5, 22], [158, 294, 20, 6.0, 24],
+        // East of Pilot Elementary School (z = +286..+315)
+        [104, 292, 24, 6.5, 22], [68, 292, 22, 6.0, 22], [28, 292, 24, 6.5, 20], [-14, 292, 22, 7.0, 24], [-42, 292, 18, 7.5, 20],
+        // West of Midway / Aluyot St (z = -105..-215)
+        [-10, -108, 20, 7.0, 20], [-40, -112, 18, 6.5, 20], [16, -108, 20, 6.5, 20],
+        [-28, -148, 22, 6.0, 22], [10, -148, 22, 6.5, 22], [10, -204, 24, 6.0, 22], [-34, -204, 20, 6.5, 22], [66, -204, 24, 6.5, 22],
+        // South of M. L. Quezon Blvd (x = -104..-152)
+        [-106, -34, 18, 7.5, 16], [-136, -28, 20, 6.5, 20], [-138, 12, 20, 6.5, 22], [-140, 52, 20, 6.0, 22],
+        [-106, 78, 22, 8.5, 24], [-106, 114, 20, 9.0, 22], [-106, 158, 22, 8.5, 22], [-106, 246, 22, 7.5, 22], [-106, 292, 20, 7.0, 22],
+        [-142, 96, 22, 6.5, 24], [-142, 152, 22, 6.5, 24], [-142, 206, 22, 6.0, 24], [-142, 266, 22, 6.0, 24],
+        [-106, -204, 22, 7.0, 24], [-142, -204, 20, 6.5, 22]
+      ];
+      blocks.forEach((b) => {
+        const rHex = roofPalette[Math.floor(rand() * roofPalette.length)];
+        const wHex = wallPalette[Math.floor(rand() * wallPalette.length)];
+        addDetailedBuilding(b[0], b[1], b[2], b[3], b[4], rHex, wHex, rand() < 0.35);
+      });
+
+      // ============================================================
+      // 9. SCULPTED MULTI-LOBE TREES & MISTY MT. APO HORIZON
+      // ============================================================
+      const trunkMat = styMat(0x5c3f2c);
+      const pine1 = styMat(0x215429);
+      const pine2 = styMat(0x2d6d34);
+      const pine3 = styMat(0x3f8a3c);
+      const leafDark = styMat(0x2d6124);
+      const leafMid = styMat(0x458a30);
+      const leafLight = styMat(0x6ba63b);
+
+      function addPineTree(x, z, scale) {
+        const s = scale || 1;
+        const g = new THREE.Group();
+        g.position.set(x, 0.36, z);
+        worldGroup.add(g);
+        addMesh(g, new THREE.CylinderGeometry(0.22 * s, 0.36 * s, 2.5 * s, 6), trunkMat, 0, 1.25 * s, 0);
+        addMesh(g, new THREE.ConeGeometry(1.9 * s, 4.2 * s, 7), pine1, 0, 3.8 * s, 0);
+        addMesh(g, new THREE.ConeGeometry(1.55 * s, 3.6 * s, 7), pine2, 0, 5.8 * s, 0);
+        addMesh(g, new THREE.ConeGeometry(1.15 * s, 3.1 * s, 7), pine2, 0, 7.6 * s, 0);
+        addMesh(g, new THREE.ConeGeometry(0.75 * s, 2.4 * s, 7), pine3, 0, 9.2 * s, 0);
+      }
+
+      function addAcaciaTree(x, z, scale) {
+        const s = scale || 1;
+        const g = new THREE.Group();
+        g.position.set(x, 0.4, z);
+        worldGroup.add(g);
+        addMesh(g, new THREE.CylinderGeometry(0.32 * s, 0.54 * s, 3.5 * s, 6), trunkMat, 0, 1.75 * s, 0);
+        addMesh(g, new THREE.IcosahedronGeometry(2.6 * s, 1), leafMid, 0, 5.0 * s, 0).scale.set(1.25, 0.82, 1.25);
+        addMesh(g, new THREE.IcosahedronGeometry(1.9 * s, 1), leafDark, 1.7 * s, 4.3 * s, 1.2 * s).scale.set(1.1, 0.78, 1.1);
+        addMesh(g, new THREE.IcosahedronGeometry(1.85 * s, 1), leafDark, -1.6 * s, 4.4 * s, -1.1 * s).scale.set(1.1, 0.78, 1.1);
+        addMesh(g, new THREE.IcosahedronGeometry(1.7 * s, 1), leafMid, -1.3 * s, 4.7 * s, 1.4 * s).scale.set(1.1, 0.8, 1.1);
+        addMesh(g, new THREE.IcosahedronGeometry(1.75 * s, 1), leafLight, 0.6 * s, 6.0 * s, -0.4 * s).scale.set(1.15, 0.75, 1.15);
+      }
+
+      medianSegments.forEach(([z0, z1]) => {
+        for (let z = z0 + 3; z <= z1 - 3; z += 5.4) {
+          addPineTree(-68, z, 0.92 + rand() * 0.25);
+        }
+      });
+
+      const plazaTrees = [
+        [-49, -40, 1.1], [-49, -30, 1.0], [-49, -20, 1.15], [-49, 20, 1.15], [-49, 30, 1.05], [-49, 40, 1.1],
+        [-8, -28, 1.25], [2, -32, 1.35], [10, -38, 1.2], [-18, -36, 1.1], [-32, -36, 1.0],
+        [24, -40, 1.2], [38, -38, 1.15], [46, -24, 1.25], [44, -12, 1.1],
+        [44, 24, 1.25], [44, 38, 1.1], [-36, 38, 0.95], [-6, 38, 1.0]
+      ];
+      plazaTrees.forEach(([tx, tz, ts]) => addAcaciaTree(tx, tz, ts));
+
+      const surroundTrees = [
+        [-44, 72, 1.15], [-44, 88, 1.1], [-10, 68, 1.05], [12, 68, 1.1],
+        [74, 106, 1.2], [74, 118, 1.15], [76, -18, 1.1], [84, -44, 1.0],
+        [52, 152, 1.2], [52, 178, 1.15], [52, 212, 1.2], [52, 244, 1.15],
+        [118, 212, 1.2], [118, 246, 1.15], [88, 254, 1.15], [-46, 172, 1.1], [-46, 222, 1.1],
+        [26, -82, 1.15], [26, -132, 1.1], [112, -108, 1.15],
+        [-86, -42, 0.95], [-86, 18, 0.9], [-86, 118, 1.0], [-86, 182, 1.0], [-86, 242, 1.0]
+      ];
+      surroundTrees.forEach(([tx, tz, ts]) => addAcaciaTree(tx, tz, ts));
+
+      // Misty Mt. Apo Mountain Range on the Distant Horizon
+      const mountainGroup = new THREE.Group();
+      scene.add(mountainGroup);
+      const peaks = [
+        [420, -280, 180, 118, styMat(0x88a9b3, { roughness: 0.95 })],
+        [460, -80, 210, 140, styMat(0x7c9ea8, { roughness: 0.95 })],
+        [470, 140, 190, 112, styMat(0x85a7b0, { roughness: 0.95 })],
+        [440, 360, 190, 96, styMat(0x7c9ea8, { roughness: 0.95 })],
+        [220, -440, 180, 88, styMat(0x88a9b3, { roughness: 0.95 })],
+        [-80, -460, 170, 72, styMat(0x85a7b0, { roughness: 0.95 })]
+      ];
+      peaks.forEach(([mx, mz, rad, h, mat]) => {
+        const cone = addMesh(mountainGroup, new THREE.ConeGeometry(rad, h, 8), mat, mx, h / 2 - 4, mz, 0, rand() * Math.PI, 0, false, false);
+        cone.scale.set(1.3, 1, 0.95);
+      });
+
+      // ============================================================
+      // 10. ORBIT / PAN / ZOOM & DRONE TOUR CONTROLLER
+      // ============================================================
+      const camState = {
+        target: new THREE.Vector3(26, 0, 58),
+        goalTarget: new THREE.Vector3(26, 0, 58),
+        radius: 285,
+        goalRadius: 285,
+        theta: -0.78,
+        goalTheta: -0.78,
+        phi: 0.94,
+        goalPhi: 0.94,
+        droneMode: false,
+        droneAngle: -0.78
+      };
+
+      function setCameraPreset(key) {
+        camState.droneMode = (key === 'drone');
+        if (key !== 'drone' && CAMERA_PRESETS[key]) {
+          const p = CAMERA_PRESETS[key];
+          camState.goalTarget.set(p.target[0], p.target[1], p.target[2]);
+          camState.goalRadius = p.radius;
+          camState.goalTheta = p.theta;
+          camState.goalPhi = p.phi;
+        } else if (key === 'drone') {
+          camState.goalTarget.set(22, 3, 52);
+          camState.goalRadius = 185;
+          camState.goalPhi = 1.0;
+          camState.droneAngle = camState.theta;
+        }
+        document.querySelectorAll('.cam-btn').forEach((btn) => {
+          const active = btn.dataset.cam === key;
+          btn.className = active
+            ? 'cam-btn px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-400 text-slate-950 transition'
+            : 'cam-btn px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-100 hover:bg-white/10 transition';
+        });
+      }
+
+      function focusLandmark(lm) {
+        camState.droneMode = false;
+        camState.goalTarget.set(lm.pos[0], 2, lm.pos[2]);
+        const dx = lm.camOffset[0], dy = lm.camOffset[1], dz = lm.camOffset[2];
+        const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        camState.goalRadius = dist;
+        camState.goalTheta = Math.atan2(dx, dz);
+        camState.goalPhi = Math.acos(Math.min(0.95, Math.max(0.15, dy / dist)));
+
+        document.getElementById('info-category').textContent = lm.category;
+        document.getElementById('info-title').textContent = lm.name;
+        document.getElementById('info-desc').textContent = lm.desc;
+        document.getElementById('info-street').textContent = lm.street;
+        document.getElementById('info-link').href = lm.mapUrl;
+        document.getElementById('info-card').classList.remove('hidden');
+        document.getElementById('btn-open-info').classList.add('hidden');
+
+        document.querySelectorAll('.cam-btn').forEach((btn) => {
+          btn.className = 'cam-btn px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-100 hover:bg-white/10 transition';
+        });
+      }
+
+      let isDragging = false;
+      let dragMode = 'orbit';
+      let lastX = 0, lastY = 0;
+      let pinchDist = 0;
+
+      const domEl = renderer.domElement;
+      domEl.addEventListener('contextmenu', (e) => e.preventDefault());
+
+      domEl.addEventListener('pointerdown', (e) => {
+        isDragging = true;
+        camState.droneMode = false;
+        dragMode = (e.button === 2 || e.shiftKey) ? 'pan' : 'orbit';
+        lastX = e.clientX;
+        lastY = e.clientY;
+      });
+
+      window.addEventListener('pointermove', (e) => {
+        if (!isDragging) return;
+        const dx = e.clientX - lastX;
+        const dy = e.clientY - lastY;
+        lastX = e.clientX;
+        lastY = e.clientY;
+
+        if (dragMode === 'orbit') {
+          camState.goalTheta -= dx * 0.0065;
+          camState.goalPhi = Math.max(0.18, Math.min(1.42, camState.goalPhi - dy * 0.0055));
+        } else {
+          panCamera(dx, dy);
+        }
+      });
+
+      window.addEventListener('pointerup', () => { isDragging = false; });
+
+      domEl.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        camState.goalRadius = Math.max(28, Math.min(480, camState.goalRadius + e.deltaY * 0.16));
+      }, { passive: false });
+
+      domEl.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 2) {
+          isDragging = false;
+          pinchDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+        }
+      }, { passive: true });
+
+      domEl.addEventListener('touchmove', (e) => {
+        if (e.touches.length === 2) {
+          const nd = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+          if (pinchDist > 0) {
+            camState.goalRadius = Math.max(28, Math.min(480, camState.goalRadius + (pinchDist - nd) * 0.5));
+          }
+          pinchDist = nd;
+        }
+      }, { passive: true });
+
+      function panCamera(dx, dy) {
+        const scale = camState.radius * 0.0014;
+        const forward = new THREE.Vector3(-Math.sin(camState.theta), 0, -Math.cos(camState.theta));
+        const right = new THREE.Vector3(Math.cos(camState.theta), 0, -Math.sin(camState.theta));
+        camState.goalTarget.addScaledVector(right, -dx * scale);
+        camState.goalTarget.addScaledVector(forward, dy * scale);
+        camState.goalTarget.x = Math.max(-180, Math.min(190, camState.goalTarget.x));
+        camState.goalTarget.z = Math.max(-220, Math.min(310, camState.goalTarget.z));
+      }
+
+      const keysDown = {};
+      window.addEventListener('keydown', (e) => {
+        const k = e.key.toLowerCase();
+        keysDown[k] = true;
+        if (k === 'r') setCameraPreset('overview');
+      });
+      window.addEventListener('keyup', (e) => { keysDown[e.key.toLowerCase()] = false; });
+
+      // ============================================================
+      // 11. 3D-PROJECTED LANDMARK PINS & UI LISTENERS
+      // ============================================================
+      const labelsLayer = document.getElementById('labels-layer');
+      let showLabels = true;
+
+      const labelEls = LANDMARKS.map((lm) => {
+        const el = document.createElement('button');
+        el.type = 'button';
+        el.className = 'pin-label glass-panel rounded-full px-2.5 py-1 flex items-center gap-1.5 text-[11px] font-semibold text-white';
+        el.innerHTML = `<span class="pin-dot" style="background:${lm.color}"></span><span>${lm.name}</span>`;
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          focusLandmark(lm);
+        });
+        labelsLayer.appendChild(el);
+        return { el, vec: new THREE.Vector3(lm.pos[0], lm.pos[1], lm.pos[2]) };
+      });
+
+      function updateLabels() {
+        if (!showLabels) {
+          labelsLayer.style.display = 'none';
+          return;
+        }
+        labelsLayer.style.display = 'block';
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        labelEls.forEach(({ el, vec }) => {
+          const p = vec.clone().project(camera);
+          if (p.z > 1 || p.z < -1) {
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+            return;
+          }
+          const x = (p.x * 0.5 + 0.5) * w;
+          const y = (-p.y * 0.5 + 0.5) * h;
+          const inView = x > 20 && x < w - 20 && y > 65 && y < h - 30;
+          el.style.left = x + 'px';
+          el.style.top = y + 'px';
+          el.style.opacity = inView ? '1' : '0';
+          el.style.pointerEvents = inView ? 'auto' : 'none';
+        });
+      }
+
+      document.querySelectorAll('.cam-btn').forEach((btn) => {
+        btn.addEventListener('click', () => setCameraPreset(btn.dataset.cam));
+      });
+
+      const btnLabels = document.getElementById('btn-labels');
+      btnLabels.addEventListener('click', () => {
+        showLabels = !showLabels;
+        btnLabels.className = showLabels
+          ? 'px-2.5 py-1.5 rounded-xl text-xs font-medium bg-sky-400/25 text-sky-100 border border-sky-300/40 transition'
+          : 'px-2.5 py-1.5 rounded-xl text-xs font-medium bg-white/10 text-slate-300 hover:bg-white/20 transition';
+      });
+
+      document.getElementById('btn-close-info').addEventListener('click', () => {
+        document.getElementById('info-card').classList.add('hidden');
+        document.getElementById('btn-open-info').classList.remove('hidden');
+      });
+      document.getElementById('btn-open-info').addEventListener('click', () => {
+        document.getElementById('info-card').classList.remove('hidden');
+        document.getElementById('btn-open-info').classList.add('hidden');
+      });
+      document.getElementById('btn-reset-view').addEventListener('click', () => setCameraPreset('overview'));
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      // ============================================================
+      // 12. ANIMATION LOOP
+      // ============================================================
+      const clock = new THREE.Clock();
+      const compassNeedle = document.getElementById('compass-needle');
+      setCameraPreset('overview');
+
+      function animate() {
+        requestAnimationFrame(animate);
+        const dt = Math.min(clock.getDelta(), 0.05);
+        waterUniforms.uTime.value += dt;
+
+        const panSpeed = 110 * dt;
+        if (keysDown['w'] || keysDown['arrowup']) panCamera(0, panSpeed);
+        if (keysDown['s'] || keysDown['arrowdown']) panCamera(0, -panSpeed);
+        if (keysDown['a'] || keysDown['arrowleft']) panCamera(panSpeed, 0);
+        if (keysDown['d'] || keysDown['arrowright']) panCamera(-panSpeed, 0);
+
+        if (camState.droneMode) {
+          camState.droneAngle += dt * 0.18;
+          camState.goalTheta = camState.droneAngle;
+          camState.goalPhi = 0.94 + Math.sin(camState.droneAngle * 1.3) * 0.1;
+        }
+
+        const damp = 1 - Math.exp(-7 * dt);
+        camState.target.lerp(camState.goalTarget, damp);
+        camState.radius += (camState.goalRadius - camState.radius) * damp;
+        camState.theta += (camState.goalTheta - camState.theta) * damp;
+        camState.phi += (camState.goalPhi - camState.phi) * damp;
+
+        const sinPhi = Math.sin(camState.phi);
+        camera.position.set(
+          camState.target.x + camState.radius * sinPhi * Math.sin(camState.theta),
+          camState.target.y + camState.radius * Math.cos(camState.phi),
+          camState.target.z + camState.radius * sinPhi * Math.cos(camState.theta)
+        );
+        camera.lookAt(camState.target);
+
+        const deg = ((-camState.theta * 180) / Math.PI) - 30;
+        compassNeedle.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+
+        renderer.render(scene, camera);
+        updateLabels();
+      }
+
+      animate();
+    })();
+  </script>
+</body>
+</html>

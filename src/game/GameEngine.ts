@@ -9,6 +9,7 @@ import {
   ATTACK_RANGE,
   CAMERA_LOOKAHEAD_DIST,
   CAMERA_TRAUMA_DECAY,
+  DEFAULT_GAMEPLAY_ZOOM,
   FINISHER_ZOOM_PUNCH,
   FIXED_DT,
   FloatTextItem,
@@ -59,6 +60,7 @@ import {
   ZombieTemplateSet,
 } from './entities';
 import {
+  colorizeGeometry,
   createMaterialPalette,
   detectSoftwareGlFromContext,
   MaterialPalette,
@@ -66,6 +68,29 @@ import {
 } from './materials';
 import { buildKidapawanWorld } from './worldBuilder';
 import { createEnergySphereShaderMaterial } from './shaders';
+
+function createDuskSkyTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createLinearGradient(0, 0, 0, 512);
+  // Cozy dusk / twilight fantasy palette:
+  // Deep indigo/violet zenith -> dusky lavender -> warm sunset orange -> golden amber horizon
+  grad.addColorStop(0.0, '#1e1b4b');
+  grad.addColorStop(0.32, '#2e1065');
+  grad.addColorStop(0.56, '#581c87');
+  grad.addColorStop(0.72, '#831843');
+  grad.addColorStop(0.85, '#c2410c');
+  grad.addColorStop(0.93, '#ea580c');
+  grad.addColorStop(0.98, '#f59e0b');
+  grad.addColorStop(1.0, '#fef08a');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 512);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 
 // Precompute outward edge normals for the rotated Kidapawan City Plaza polygon
 interface PlazaEdge {
@@ -284,7 +309,7 @@ export class KidapawanGameEngine {
   private hitstopTimer = 0;
   private trauma = 0;
   private traumaTime = 0;
-  private baseZoom = 1.0;
+  private baseZoom = DEFAULT_GAMEPLAY_ZOOM;
   private zoomPunch = 0;
   private shakeStrength = 1.0;
   private reducedMotion = false;
@@ -450,9 +475,10 @@ export class KidapawanGameEngine {
 
     try {
       this.scene = new THREE.Scene();
-      const skyColor = new THREE.Color(0x7ce0ff);
-      this.scene.background = skyColor;
-      this.scene.fog = new THREE.Fog(0xb8f2ff, 150, 355);
+      const duskSky = createDuskSkyTexture();
+      this.registry.trackTex(duskSky);
+      this.scene.background = duskSky;
+      this.scene.fog = new THREE.Fog(0x503b5c, 90, 320);
 
       this.renderer = new THREE.WebGLRenderer({
         canvas,
@@ -464,7 +490,7 @@ export class KidapawanGameEngine {
       });
       this.renderer.outputColorSpace = THREE.SRGBColorSpace;
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      this.renderer.toneMappingExposure = 1.06;
+      this.renderer.toneMappingExposure = 1.12;
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.getMaxDpr()));
       this.renderer.setSize(
         this.container.clientWidth || window.innerWidth,
@@ -492,7 +518,7 @@ export class KidapawanGameEngine {
         0.1,
         460
       );
-      this.camera.zoom = 3.15;
+      this.camera.zoom = 3.35;
       _camTarget.set(
         PLAZA_SPAWN_X,
         getGroundElevation(PLAZA_SPAWN_X, PLAZA_SPAWN_Z) + 1.28,
@@ -503,12 +529,13 @@ export class KidapawanGameEngine {
       this.camera.updateProjectionMatrix();
 
 
-      // Crisp Daylight (5200K) + Cool Sky Hemisphere Fill (#5CC8FF / #3A5444)
-      const hemi = new THREE.HemisphereLight(0x5cc8ff, 0x3a5444, 1.05);
+      // Cozy Twilight Sky Hemisphere Fill (#818cf8 lavender sky / #1e293b shadowed ground)
+      const hemi = new THREE.HemisphereLight(0x818cf8, 0x1e293b, 1.15);
       this.scene.add(hemi);
 
-      this.keyLight = new THREE.DirectionalLight(0xfff2dc, 1.6);
-      this.keyLight.position.set(42, 62, 28);
+      // Warm Golden Hour Dusk Key Light (low angle casting warm amber glow)
+      this.keyLight = new THREE.DirectionalLight(0xffaa5e, 1.55);
+      this.keyLight.position.set(38, 32, 24);
       this.keyLight.castShadow = useShadows;
       const shadowSize = isTouchDevice ? 1024 : 2048;
       this.keyLight.shadow.mapSize.width = shadowSize;
@@ -525,8 +552,9 @@ export class KidapawanGameEngine {
       this.scene.add(this.keyLight);
       this.scene.add(this.keyLight.target);
 
-      const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.56);
-      rimLight.position.set(-40, 32, -35);
+      // Cool Periwinkle Twilight Rim Light
+      const rimLight = new THREE.DirectionalLight(0x6366f1, 0.72);
+      rimLight.position.set(-36, 26, -30);
       this.scene.add(rimLight);
 
       // Build Shared Materials, Calibrated Kidapawan World, Player, Zombies, Particles
@@ -540,6 +568,33 @@ export class KidapawanGameEngine {
       this.playerRig = createPlayerRig(this.palette, this.registry);
       this.playerRig.group.position.set(PLAZA_SPAWN_X, spawnGroundY + 0.24, PLAZA_SPAWN_Z);
       this.playerRig.group.rotation.y = -Math.PI * 0.25;
+
+      // Cozy Storybook Player Travel Lantern (warm golden pool of light)
+      const playerLantern = new THREE.Group();
+      playerLantern.position.set(-0.35, 0.95, 0.18);
+      const lanternFrame = new THREE.Mesh(
+        colorizeGeometry(new THREE.BoxGeometry(0.18, 0.28, 0.18), 0x451a03, 0.02, this.registry),
+        this.palette.matte
+      );
+      const lanternCore = new THREE.Mesh(
+        colorizeGeometry(new THREE.BoxGeometry(0.12, 0.18, 0.12), 0xfef08a, 0.02, this.registry),
+        this.palette.lanternGlow
+      );
+      const lanternCap = new THREE.Mesh(
+        colorizeGeometry(new THREE.ConeGeometry(0.16, 0.12, 4), 0x78350f, 0.02, this.registry),
+        this.palette.matte
+      );
+      lanternCap.position.y = 0.18;
+      lanternCap.rotation.y = Math.PI * 0.25;
+      lanternFrame.add(lanternCore);
+      lanternFrame.add(lanternCap);
+      playerLantern.add(lanternFrame);
+
+      const playerLanternLight = new THREE.PointLight(0xfbbf24, 2.4, 15, 1.6);
+      playerLanternLight.position.set(0, 0, 0);
+      playerLantern.add(playerLanternLight);
+      this.playerRig.group.add(playerLantern);
+
       this.scene.add(this.playerRig.group);
 
       this.summonStageGroup = new THREE.Group();
@@ -970,7 +1025,7 @@ export class KidapawanGameEngine {
       this.startBurstTimer = 0.01;
       this.startCameraPullTimer = 0;
     } else {
-      this.camera.zoom = 3.15;
+      this.camera.zoom = 3.35;
       this.camera.updateProjectionMatrix();
       this.startBurstTimer = 0.75;
       this.startCameraPullTimer = 1.25;
@@ -1031,7 +1086,7 @@ export class KidapawanGameEngine {
       this.summonSphereMesh.scale.setScalar(1);
       this.summonSphereMat.uniforms.uBurstProgress.value = 0;
     }
-    this.camera.zoom = 3.15;
+    this.camera.zoom = 3.35;
     this.camera.updateProjectionMatrix();
     this.setPhase('title');
   }
@@ -1139,9 +1194,9 @@ export class KidapawanGameEngine {
   }
 
   public resetZoom(): void {
-    this.baseZoom = 1.0;
+    this.baseZoom = DEFAULT_GAMEPLAY_ZOOM;
     this.zoomPunch = 0;
-    this.camera.zoom = 1.0;
+    this.camera.zoom = DEFAULT_GAMEPLAY_ZOOM;
     this.camera.updateProjectionMatrix();
     this.syncHud(true);
   }
@@ -1238,13 +1293,18 @@ export class KidapawanGameEngine {
   private describeZone(x: number, z: number, inPlaza: boolean): string {
     if (inPlaza) return 'SAFE ZONE · KIDAPAWAN PLAZA';
     if (x < -82) return 'DANGER · WEST QUEZON COMMERCIAL';
+    if (x < -52 && z >= 136 && z <= 156) return 'DANGER · QUEZON BLVD OVERPASS';
     if (x < -52) return 'DANGER · QUEZON BLVD (AH26)';
+    if (x >= 128) return 'DANGER · QUIRINO DRIVE';
     if (x >= 72 && z >= 22 && z <= 92) return 'DANGER · CITY HALL COMPOUND';
+    if (x >= 78 && z > 92 && z <= 132) return 'DANGER · CITY POLICE STATION';
+    if (x >= 92 && z > 132 && z <= 192) return 'DANGER · DEPED DIVISION OFFICE';
     if (x >= 55 && x <= 74 && z >= 46 && z <= 66) return 'DANGER · TOMAS CLAUDIO ROTUNDA';
     if (x >= 26 && x <= 70 && z > 70 && z <= 132) return 'DANGER · CITY GYMNASIUM';
     if (x < 26 && z > 66 && z <= 112) return 'DANGER · PAVILION & MULTI-COURT';
-    if (z > 132) return 'DANGER · PILOT SCHOOL OVAL';
+    if (z > 135) return 'DANGER · PILOT SCHOOL OVAL';
     if (z > 49.5) return 'DANGER · TOMAS CLAUDIO ST';
+    if (x >= 35 && z < -62) return 'DANGER · CENTRAL MINDANAO COLLEGES';
     if (z < -49.5) return 'DANGER · OSMEÑA DR / MIDWAY';
     return 'DANGER · EAST PERIMETER RD';
   }
@@ -3250,8 +3310,8 @@ export class KidapawanGameEngine {
       }
 
       const targetTitleZoom = heroMode
-        ? 3.15
-        : THREE.MathUtils.clamp(this.baseZoom * 0.72, MIN_ZOOM, MAX_ZOOM);
+        ? 3.35
+        : THREE.MathUtils.clamp(this.baseZoom * 0.48, MIN_ZOOM, MAX_ZOOM);
       const nextTitleZoom = THREE.MathUtils.damp(this.camera.zoom, targetTitleZoom, 7.5, dt);
       if (Math.abs(this.camera.zoom - nextTitleZoom) > 0.0005) {
         this.camera.zoom = nextTitleZoom;
@@ -3275,7 +3335,7 @@ export class KidapawanGameEngine {
       }
 
       if (this.characterFocus || this.menuOrbitBlend > 0.002) {
-        const targetMenuZoom = this.characterFocus ? 2.95 : this.baseZoom;
+        const targetMenuZoom = this.characterFocus ? 3.15 : this.baseZoom;
         const nextMenuZoom = THREE.MathUtils.damp(this.camera.zoom, targetMenuZoom, 8.0, dt);
         if (Math.abs(this.camera.zoom - nextMenuZoom) > 0.0005) {
           this.camera.zoom = nextMenuZoom;
@@ -3384,7 +3444,7 @@ export class KidapawanGameEngine {
       this.lods[i].update(activeCam);
     }
 
-    this.keyLight.position.set(_camTarget.x + 42, 62, _camTarget.z + 28);
+    this.keyLight.position.set(_camTarget.x + 38, 34, _camTarget.z + 24);
     this.keyLight.target.position.copy(_camTarget);
 
     this.frames++;
