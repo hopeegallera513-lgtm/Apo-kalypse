@@ -1,8 +1,21 @@
-export type GamePhase = 'title' | 'playing' | 'paused' | 'levelup' | 'gameover';
+export type GamePhase = 'title' | 'playing' | 'paused' | 'levelup' | 'gameover' | 'victory';
 
+export type ZombieKind = 'shambler' | 'stalker' | 'bloat' | 'husk' | 'shrieker' | 'boss';
+export type EnemyTier = 'runt' | 'standard' | 'alpha' | 'boss';
 
+export interface WaveEnemySpec {
+  kind: ZombieKind;
+  tier: EnemyTier;
+  elemental?: boolean;
+}
 
-export type ZombieKind = 'walker' | 'runner' | 'brute' | 'spitter' | 'exploder' | 'boss';
+export interface WaveDefinition {
+  wave: number;
+  name: string;
+  subtitle: string;
+  initial: ReadonlyArray<WaveEnemySpec>;
+  reinforcements: ReadonlyArray<WaveEnemySpec>;
+}
 
 export interface ActiveBossHud {
   name: string;
@@ -64,6 +77,11 @@ export interface HudSnapshot {
   exp: number;
   expToNext: number;
   wave: number;
+  totalWaves: number;
+  waveName: string;
+  waveRemaining: number;
+  waveTotal: number;
+  waveBreatherSec: number;
   streetZombies: number;
   inPlaza: boolean;
   zoneLabel: string;
@@ -130,8 +148,6 @@ export const ATTACK_RANGE = 5.6;
 export const ATTACK_ARC_COS = -0.15;
 export const ATTACK_BASE_DAMAGE = 20;
 
-export const INITIAL_ZOMBIE_COUNT = 10;
-export const MAX_ZOMBIE_CAP = 14;
 export const LOW_RAM_DPR_CAP = 1.25;
 export const SHADOW_MAP_SIZE_LOW_RAM = 1024;
 
@@ -263,9 +279,100 @@ export const CORRUPT_DURATION = 4.0;
 export const CORRUPT_DMG_AMP = 1.25;
 
 // Wave, Spawning & Pickup tuning
-export const WAVE_KILL_BASE = 12;
-export const WAVE_KILL_STEP = 6;
-export const ZOMBIE_SPAWN_MIN_DIST = 18;
+export const TOTAL_WAVES = 5;
+export const WAVE_BREATHER_DURATION = 2.5;
+export const ENEMY_TIER_MODS: Record<
+  EnemyTier,
+  { scale: number; hp: number; atk: number; stagger: number; speed: number }
+> = {
+  runt: { scale: 0.78, hp: 0.7, atk: 0.85, stagger: 0.65, speed: 1.25 },
+  standard: { scale: 1.0, hp: 1.0, atk: 1.0, stagger: 1.0, speed: 1.0 },
+  alpha: { scale: 1.42, hp: 1.85, atk: 1.35, stagger: 1.75, speed: 0.9 },
+  boss: { scale: 1.55, hp: 2.2, atk: 1.4, stagger: 1.5, speed: 1.0 },
+};
+
+export const WAVE_DEFINITIONS: ReadonlyArray<WaveDefinition> = [
+  {
+    wave: 1,
+    name: 'Scouting Horde',
+    subtitle: 'Clear the frontline Shamblers and flanking Runt Stalker',
+    initial: [
+      { kind: 'shambler', tier: 'standard' },
+      { kind: 'shambler', tier: 'standard' },
+      { kind: 'shambler', tier: 'standard' },
+      { kind: 'stalker', tier: 'runt' },
+    ],
+    reinforcements: [
+      { kind: 'shambler', tier: 'standard' },
+      { kind: 'shambler', tier: 'runt' },
+    ],
+  },
+  {
+    wave: 2,
+    name: 'Flankers & Hazard',
+    subtitle: 'Evade Stalker pounces and rupture the Pustule Bloat inside the pack',
+    initial: [
+      { kind: 'shambler', tier: 'standard' },
+      { kind: 'shambler', tier: 'standard' },
+      { kind: 'stalker', tier: 'standard' },
+      { kind: 'bloat', tier: 'standard' },
+    ],
+    reinforcements: [
+      { kind: 'shambler', tier: 'standard' },
+      { kind: 'stalker', tier: 'standard' },
+      { kind: 'stalker', tier: 'runt' },
+    ],
+  },
+  {
+    wave: 3,
+    name: 'Armored Breach',
+    subtitle: 'Shatter the Ironclad Husk hyper-armor with heavy finishers',
+    initial: [
+      { kind: 'husk', tier: 'standard' },
+      { kind: 'shambler', tier: 'standard' },
+      { kind: 'shambler', tier: 'standard' },
+      { kind: 'stalker', tier: 'standard' },
+    ],
+    reinforcements: [
+      { kind: 'shambler', tier: 'standard' },
+      { kind: 'stalker', tier: 'standard' },
+      { kind: 'bloat', tier: 'standard' },
+    ],
+  },
+  {
+    wave: 4,
+    name: 'Necrotic Rally',
+    subtitle: 'Hunt the Wraith Shrieker before its wail empowers the swarm',
+    initial: [
+      { kind: 'shrieker', tier: 'standard' },
+      { kind: 'bloat', tier: 'standard' },
+      { kind: 'stalker', tier: 'standard', elemental: true },
+      { kind: 'shambler', tier: 'standard' },
+      { kind: 'shambler', tier: 'standard' },
+    ],
+    reinforcements: [
+      { kind: 'stalker', tier: 'standard', elemental: true },
+      { kind: 'shambler', tier: 'standard' },
+      { kind: 'shambler', tier: 'standard' },
+    ],
+  },
+  {
+    wave: 5,
+    name: 'Alpha Cataclysm',
+    subtitle: 'Final Boss Siege: Vanquish the Elite Alpha Ironclad Husk!',
+    initial: [
+      { kind: 'boss', tier: 'boss', elemental: true },
+      { kind: 'shrieker', tier: 'standard' },
+      { kind: 'bloat', tier: 'alpha' },
+      { kind: 'shambler', tier: 'standard', elemental: true },
+    ],
+    reinforcements: [
+      { kind: 'shambler', tier: 'standard', elemental: true },
+      { kind: 'shambler', tier: 'standard', elemental: true },
+    ],
+  },
+];
+
 export const PICKUP_SPAWN_INTERVAL = 7.5;
 export const PICKUP_MAX_COUNT = 8;
 export const PICKUP_COLLECT_RADIUS = 1.8;

@@ -399,7 +399,7 @@ export const CharacterMenu: React.FC<Props> = ({
                     </div>
                   ))}
                   <p className="text-[11px] text-stone-500 sm:col-span-2">
-                    Defeat street Elites and Wave-5 Plague Titans for guaranteed 4★–5★ Artifacts and upgrade materials.
+                    Defeat street Elites and Wave-5 Alpha Ironclad Husks for guaranteed 4★–5★ Artifacts and upgrade materials.
                   </p>
                 </div>
               ) : (

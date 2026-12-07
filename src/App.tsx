@@ -9,7 +9,9 @@ import {
   ShieldCheck,
   Skull,
   Sparkles,
+  Trophy,
   User,
+  Users,
   Volume2,
   VolumeX,
   ZoomIn,
@@ -24,8 +26,9 @@ import {
   FloatTextItem,
   GamePhase,
   HudSnapshot,
-  INITIAL_ZOMBIE_COUNT,
   PLAYER_MAX_HP,
+  TOTAL_WAVES,
+  WAVE_DEFINITIONS,
 } from './game/constants';
 import {
   CLASSES,
@@ -51,7 +54,12 @@ const INITIAL_HUD: HudSnapshot = {
   score: 0,
   combo: 0,
   wave: 1,
-  streetZombies: INITIAL_ZOMBIE_COUNT,
+  totalWaves: TOTAL_WAVES,
+  waveName: WAVE_DEFINITIONS[0].name,
+  waveRemaining: 6,
+  waveTotal: 6,
+  waveBreatherSec: 0,
+  streetZombies: 4,
   inPlaza: true,
   zoneLabel: 'SAFE ZONE · KIDAPAWAN PLAZA',
   dashCooldownRatio: 0,
@@ -135,11 +143,13 @@ function GameViewport() {
 
     if (prevPhaseRef.current === 'title' && phase === 'playing') {
       prevWaveRef.current = 1;
-      showBanner(1, `${CLASSES[servantClass].name} · ${ELEMENTS[element].name} — Defend Kidapawan Plaza`);
+      const w1 = WAVE_DEFINITIONS[0];
+      showBanner(1, `${w1.name} · ${w1.subtitle}`);
     } else if (phase === 'playing' && hud.wave > prevWaveRef.current) {
       prevWaveRef.current = hud.wave;
-      showBanner(hud.wave, hud.wave % 5 === 0 ? 'Boss Siege Incoming!' : 'Horde Intensity Increased');
-    } else if (phase === 'title' || phase === 'gameover') {
+      const wd = WAVE_DEFINITIONS[Math.min(WAVE_DEFINITIONS.length - 1, Math.max(0, hud.wave - 1))];
+      showBanner(hud.wave, `${wd.name} · ${wd.subtitle}`);
+    } else if (phase === 'title' || phase === 'gameover' || phase === 'victory') {
       prevWaveRef.current = 1;
       setWaveBanner(null);
     }
@@ -262,7 +272,7 @@ function GameViewport() {
   };
 
   const openMenu = (tab: MenuTab) => {
-    if (phase === 'title' || phase === 'gameover' || phase === 'levelup') return;
+    if (phase === 'title' || phase === 'gameover' || phase === 'victory' || phase === 'levelup') return;
     if (phase === 'playing') {
       engineRef.current?.pauseGame();
       pausedByMenu.current = true;
@@ -413,7 +423,7 @@ function GameViewport() {
             }}
           >
             <div className="font-display text-sm font-extrabold tracking-[0.22em] uppercase sm:text-lg" style={{ color: accent }}>
-              WAVE {waveBanner.wave} · KIDAPAWAN PLAZA
+              WAVE {waveBanner.wave} / {TOTAL_WAVES} · {WAVE_DEFINITIONS[Math.min(WAVE_DEFINITIONS.length - 1, Math.max(0, waveBanner.wave - 1))]?.name ?? 'KIDAPAWAN PLAZA'}
             </div>
             <div className="mt-0.5 text-[11px] font-semibold tracking-wide text-stone-200 sm:text-xs">
               {waveBanner.subtitle}
@@ -434,7 +444,7 @@ function GameViewport() {
                     <ClassEmblem servantClass={activeLoadout.servantClass} className="h-4 w-4" />
                   </span>
                   <span className="font-display text-xs font-bold tracking-tight text-amber-400 sm:text-sm">
-                    Wave {hud.wave}
+                    Wave {hud.wave}/{hud.totalWaves}
                   </span>
                   <span className="text-[10px] font-semibold text-sky-300">
                     · Lv.{hud.level}
@@ -447,9 +457,20 @@ function GameViewport() {
 
               <div className="mt-1.5 flex items-center justify-between text-[11px] text-stone-300">
                 <span className="font-mono-num">
-                  Kills <b>{hud.kills}</b> <span className="text-stone-500">·</span> Foes {hud.streetZombies}
+                  {hud.waveBreatherSec > 0 ? (
+                    <span className="font-semibold text-emerald-300">
+                      Next wave in {hud.waveBreatherSec.toFixed(1)}s
+                    </span>
+                  ) : (
+                    <>
+                      Kills <b>{hud.kills}</b> <span className="text-stone-500">·</span> Foes{' '}
+                      <b>{hud.waveRemaining}</b>/{hud.waveTotal}
+                    </>
+                  )}
                 </span>
-                <span className="font-mono-num text-[10px] text-stone-400">Best W{bestWave}</span>
+                <span className="truncate max-w-[78px] text-[10px] text-stone-400" title={hud.waveName}>
+                  {hud.waveName}
+                </span>
               </div>
 
               {/* Dynamic Combo & Target Lock Readout */}
@@ -629,7 +650,7 @@ function GameViewport() {
       )}
 
       {/* Sleek Bottom-Center Vital Bar */}
-      {phase !== 'title' && phase !== 'gameover' && (
+      {phase !== 'title' && phase !== 'gameover' && phase !== 'victory' && (
         <div className="pointer-events-none fixed bottom-3 left-1/2 z-15 hidden w-[clamp(200px,28vw,340px)] -translate-x-1/2 flex-col gap-1 rounded-xl border border-stone-700/80 bg-stone-950/94 px-3.5 py-2 shadow-xl md:flex">
           <div className="flex items-center justify-between text-[11px] font-bold text-stone-200">
             <span className="inline-flex items-center gap-1.5">
@@ -660,7 +681,7 @@ function GameViewport() {
       )}
 
       {/* Compact Top-Left Mobile HP Bar (on narrow screens < md) */}
-      {phase !== 'title' && phase !== 'gameover' && !menu && (
+      {phase !== 'title' && phase !== 'gameover' && phase !== 'victory' && !menu && (
         <div className="pointer-events-none fixed top-16 left-3 z-15 flex w-60 flex-col gap-1 rounded-lg border border-stone-700/80 bg-stone-950/94 px-3 py-1.5 shadow-md md:hidden">
           <div className="flex justify-between text-[10px] font-bold text-stone-200">
             <span>HP</span>
@@ -833,6 +854,73 @@ function GameViewport() {
                 <RotateCcw className="h-4 w-4" />
                 <span>Restart Run</span>
               </button>
+              <button
+                type="button"
+                onClick={() => engineRef.current?.returnToCharacterSelect()}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-stone-700 bg-stone-900 px-5 py-3 font-display text-sm font-semibold text-amber-300 transition-colors hover:bg-stone-800"
+              >
+                <Users className="h-4 w-4" />
+                <span>Character Selection</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Victory Banner Modal (All 5 Waves Cleared -> Return to Character Selection) */}
+      {phase === 'victory' && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-stone-950/84 p-6">
+          <div className="w-full max-w-md rounded-2xl border-2 border-amber-400/70 bg-stone-950/96 p-7 text-center shadow-[0_0_48px_rgba(251,191,36,0.28)]">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-amber-400/50 bg-amber-500/15 text-amber-300">
+              <Trophy className="h-7 w-7" />
+            </div>
+
+            <div className="mt-3 text-[11px] font-bold tracking-[0.22em] text-amber-400 uppercase">
+              All {hud.totalWaves} Waves Cleared
+            </div>
+            <h2 className="mt-1 font-display text-balance text-2xl font-extrabold text-stone-50 sm:text-3xl">
+              Victory Banner
+            </h2>
+            <p className="mt-1.5 text-xs text-stone-300">
+              {cls.name} · {el.name} purged the undead siege around Kidapawan Plaza.
+            </p>
+
+            <div className="mt-5 grid grid-cols-3 gap-2 rounded-xl border border-stone-800 bg-stone-900/90 p-3">
+              <div>
+                <div className="text-[11px] text-stone-400">Waves</div>
+                <div className="font-mono-num mt-0.5 text-lg font-bold text-emerald-400">
+                  {hud.wave}/{hud.totalWaves}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-stone-400">Kills</div>
+                <div className="font-mono-num mt-0.5 text-lg font-bold text-stone-50">{hud.kills}</div>
+              </div>
+              <div>
+                <div className="text-[11px] text-stone-400">Score</div>
+                <div className="font-mono-num mt-0.5 text-lg font-bold text-amber-300">
+                  {hud.score.toLocaleString()}
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-6 flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={() => engineRef.current?.returnToCharacterSelect()}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-6 py-3.5 font-display text-base font-bold text-stone-950 shadow-lg transition-transform hover:bg-amber-400 active:scale-95"
+              >
+                <Users className="h-4 w-4" />
+                <span>Return to Character Selection</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => engineRef.current?.restartGame()}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-stone-700 bg-stone-900 px-5 py-2.5 font-display text-xs font-semibold text-stone-200 transition-colors hover:bg-stone-800"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Play Again ({cls.name})</span>
+              </button>
             </div>
           </div>
         </div>
@@ -854,7 +942,9 @@ function GameViewport() {
               </div>
               <div>
                 <div className="text-[11px] text-stone-400">Wave</div>
-                <div className="font-mono-num mt-0.5 text-lg font-bold text-amber-400">{hud.wave}</div>
+                <div className="font-mono-num mt-0.5 text-lg font-bold text-amber-400">
+                  {hud.wave}/{hud.totalWaves}
+                </div>
               </div>
               <div>
                 <div className="text-[11px] text-stone-400">Score</div>
@@ -862,14 +952,24 @@ function GameViewport() {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => engineRef.current?.restartGame()}
-              className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-6 py-3.5 font-display text-base font-bold text-stone-950 shadow-lg transition-transform hover:bg-amber-400 active:scale-95"
-            >
-              <RotateCcw className="h-4 w-4" />
-              <span>Respawn in Plaza</span>
-            </button>
+            <div className="mt-6 flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={() => engineRef.current?.restartGame()}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-6 py-3.5 font-display text-base font-bold text-stone-950 shadow-lg transition-transform hover:bg-amber-400 active:scale-95"
+              >
+                <RotateCcw className="h-4 w-4" />
+                <span>Respawn in Plaza</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => engineRef.current?.returnToCharacterSelect()}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-stone-700 bg-stone-900 px-5 py-2.5 font-display text-xs font-semibold text-stone-200 transition-colors hover:bg-stone-800"
+              >
+                <Users className="h-3.5 w-3.5" />
+                <span>Character Selection</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

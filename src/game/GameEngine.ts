@@ -15,11 +15,9 @@ import {
   GamePhase,
   getGroundElevation,
   HudSnapshot,
-  INITIAL_ZOMBIE_COUNT,
   ISO_OFFSET_VEC,
   KIDAPAWAN_ROADS,
   MAX_FRAME_DT,
-  MAX_ZOMBIE_CAP,
   MAX_ZOOM,
   MIN_ZOOM,
   ORTHO_SIZE,
@@ -32,10 +30,17 @@ import {
   PLAYER_MAX_HP,
   PLAYER_RADIUS,
   PLAYER_SPEED,
+  TOTAL_WAVES,
+  WAVE_BREATHER_DURATION,
+  WAVE_DEFINITIONS,
+  WaveDefinition,
+  WaveEnemySpec,
   WORLD_BOUNDS,
   ZombieKind,
 } from './constants';
 import {
+  BilePoolHazard,
+  createBilePoolHazard,
   createExpOrb,
   createPickupEntity,
   createPlayerRig,
@@ -49,6 +54,7 @@ import {
   PlayerRig,
   ProjectileEntity,
   TargetReticle,
+  updateZombieAnimation,
   ZombieEntity,
   ZombieTemplateSet,
 } from './entities';
@@ -118,6 +124,7 @@ const _unitScale = new THREE.Vector3(1, 1, 1);
 const _projVec = new THREE.Vector3();
 const _dirVec = new THREE.Vector3();
 const _sepVec = new THREE.Vector3();
+const _tangentVec = new THREE.Vector3();
 
 import { ATTACK_CHAINS, ATTACK_CHAIN_WINDOW, AttackStep } from './combat';
 import {
@@ -187,7 +194,12 @@ export class KidapawanGameEngine {
   private pickups: PickupEntity[] = [];
   private expOrbs: ExpOrbEntity[] = [];
   private projectiles: ProjectileEntity[] = [];
-  private respawnTimers: number[] = [];
+  private bilePools: BilePoolHazard[] = [];
+  private waveReinforcements: WaveEnemySpec[] = [];
+  private waveReinforcementsSpawned = false;
+  private waveTotalCount = 6;
+  private waveInitialHpTotal = 0;
+  private waveBreatherTimer = 0;
 
   // Character Progression State
   private level = 1;
@@ -253,7 +265,6 @@ export class KidapawanGameEngine {
   private energy = 0; // 0..100
   private hasteTimer = 0;
   private rageTimer = 0;
-  private lastBossWaveSpawned = 0;
 
   private titleViewMode: 'hero' | 'map' = 'hero';
   private characterFocus = false;
@@ -615,7 +626,7 @@ export class KidapawanGameEngine {
       this.zombieTemplates = createZombieTemplates(this.registry);
       this.particles = new ParticlePool(this.scene, this.registry);
 
-      this.populateInitialZombies();
+      this.spawnWave(1);
       this.scene.updateMatrixWorld();
 
       if (useShadows) {
@@ -1008,6 +1019,23 @@ export class KidapawanGameEngine {
     this.setPhase('playing');
   }
 
+  public returnToCharacterSelect(): void {
+    this.sound.unlock();
+    this.resetRun();
+    this.titleViewMode = 'hero';
+    this.characterFocus = false;
+    this.startBurstTimer = 0;
+    this.startCameraPullTimer = 0;
+    if (this.summonStageGroup) {
+      this.summonStageGroup.visible = true;
+      this.summonSphereMesh.scale.setScalar(1);
+      this.summonSphereMat.uniforms.uBurstProgress.value = 0;
+    }
+    this.camera.zoom = 3.15;
+    this.camera.updateProjectionMatrix();
+    this.setPhase('title');
+  }
+
   public getPendingPerks(): PerkDef[] {
     return this.pendingPerks;
   }
@@ -1139,7 +1167,7 @@ export class KidapawanGameEngine {
     this.rageTimer = 0;
     this.chainIdx = 0;
     this.chainTimer = 0;
-    this.lastBossWaveSpawned = 0;
+    this.waveBreatherTimer = 0;
 
     this.playerRig.group.visible = true;
     this.lockedTargetId = null;
@@ -1188,10 +1216,13 @@ export class KidapawanGameEngine {
     this.expOrbs = [];
     for (const pr of this.projectiles) this.scene.remove(pr.group);
     this.projectiles = [];
-    this.respawnTimers = [];
+    for (const bp of this.bilePools) this.scene.remove(bp.mesh);
+    this.bilePools = [];
+    this.waveReinforcements = [];
+    this.waveReinforcementsSpawned = false;
     this.pickupSpawnTimer = 4;
 
-    this.populateInitialZombies();
+    this.spawnWave(1);
     this.syncHud(true);
   }
 
@@ -1242,116 +1273,190 @@ export class KidapawanGameEngine {
     };
   }
 
-  private pickZombieKindForWave(wave: number): ZombieKind {
-    const roll = Math.random();
-    if (wave >= 3 && roll < Math.min(0.16, 0.06 + wave * 0.02)) return 'exploder';
-    if (wave >= 2 && roll < Math.min(0.32, 0.14 + wave * 0.025)) return 'spitter';
-    if (wave >= 2 && roll < Math.min(0.48, 0.22 + wave * 0.03)) return 'brute';
-    if (roll < Math.min(0.72, 0.35 + wave * 0.04)) return 'runner';
-    return 'walker';
+  private getCurrentWaveDef(waveNum = this.playerState.wave): WaveDefinition {
+    const idx = Math.min(WAVE_DEFINITIONS.length - 1, Math.max(0, waveNum - 1));
+    return WAVE_DEFINITIONS[idx];
   }
 
-  private spawnStreetZombie(kind?: ZombieKind): void {
-    if (this.zombies.length >= MAX_ZOMBIE_CAP + (this.zombies.some((z) => z.kind === 'boss') ? 1 : 0)) return;
-    const wave = this.playerState.wave;
-    const chosenKind = kind ?? this.pickZombieKindForWave(wave);
-    let pos = this.randomStreetCoords();
+  private pickPlazaPerimeterStreetPos(minDistFromPlayer = 18): { x: number; z: number } {
+    const pp = this.playerRig.group.position;
+    let bestPos = this.randomStreetCoords();
+    let bestScore = Infinity;
 
-    for (let attempt = 0; attempt < 12; attempt++) {
-      _projVec.set(pos.x, 0, pos.z);
-      this.resolveCollisions(_projVec, 1.25, true);
-      pos = { x: _projVec.x, z: _projVec.z };
-      if (!this.isInsidePlaza(pos.x, pos.z, 1.25)) {
-        break;
+    for (let attempt = 0; attempt < 18; attempt++) {
+      const candidate = this.randomStreetCoords();
+      _projVec.set(candidate.x, 0, candidate.z);
+      this.resolveCollisions(_projVec, 1.35, true);
+      if (this.isInsidePlaza(_projVec.x, _projVec.z, 1.2)) continue;
+      const distPlayer = Math.hypot(_projVec.x - pp.x, _projVec.z - pp.z);
+      if (distPlayer < minDistFromPlayer) continue;
+      const distCenter = Math.hypot(_projVec.x, _projVec.z);
+      // Prefer streets hugging Kidapawan Plaza so waves engage quickly without map-wide hunts
+      const score = distCenter + Math.abs(distPlayer - 42) * 0.6;
+      if (score < bestScore) {
+        bestScore = score;
+        bestPos = { x: _projVec.x, z: _projVec.z };
       }
-      pos = this.randomStreetCoords();
+    }
+    return bestPos;
+  }
+
+  private spawnEnemySpec(spec: WaveEnemySpec, wave: number): ZombieEntity {
+    const isBoss = spec.kind === 'boss';
+    let spawnX = 0;
+    let spawnZ = 0;
+    if (isBoss) {
+      const spawnCandidates = [
+        { x: -68, z: 12 },
+        { x: 0, z: 58 },
+        { x: 64, z: 8 },
+        { x: 0, z: -58 },
+      ];
+      const pp = this.playerRig.group.position;
+      spawnCandidates.sort((a, b) => Math.hypot(a.x - pp.x, a.z - pp.z) - Math.hypot(b.x - pp.x, b.z - pp.z));
+      const chosen = spawnCandidates[0];
+      _projVec.set(chosen.x, 0, chosen.z);
+      this.resolveCollisions(_projVec, 2.0, true);
+      spawnX = _projVec.x;
+      spawnZ = _projVec.z;
+    } else {
+      const pos = this.pickPlazaPerimeterStreetPos(20);
+      spawnX = pos.x;
+      spawnZ = pos.z;
     }
 
     let eliteEl: ElementType | undefined;
     let eliteHex: number | undefined;
-    if (chosenKind !== 'boss' && wave >= 4 && Math.random() < Math.min(0.24, 0.08 + (wave - 3) * 0.03)) {
-      eliteEl = ELEMENT_ORDER[Math.floor(Math.random() * ELEMENT_ORDER.length)];
+    let bossTitle: string | undefined;
+    if (spec.elemental || isBoss) {
+      eliteEl = ELEMENT_ORDER[(wave + this.zombies.length) % ELEMENT_ORDER.length];
       eliteHex = ELEMENTS[eliteEl].hex;
+      if (isBoss) {
+        bossTitle = `${ELEMENTS[eliteEl].name} Alpha Ironclad Husk`;
+      }
     }
 
     const z = createZombieEntity(
-      chosenKind,
-      pos.x,
-      pos.z,
+      spec.kind,
+      spawnX,
+      spawnZ,
       this.zombieTemplates,
       this.palette,
       this.registry,
+      spec.tier,
       eliteEl,
-      eliteHex
-    );
-    // Scale HP gently with wave so progression stays thrilling
-    const waveHpScale = 1 + Math.max(0, wave - 1) * 0.08;
-    z.maxHp = Math.round(z.maxHp * waveHpScale);
-    z.hp = z.maxHp;
-    z.group.position.y = getGroundElevation(pos.x, pos.z);
-    this.scene.add(z.group);
-    this.zombies.push(z);
-  }
-
-  private spawnBossForWave(wave: number): void {
-    if (this.lastBossWaveSpawned >= wave) return;
-    if (this.zombies.some((z) => z.kind === 'boss')) return;
-    this.lastBossWaveSpawned = wave;
-
-    const bossEl = ELEMENT_ORDER[(Math.floor(wave / 5) - 1 + ELEMENT_ORDER.length) % ELEMENT_ORDER.length];
-    const elDef = ELEMENTS[bossEl];
-    const bossTitle = `${elDef.name} Plague Titan`;
-
-    // Spawn just outside the main south/west street avenue near Kidapawan Plaza
-    const spawnCandidates = [
-      { x: -68, z: 12 },
-      { x: 0, z: 58 },
-      { x: 64, z: 8 },
-      { x: 0, z: -58 },
-    ];
-    const pp = this.playerRig.group.position;
-    spawnCandidates.sort((a, b) => Math.hypot(a.x - pp.x, a.z - pp.z) - Math.hypot(b.x - pp.x, b.z - pp.z));
-    const chosen = spawnCandidates[0];
-    _projVec.set(chosen.x, 0, chosen.z);
-    this.resolveCollisions(_projVec, 2.1, true);
-
-    const boss = createZombieEntity(
-      'boss',
-      _projVec.x,
-      _projVec.z,
-      this.zombieTemplates,
-      this.palette,
-      this.registry,
-      bossEl,
-      elDef.hex,
+      eliteHex,
       bossTitle
     );
-    const tier = Math.max(1, Math.floor(wave / 5));
-    boss.maxHp = Math.round(520 * (1 + (tier - 1) * 0.55));
-    boss.hp = boss.maxHp;
-    boss.damage = Math.round(28 * (1 + (tier - 1) * 0.22));
-    boss.group.position.y = getGroundElevation(_projVec.x, _projVec.z);
-    this.scene.add(boss.group);
-    this.zombies.push(boss);
 
-    this.addTrauma(0.75);
-    this.sound.playFinisher();
-    this.emitFloatText(
-      this.playerRig.group.position.x,
-      5.2,
-      this.playerRig.group.position.z,
-      `BOSS SIEGE: ${bossTitle.toUpperCase()}!`,
-      elDef.color,
-      1.45
-    );
-    this.syncHud(true);
+    // Controlled wave scaling (+14% per wave past Wave 1 per Section 4.2)
+    const waveScale = 1 + Math.max(0, wave - 1) * 0.14;
+    z.maxHp = Math.round(z.maxHp * waveScale);
+    z.hp = z.maxHp;
+    z.damage = Math.round(z.damage * (1 + Math.max(0, wave - 1) * 0.08));
+    z.group.position.y = getGroundElevation(spawnX, spawnZ);
+    this.scene.add(z.group);
+    this.zombies.push(z);
+
+    if (isBoss) {
+      this.addTrauma(0.75);
+      this.sound.playFinisher();
+      this.emitFloatText(
+        this.playerRig.group.position.x,
+        5.2,
+        this.playerRig.group.position.z,
+        `FINAL BOSS: ${(bossTitle ?? 'ALPHA IRONCLAD HUSK').toUpperCase()}!`,
+        eliteHex ? ELEMENTS[eliteEl!].color : '#ff0055',
+        1.45
+      );
+    }
+    return z;
   }
 
-  private populateInitialZombies(): void {
-    for (let i = 0; i < INITIAL_ZOMBIE_COUNT; i++) {
-      const kind: ZombieKind = i % 9 === 0 ? 'brute' : i % 4 === 0 ? 'runner' : 'walker';
-      this.spawnStreetZombie(kind);
+  private spawnWave(waveNum: number): void {
+    const def = this.getCurrentWaveDef(waveNum);
+    this.waveReinforcements = [...def.reinforcements];
+    this.waveReinforcementsSpawned = false;
+    this.waveTotalCount = def.initial.length + def.reinforcements.length;
+    this.waveInitialHpTotal = 0;
+
+    for (let i = 0; i < def.initial.length; i++) {
+      const z = this.spawnEnemySpec(def.initial[i], waveNum);
+      this.waveInitialHpTotal += z.maxHp;
     }
+  }
+
+  private checkWaveProgression(dt: number): void {
+    const ps = this.playerState;
+
+    if (this.waveBreatherTimer > 0) {
+      this.waveBreatherTimer = Math.max(0, this.waveBreatherTimer - dt);
+      if (this.waveBreatherTimer <= 0) {
+        ps.wave = Math.min(TOTAL_WAVES, ps.wave + 1);
+        // Breather recovery between waves: restore 20% HP & reset skill cooldown
+        ps.hp = Math.min(ps.maxHp, ps.hp + Math.round(ps.maxHp * 0.2));
+        this.skillCd = 0;
+        this.spawnWave(ps.wave);
+        this.sound.playLevelUp();
+        this.syncHud(true);
+      }
+      return;
+    }
+
+    if (!this.waveReinforcementsSpawned && this.waveReinforcements.length > 0) {
+      let activeHp = 0;
+      for (let i = 0; i < this.zombies.length; i++) {
+        activeHp += Math.max(0, this.zombies[i].hp);
+      }
+      if (
+        this.zombies.length <= 2 ||
+        (this.waveInitialHpTotal > 0 && activeHp < this.waveInitialHpTotal * 0.35)
+      ) {
+        this.waveReinforcementsSpawned = true;
+        const batch = this.waveReinforcements.splice(0, this.waveReinforcements.length);
+        for (let i = 0; i < batch.length; i++) {
+          this.spawnEnemySpec(batch[i], ps.wave);
+        }
+        this.emitFloatText(
+          this.playerRig.group.position.x,
+          4.4,
+          this.playerRig.group.position.z,
+          'REINFORCEMENTS INCOMING!',
+          '#f97316',
+          1.2
+        );
+        this.syncHud(true);
+      }
+    }
+
+    if (this.zombies.length === 0 && this.waveReinforcements.length === 0) {
+      if (ps.wave >= TOTAL_WAVES) {
+        this.triggerVictory();
+      } else {
+        this.waveBreatherTimer = WAVE_BREATHER_DURATION;
+        ps.score += ps.wave * 500;
+        this.sound.playLevelUp();
+        const pp = this.playerRig.group.position;
+        this.particles.burst(pp.x, pp.y + 1.8, pp.z, 0xfbbf24, 24, 10);
+        this.emitFloatText(pp.x, 4.8, pp.z, `WAVE ${ps.wave} CLEARED!`, '#fbbf24', 1.38);
+        this.syncHud(true);
+      }
+    }
+  }
+
+  private triggerVictory(): void {
+    if (this.phase === 'victory') return;
+    const ps = this.playerState;
+    ps.score += 2500;
+    const pp = this.playerRig.group.position;
+    const elemHex = ELEMENTS[this.loadout.element].hex;
+    this.sound.playFinisher();
+    this.sound.playLevelUp();
+    this.particles.burst(pp.x, pp.y + 2.2, pp.z, 0xfbbf24, 48, 14);
+    this.particles.burst(pp.x, pp.y + 2.0, pp.z, elemHex, 36, 12);
+    this.spawnFx('ring', pp.x, pp.z, 0, 1.2, 11.0, 0xfbbf24, 0.85);
+    this.emitFloatText(pp.x, 5.2, pp.z, 'ALL WAVES CLEARED! VICTORY!', '#fbbf24', 1.5);
+    this.setPhase('victory');
   }
 
   private spawnStreetPickup(): void {
@@ -1602,11 +1707,18 @@ export class KidapawanGameEngine {
       const shockRange = 4.8;
       for (let i = this.zombies.length - 1; i >= 0; i--) {
         const z = this.zombies[i];
-        const dist = z.group.position.distanceTo(this.playerRig.group.position);
+        const dx = z.group.position.x - this.playerRig.group.position.x;
+        const dz = z.group.position.z - this.playerRig.group.position.z;
+        const dist = Math.hypot(dx, dz);
         if (dist <= shockRange) {
-          const sDmg = Math.round(dmgBase * 0.65);
-          z.hp -= sDmg;
-          z.hitFlash = 0.15;
+          const sDmg = this.applyDamageAndStagger(
+            z,
+            dmgBase * 0.65,
+            34,
+            dist > 0.05 ? dx / dist : 0,
+            dist > 0.05 ? dz / dist : 1,
+            1.4
+          );
           this.particles.burst(z.group.position.x, 1.4, z.group.position.z, ELEMENTS[this.loadout.element].hex, 6, 6);
           this.emitFloatText(z.group.position.x, 3.2, z.group.position.z, `SHOCK -${sDmg}`, '#fde047', 0.9);
           if (z.hp <= 0) this.killZombie(z, i);
@@ -1634,10 +1746,12 @@ export class KidapawanGameEngine {
       const critChance = Math.min(1, this.stats.critRate + (this.mods.critChanceBonus ?? 0));
       const crit = critChance > 0 && Math.random() < critChance;
       const critMult = 1 + this.stats.critDmg + (this.mods.critMultBonus ?? 0);
-      const dmg = Math.round(dmgBase * (crit ? critMult : 1));
-      z.hp -= dmg;
+      const rawDmg = dmgBase * (crit ? critMult : 1);
+      const staggerHit = (step.isFinisher ? 44 : 18) * (this.loadout.servantClass === 'berserker' ? 1.35 : 1.0);
+      const kbForce = 1.15 * (el === 'anemo' ? 1 + 0.8 * potency : 1) * (step.isFinisher ? 1.55 : 1);
+      const dmg = this.applyDamageAndStagger(z, rawDmg, staggerHit, _dirVec.x, _dirVec.z, kbForce);
 
-      const zSt = this.statuses.get(z) ?? { burn: 0, slow: 0, baseSpeed: z.speed };
+      const zSt = this.statuses.get(z) ?? { burn: 0, slow: 0, baseSpeed: z.baseSpeed };
       this.statuses.set(z, zSt);
       if (
         (step.elementalAction === 'detonate' || step.elementalAction === 'prime_and_detonate') &&
@@ -1646,7 +1760,8 @@ export class KidapawanGameEngine {
         zSt.primedElement
       ) {
         const detHex = ELEMENTS[zSt.primedElement].hex;
-        const detDmg = Math.round(dmgBase * 0.45 * potency);
+        const detMult = z.state === 'staggered' ? 1.25 : 1.0;
+        const detDmg = Math.round(dmgBase * 0.48 * potency * detMult);
         z.hp -= detDmg;
         zSt.primedTimer = 0;
         zSt.primedElement = undefined;
@@ -1659,15 +1774,6 @@ export class KidapawanGameEngine {
       }
 
       this.applyElementOnHit(z, el, potency, dmgBase, ps);
-      z.hitFlash = 0.13;
-      if (z.kind !== 'brute' && z.kind !== 'boss' && z.kind !== 'exploder' && z.state === 'windup') z.state = 'chase';
-
-      const kbResist = z.kind === 'boss' ? 0.2 : z.kind === 'brute' ? 0.85 : 1.75;
-      const kb = kbResist * (el === 'anemo' ? 1 + 0.8 * potency : 1) * (step.isFinisher ? 1.5 : 1);
-      z.group.position.x += _dirVec.x * kb;
-      z.group.position.z += _dirVec.z * kb;
-      this.resolveCollisions(z.group.position, z.radius, true);
-
       this.particles.burst(z.group.position.x, 1.5, z.group.position.z, ELEMENTS[el].hex, 8, 6.5);
       this.emitFloatText(
         z.group.position.x,
@@ -1703,6 +1809,62 @@ export class KidapawanGameEngine {
     }
   }
 
+  private applyDamageAndStagger(
+    z: ZombieEntity,
+    rawDmg: number,
+    staggerAmount: number,
+    kbDirX: number,
+    kbDirZ: number,
+    kbForce: number
+  ): number {
+    const isBroken = z.state === 'staggered';
+    const dmg = Math.max(1, Math.round(rawDmg * (isBroken ? 1.25 : 1.0)));
+    z.hp -= dmg;
+    z.hitFlash = 0.14;
+
+    const isHeavyArmored = z.kind === 'husk' || z.kind === 'boss';
+    if (!isBroken && z.hp > 0) {
+      z.stagger += staggerAmount;
+      if (z.stagger >= z.maxStagger) {
+        z.stagger = 0;
+        z.state = 'staggered';
+        z.staggerTimer = z.kind === 'boss' ? 1.8 : 2.4;
+        z.windupTimer = 0;
+        if (z.telegraphRing) z.telegraphRing.visible = false;
+        this.emitFloatText(
+          z.group.position.x,
+          z.kind === 'boss' ? 4.9 : 3.6,
+          z.group.position.z,
+          'STAGGER BREAK!',
+          '#fde047',
+          1.15
+        );
+        this.particles.burst(z.group.position.x, 1.8, z.group.position.z, 0xfacc15, 10, 7);
+      } else if (!isHeavyArmored && z.state === 'windup') {
+        z.state = 'chase';
+        z.windupTimer = 0;
+        if (z.telegraphRing) z.telegraphRing.visible = false;
+      }
+    }
+
+    const kbResist =
+      z.state === 'staggered'
+        ? 1.6
+        : isHeavyArmored
+        ? z.state === 'windup' || z.state === 'charge'
+          ? 0.12
+          : 0.48
+        : 1.35;
+    const kb = kbForce * kbResist;
+    if (kb > 0.02) {
+      z.group.position.x += kbDirX * kb;
+      z.group.position.z += kbDirZ * kb;
+      this.resolveCollisions(z.group.position, z.radius, true);
+    }
+
+    return dmg;
+  }
+
   private killZombie(z: ZombieEntity, knownIdx = -1): void {
     const ps = this.playerState;
     const idx = knownIdx >= 0 ? knownIdx : this.zombies.indexOf(z);
@@ -1716,18 +1878,17 @@ export class KidapawanGameEngine {
     const zx = z.group.position.x;
     const zz = z.group.position.z;
 
-    const zColor =
-      isBoss
-        ? 0xff0055
-        : z.kind === 'exploder'
-        ? 0xff3100
-        : z.kind === 'spitter'
-        ? 0x39ff14
-        : z.kind === 'runner'
-        ? 0xef4444
-        : z.kind === 'brute'
-        ? 0xf59e0b
-        : 0x84cc16;
+    const zColor = isBoss
+      ? 0xff0055
+      : z.kind === 'bloat'
+      ? 0x84cc16
+      : z.kind === 'shrieker'
+      ? 0xa855f7
+      : z.kind === 'stalker'
+      ? 0xf59e0b
+      : z.kind === 'husk'
+      ? 0xd6c7a1
+      : 0x65a30d;
     this.particles.burst(zx, isBoss ? 2.4 : 1.4, zz, zColor, isBoss ? 48 : 16, isBoss ? 14 : 9);
     this.emitFloatText(
       zx,
@@ -1738,21 +1899,28 @@ export class KidapawanGameEngine {
       isBoss ? 1.5 : 1.15
     );
 
-    // Volatile Exploder chain-knockback blast on death
-    if (z.kind === 'exploder') {
-      this.spawnFx('ring', zx, zz, 0, 0.8, 4.2, 0xff3100, 0.42);
-      this.addTrauma(0.42);
-      for (const oz of this.zombies) {
+    // Pustule Bloat toxic rupture on death: blasts nearby zombies & leaves a corrosive bile pool
+    if (z.kind === 'bloat') {
+      this.spawnFx('ring', zx, zz, 0, 0.8, 4.2, 0x84cc16, 0.45);
+      this.particles.burst(zx, 1.3, zz, 0x84cc16, 22, 10);
+      this.addTrauma(0.36);
+      if (this.bilePools.length < 6) {
+        const pool = createBilePoolHazard(zx, getGroundElevation(zx, zz), zz, z.damage, this.registry);
+        this.scene.add(pool.mesh);
+        this.bilePools.push(pool);
+      }
+      const dPlayer = Math.hypot(this.playerRig.group.position.x - zx, this.playerRig.group.position.z - zz);
+      if (dPlayer <= 3.6 && ps.invulnTimer <= 0) {
+        this.damagePlayer(Math.round(z.damage * 0.85));
+      }
+      for (const oz of [...this.zombies]) {
         if (oz === z || oz.hp <= 0) continue;
         const dx = oz.group.position.x - zx;
         const dz = oz.group.position.z - zz;
         const d = Math.hypot(dx, dz);
         if (d > 0.05 && d < 4.5) {
-          oz.hp -= 18;
-          oz.hitFlash = 0.14;
-          oz.group.position.x += (dx / d) * 2.2;
-          oz.group.position.z += (dz / d) * 2.2;
-          this.resolveCollisions(oz.group.position, oz.radius, true);
+          this.applyDamageAndStagger(oz, 24, 30, dx / d, dz / d, 1.8);
+          this.emitFloatText(oz.group.position.x, 3.2, oz.group.position.z, 'BILE -24', '#a3e635', 0.95);
         }
       }
     }
@@ -1766,8 +1934,6 @@ export class KidapawanGameEngine {
     ps.comboTimer = 3.6;
     const comboTier = this.getComboTier(ps.combo);
     ps.score += Math.round(z.scoreValue * comboTier.mult);
-    const prevWave = ps.wave;
-    ps.wave = 1 + Math.floor(ps.kills / 12);
 
     if (isBoss) {
       this.addTrauma(0.85);
@@ -1780,24 +1946,10 @@ export class KidapawanGameEngine {
       }
     } else {
       const expVal =
-        z.kind === 'brute' ? 40 : z.kind === 'exploder' || z.kind === 'spitter' ? 28 : z.kind === 'runner' ? 22 : 14;
+        z.kind === 'husk' ? 42 : z.kind === 'bloat' || z.kind === 'shrieker' ? 30 : z.kind === 'stalker' ? 22 : 15;
       const orb = createExpOrb(zx, zz, Math.round(expVal * (isElite ? 1.5 : 1)), this.palette, this.registry);
       this.scene.add(orb.group);
       this.expOrbs.push(orb);
-    }
-
-    if (!isBoss) {
-      this.respawnTimers.push(1.7);
-      if (this.zombies.length + this.respawnTimers.length < Math.min(MAX_ZOMBIE_CAP, INITIAL_ZOMBIE_COUNT + (ps.wave - 1) * 2)) {
-        this.respawnTimers.push(2.5);
-      }
-    }
-
-    if (
-      (ps.wave === 3 && ps.kills >= 5) ||
-      (ps.wave >= 5 && ps.wave % 2 === 1)
-    ) {
-      this.spawnBossForWave(ps.wave);
     }
 
     this.callbacks.onKill?.({ isBoss, isElite });
@@ -1935,17 +2087,17 @@ export class KidapawanGameEngine {
       const dist = Math.hypot(dx, dz);
       if (!test(dx, dz, dist)) continue;
       const crit = critChance > 0 && Math.random() < critChance;
-      const dmg = Math.round(base * (crit ? critMult : 1));
-      z.hp -= dmg;
-      z.hitFlash = 0.15;
+      const rawDmg = base * (crit ? critMult : 1);
+      const dmg = this.applyDamageAndStagger(
+        z,
+        rawDmg,
+        36 * mult,
+        dist > 0.05 ? dx / dist : 0,
+        dist > 0.05 ? dz / dist : 1,
+        knock
+      );
       hits++;
-      const k = z.kind === 'brute' ? knock * 0.5 : knock;
-      if (dist > 0.05) {
-        z.group.position.x += (dx / dist) * k;
-        z.group.position.z += (dz / dist) * k;
-        this.resolveCollisions(z.group.position, z.radius, true);
-        z.group.position.y = getGroundElevation(z.group.position.x, z.group.position.z);
-      }
+      z.group.position.y = getGroundElevation(z.group.position.x, z.group.position.z);
       this.particles.burst(z.group.position.x, 1.6, z.group.position.z, color, 8, 7);
       this.emitFloatText(
         z.group.position.x,
@@ -2253,19 +2405,24 @@ export class KidapawanGameEngine {
       p.x += p.vx * dt;
       p.z += p.vz * dt;
       p.group.position.set(p.x, p.y, p.z);
-      if (p.kind === 'acid') {
+      if (p.kind === 'acid' || p.kind === 'bone_shard') {
         p.mesh.rotation.x += dt * 7;
         p.mesh.rotation.y += dt * 5;
       }
 
       if (p.life <= 0 || p.pierceLeft <= 0) {
+        if (p.fromEnemy && p.spawnBilePool && !this.isInsidePlaza(p.x, p.z, 0.5) && this.bilePools.length < 6) {
+          const pool = createBilePoolHazard(p.x, getGroundElevation(p.x, p.z), p.z, p.damage, this.registry);
+          this.scene.add(pool.mesh);
+          this.bilePools.push(pool);
+        }
         this.scene.remove(p.group);
         this.projectiles.splice(i, 1);
         continue;
       }
 
       if (p.fromEnemy) {
-        // Acid glob disperses on Plaza Safe Zone barrier
+        // Enemy projectile disperses on Plaza Safe Zone barrier
         if (this.isInsidePlaza(p.x, p.z, 0.5)) {
           this.particles.burst(p.x, p.y, p.z, p.colorHex, 6, 5);
           this.scene.remove(p.group);
@@ -2276,6 +2433,11 @@ export class KidapawanGameEngine {
         if (dPlayer <= p.radius + PLAYER_RADIUS) {
           if (ps.invulnTimer <= 0) {
             this.damagePlayer(p.damage);
+          }
+          if (p.spawnBilePool && this.bilePools.length < 6) {
+            const pool = createBilePoolHazard(p.x, getGroundElevation(p.x, p.z), p.z, p.damage, this.registry);
+            this.scene.add(pool.mesh);
+            this.bilePools.push(pool);
           }
           this.particles.burst(p.x, p.y, p.z, p.colorHex, 10, 6);
           this.scene.remove(p.group);
@@ -2292,9 +2454,7 @@ export class KidapawanGameEngine {
           p.hitZombieIds.add(z.id);
           p.pierceLeft--;
           this.gainEnergy(2);
-          const dmg = Math.round(p.damage);
-          z.hp -= dmg;
-          z.hitFlash = 0.12;
+          const dmg = this.applyDamageAndStagger(z, p.damage, 16, 0, 0, 0);
           this.applyElementOnHit(z, this.loadout.element, (CLASSES[this.loadout.servantClass].elementPotency ?? 1) + (this.mods.elementPotencyBonus ?? 0), p.damage, ps);
           this.particles.burst(p.x, p.y, p.z, p.colorHex, 8, 7);
           this.emitFloatText(z.group.position.x, z.kind === 'boss' ? 4.4 : 3.2, z.group.position.z, `-${dmg}`, '#facc15', 0.95);
@@ -2452,13 +2612,32 @@ export class KidapawanGameEngine {
     this.playerRig.group.position.y =
       getGroundElevation(this.playerRig.group.position.x, this.playerRig.group.position.z) + attackHopOffset;
 
-    for (let i = this.respawnTimers.length - 1; i >= 0; i--) {
-      this.respawnTimers[i] -= dt;
-      if (this.respawnTimers[i] <= 0) {
-        this.respawnTimers.splice(i, 1);
-        this.spawnStreetZombie();
+    // Update corrosive floor bile pools (Pustule Bloat zone denial)
+    for (let i = this.bilePools.length - 1; i >= 0; i--) {
+      const pool = this.bilePools[i];
+      pool.life -= dt;
+      if (pool.life <= 0) {
+        this.scene.remove(pool.mesh);
+        this.bilePools.splice(i, 1);
+        continue;
+      }
+      pool.mesh.scale.setScalar(0.85 + Math.sin(this.elapsed * 5 + i) * 0.08);
+      if (pool.tickCd > 0) pool.tickCd -= dt;
+      if (!inPlaza && pool.tickCd <= 0) {
+        const dPlayer = Math.hypot(
+          this.playerRig.group.position.x - pool.x,
+          this.playerRig.group.position.z - pool.z
+        );
+        if (dPlayer <= pool.radius + PLAYER_RADIUS * 0.4 && ps.invulnTimer <= 0) {
+          pool.tickCd = 0.7;
+          this.damagePlayer(pool.damage);
+        }
       }
     }
+
+    // Check 5-wave progression, reinforcements, breather countdown & victory trigger
+    this.checkWaveProgression(dt);
+    if (this.phase !== 'playing') return;
 
     this.pickupSpawnTimer -= dt;
     if (this.pickupSpawnTimer <= 0) {
@@ -2488,10 +2667,28 @@ export class KidapawanGameEngine {
       }
     }
 
-    // Iterate backwards safely in case an Exploder self-detonates
+    // Swarm Director Budgets (Section 2.1: max 2 melee tokens, 1 ranged/controller token, 4 inner melee slots)
+    let activeMeleeTokens = 0;
+    let activeRangedTokens = 0;
+    let innerMeleeSlots = 0;
+    for (let i = 0; i < this.zombies.length; i++) {
+      const zm = this.zombies[i];
+      const isRangedRole = zm.kind === 'bloat' || zm.kind === 'shrieker';
+      if (zm.state === 'windup' || zm.state === 'charge') {
+        if (isRangedRole) activeRangedTokens++;
+        else activeMeleeTokens++;
+      }
+      if (!isRangedRole) {
+        const dp = zm.group.position.distanceTo(this.playerRig.group.position);
+        if (dp < 4.2) innerMeleeSlots++;
+      }
+    }
+
     for (let i = this.zombies.length - 1; i >= 0; i--) {
       const z = this.zombies[i];
-      if (z.attackCd > 0) z.attackCd -= dt;
+      const wailActive = z.wailBuffTimer > 0;
+      if (wailActive) z.wailBuffTimer = Math.max(0, z.wailBuffTimer - dt);
+      if (z.attackCd > 0) z.attackCd -= dt * (wailActive ? 1.25 : 1.0);
       if (z.eliteCrown) z.eliteCrown.rotation.y += dt * 2.4;
 
       if (z.hitFlash > 0) {
@@ -2505,149 +2702,212 @@ export class KidapawanGameEngine {
       // Boss 50% HP horde summon
       if (z.kind === 'boss' && !z.bossSummonedHalf && z.hp > 0 && z.hp <= z.maxHp * 0.5) {
         z.bossSummonedHalf = true;
-        this.spawnStreetZombie('runner');
-        this.spawnStreetZombie('spitter');
-        this.emitFloatText(z.group.position.x, 5.4, z.group.position.z, 'TITAN ENRAGED!', '#ff0055', 1.35);
+        this.spawnEnemySpec({ kind: 'stalker', tier: 'runt' }, ps.wave);
+        this.spawnEnemySpec({ kind: 'shambler', tier: 'standard' }, ps.wave);
+        this.emitFloatText(z.group.position.x, 5.4, z.group.position.z, 'ALPHA ENRAGED!', '#ff0055', 1.35);
         this.addTrauma(0.5);
       }
 
       _dirVec.subVectors(this.playerRig.group.position, z.group.position);
       _dirVec.y = 0;
       const distToPlayer = _dirVec.length();
-
+      const effectiveSpeed = z.speed * (wailActive ? 1.25 : 1.0);
       let moveSpd = 0;
 
-      if (inPlaza) {
+      if (z.state === 'staggered') {
+        z.staggerTimer -= dt;
+        if (z.telegraphRing) z.telegraphRing.visible = false;
+        if (z.staggerTimer <= 0) {
+          z.state = 'chase';
+          z.attackCd = 0.4;
+        }
+      } else if (z.state === 'recovery') {
+        z.recoveryTimer -= dt;
+        if (z.recoveryTimer <= 0) {
+          z.state = 'chase';
+        }
+      } else if (inPlaza) {
         z.state = 'wander';
         if (z.telegraphRing) z.telegraphRing.visible = false;
-      } else if (z.state === 'charge' && z.kind === 'boss' && z.bossChargeDir) {
+      } else if (z.state === 'charge') {
+        // High-speed lunge (Feral Stalker pounce or Ironclad Husk/Boss shoulder ram)
         z.windupTimer -= dt;
-        moveSpd = 21.5;
-        z.group.position.x += z.bossChargeDir.x * moveSpd * dt;
-        z.group.position.z += z.bossChargeDir.z * moveSpd * dt;
-        z.group.rotation.y = Math.atan2(z.bossChargeDir.x, z.bossChargeDir.z);
-        if (distToPlayer <= z.radius + PLAYER_RADIUS + 0.6 && ps.invulnTimer <= 0) {
+        const chargeSpd = z.kind === 'stalker' ? 16.5 : z.kind === 'boss' ? 20.5 : 15.5;
+        moveSpd = chargeSpd;
+        const dir = z.kind === 'stalker' ? z.lungeDir : z.bossChargeDir ?? z.lungeDir;
+        z.group.position.x += dir.x * chargeSpd * dt;
+        z.group.position.z += dir.z * chargeSpd * dt;
+        z.group.rotation.y = Math.atan2(dir.x, dir.z);
+        if (distToPlayer <= z.radius + PLAYER_RADIUS + 0.65 && ps.invulnTimer <= 0) {
           this.damagePlayer(Math.round(z.damage * 1.15));
+          z.windupTimer = 0;
         }
         if (z.windupTimer <= 0) {
-          z.state = 'chase';
-          z.attackCd = 1.6;
+          z.state = 'recovery';
+          z.recoveryTimer = z.kind === 'stalker' ? 0.45 : 0.65;
+          z.attackCd = z.kind === 'stalker' ? 1.65 : 1.9;
         }
       } else if (z.state === 'windup') {
         z.windupTimer -= dt;
         if (z.telegraphRing) {
           z.telegraphRing.visible = true;
-          const total = z.kind === 'boss' ? 0.95 : z.kind === 'exploder' ? 0.72 : 0.45;
+          const total = z.kind === 'boss' ? 0.9 : z.kind === 'shrieker' ? 0.65 : 0.55;
           const progress = Math.max(0, Math.min(1, 1 - z.windupTimer / total));
           z.telegraphRing.scale.setScalar(0.55 + progress * 0.55);
         }
-        if (z.kind === 'exploder') {
-          const s = 1 + Math.sin((0.72 - z.windupTimer) * 28) * 0.16;
-          z.torso.scale.set(1.18 * s, s, 1.18 * s);
-        }
-        z.leftArm.rotation.x = -2.25;
-        z.rightArm.rotation.x = -2.25;
 
         if (z.windupTimer <= 0) {
           if (z.telegraphRing) z.telegraphRing.visible = false;
-          z.leftArm.rotation.x = -Math.PI / 2;
-          z.rightArm.rotation.x = -Math.PI / 2;
 
-          if (z.kind === 'spitter') {
-            // Launch dodgeable toxic acid glob at player
+          if (z.kind === 'bloat') {
+            // Lob corrosive bile glob that spawns a floor hazard pool
             if (distToPlayer > 0.1) {
               const ax = _dirVec.x / distToPlayer;
               const az = _dirVec.z / distToPlayer;
               const acid = createProjectileEntity(
-                z.group.position.x + ax * 0.9,
+                z.group.position.x + ax * 1.0,
                 1.45,
-                z.group.position.z + az * 0.9,
+                z.group.position.z + az * 1.0,
                 ax,
                 az,
-                14.5,
+                13.5,
                 z.damage,
                 'acid',
-                0x39ff14,
+                0x84cc16,
                 this.registry,
+                true,
                 true
               );
               this.scene.add(acid.group);
               this.projectiles.push(acid);
             }
-            z.attackCd = 2.1;
-            z.state = 'chase';
-          } else if (z.kind === 'exploder') {
-            // Self-detonate in volatile 4.2m AoE!
+            z.attackCd = 2.4;
+            z.state = 'recovery';
+            z.recoveryTimer = 0.5;
+          } else if (z.kind === 'shrieker') {
             const zx = z.group.position.x;
             const zz = z.group.position.z;
-            this.spawnFx('ring', zx, zz, 0, 0.6, 4.2, 0xff3100, 0.45);
-            this.particles.burst(zx, 1.4, zz, 0xff3100, 28, 12);
-            this.addTrauma(0.55);
-            if (distToPlayer <= 4.25 && ps.invulnTimer <= 0) {
-              this.damagePlayer(z.damage);
+            z.bossSkillToggle = !z.bossSkillToggle;
+            if (z.bossSkillToggle) {
+              // Necrotic Wail: 5.5m violet buff aura boosting nearby undead +25% speed & attack rate
+              this.spawnFx('ring', zx, zz, 0, 0.8, 5.5, 0xa855f7, 0.52);
+              this.particles.burst(zx, 1.8, zz, 0xa855f7, 16, 8);
+              for (let k = 0; k < this.zombies.length; k++) {
+                const ally = this.zombies[k];
+                if (ally.group.position.distanceTo(z.group.position) <= 6.5) {
+                  ally.wailBuffTimer = 5.0;
+                }
+              }
+              this.emitFloatText(zx, 3.8, zz, 'NECROTIC WAIL!', '#c084fc', 1.1);
+            } else if (distToPlayer > 0.1) {
+              // 3-Shard Bone/Shadow Volley
+              const baseAngle = Math.atan2(_dirVec.x, _dirVec.z);
+              for (let s = -1; s <= 1; s++) {
+                const ang = baseAngle + s * 0.24;
+                const shard = createProjectileEntity(
+                  zx + Math.sin(ang) * 0.9,
+                  1.75,
+                  zz + Math.cos(ang) * 0.9,
+                  Math.sin(ang),
+                  Math.cos(ang),
+                  15.5,
+                  z.damage,
+                  'bone_shard',
+                  0xc084fc,
+                  this.registry,
+                  true
+                );
+                this.scene.add(shard.group);
+                this.projectiles.push(shard);
+              }
             }
-            this.scene.remove(z.group);
-            this.zombies.splice(i, 1);
-            this.statuses.delete(z);
-            this.respawnTimers.push(2.2);
-            continue;
-          } else if (z.kind === 'boss') {
+            z.attackCd = 2.3;
+            z.state = 'recovery';
+            z.recoveryTimer = 0.48;
+          } else if (z.kind === 'stalker') {
+            // Execute high-speed pounce lunge
+            if (distToPlayer > 0.1) {
+              z.lungeDir.set(_dirVec.x / distToPlayer, 0, _dirVec.z / distToPlayer);
+            }
+            z.state = 'charge';
+            z.windupTimer = 0.34;
+          } else if (z.kind === 'husk' || z.kind === 'boss') {
             if (z.bossSkillToggle && z.bossChargeDir) {
-              // Transition into Bull-Rush Charge!
               if (distToPlayer > 0.1) {
                 z.bossChargeDir.set(_dirVec.x / distToPlayer, 0, _dirVec.z / distToPlayer);
               }
               z.state = 'charge';
-              z.windupTimer = 0.55;
+              z.windupTimer = z.kind === 'boss' ? 0.55 : 0.42;
             } else {
-              // Seismic Slam 5.8m shockwave!
+              // Seismic Ground Slam
               const zx = z.group.position.x;
               const zz = z.group.position.z;
-              this.spawnFx('ring', zx, zz, 0, 1.0, 5.8, 0xff0055, 0.5);
-              this.particles.burst(zx, 1.2, zz, 0xff0055, 32, 12);
-              this.addTrauma(0.65);
-              if (distToPlayer <= 5.9 && ps.invulnTimer <= 0) {
-                this.damagePlayer(Math.round(z.damage * 1.25));
+              const slamR = z.kind === 'boss' ? 5.6 : 3.4;
+              const slamColor = z.kind === 'boss' ? 0xff0055 : 0xef4444;
+              this.spawnFx('ring', zx, zz, 0, 0.9, slamR, slamColor, 0.48);
+              this.particles.burst(zx, 1.2, zz, slamColor, z.kind === 'boss' ? 28 : 16, 10);
+              this.addTrauma(z.kind === 'boss' ? 0.6 : 0.32);
+              if (distToPlayer <= slamR + 0.3 && ps.invulnTimer <= 0) {
+                this.damagePlayer(Math.round(z.damage * (z.kind === 'boss' ? 1.25 : 1.1)));
               }
-              z.attackCd = 1.75;
-              z.state = 'chase';
+              z.attackCd = z.kind === 'boss' ? 1.75 : 1.6;
+              z.state = 'recovery';
+              z.recoveryTimer = z.kind === 'boss' ? 0.65 : 0.55;
             }
           } else {
-            z.attackCd = z.kind === 'brute' ? 1.45 : 1.05;
-            if (distToPlayer <= z.radius + 2.25 && ps.invulnTimer <= 0) {
+            // Shambler quick claw strike
+            if (distToPlayer <= z.radius + 2.05 && ps.invulnTimer <= 0) {
               this.damagePlayer(z.damage);
             }
-            z.state = 'chase';
+            z.attackCd = 1.15;
+            z.state = 'recovery';
+            z.recoveryTimer = 0.38;
           }
         }
-      } else if (z.kind === 'spitter' && distToPlayer < 13.5 && distToPlayer > 4.5 && z.attackCd <= 0) {
+      } else if (
+        (z.kind === 'bloat' || z.kind === 'shrieker') &&
+        distToPlayer < 13.5 &&
+        distToPlayer > 4.2 &&
+        z.attackCd <= 0 &&
+        activeRangedTokens < 1
+      ) {
+        activeRangedTokens++;
         z.state = 'windup';
-        z.windupTimer = 0.42;
-        if (distToPlayer > 0.05) {
-          z.group.rotation.y = Math.atan2(_dirVec.x, _dirVec.z);
-        }
-      } else if (z.kind === 'exploder' && distToPlayer < 2.75) {
+        z.windupTimer = z.kind === 'shrieker' ? 0.58 : 0.52;
+        if (distToPlayer > 0.05) z.group.rotation.y = Math.atan2(_dirVec.x, _dirVec.z);
+      } else if (
+        z.kind === 'stalker' &&
+        distToPlayer >= 2.3 &&
+        distToPlayer <= 6.2 &&
+        z.attackCd <= 0 &&
+        activeMeleeTokens < 2
+      ) {
+        activeMeleeTokens++;
         z.state = 'windup';
-        z.windupTimer = 0.72;
-      } else if (z.kind === 'boss' && distToPlayer < 11.5 && z.attackCd <= 0) {
-        z.bossSkillToggle = !z.bossSkillToggle;
+        z.windupTimer = 0.38;
+        if (distToPlayer > 0.05) z.group.rotation.y = Math.atan2(_dirVec.x, _dirVec.z);
+      } else if (
+        (z.kind === 'husk' || z.kind === 'boss') &&
+        distToPlayer < (z.kind === 'boss' ? 11.0 : 8.0) &&
+        z.attackCd <= 0 &&
+        activeMeleeTokens < 2
+      ) {
+        activeMeleeTokens++;
+        z.bossSkillToggle = distToPlayer > (z.kind === 'boss' ? 4.8 : 3.6);
         z.state = 'windup';
-        // Alternate between close Seismic Slam and mid-range Bull-Rush Charge
-        if (distToPlayer > 5.5) z.bossSkillToggle = true;
-        z.windupTimer = z.bossSkillToggle ? 0.65 : 0.95;
-        if (z.telegraphRing) z.telegraphRing.visible = !z.bossSkillToggle;
-      } else if (distToPlayer < (z.kind === 'brute' ? 2.85 : z.kind === 'boss' ? 3.5 : 2.15)) {
-        if (z.attackCd <= 0) {
-          if (z.kind === 'brute' || z.kind === 'boss') {
-            z.state = 'windup';
-            z.bossSkillToggle = false;
-            z.windupTimer = z.kind === 'boss' ? 0.85 : 0.45;
-          } else {
-            z.attackCd = z.kind === 'runner' ? 0.85 : 1.1;
-            if (ps.invulnTimer <= 0) this.damagePlayer(z.damage);
-          }
-        }
-      } else if (distToPlayer < 42 || z.kind === 'boss') {
+        z.windupTimer = z.bossSkillToggle ? 0.58 : z.kind === 'boss' ? 0.88 : 0.58;
+        if (distToPlayer > 0.05) z.group.rotation.y = Math.atan2(_dirVec.x, _dirVec.z);
+      } else if (
+        distToPlayer < (z.kind === 'husk' ? 2.8 : z.kind === 'boss' ? 3.5 : 2.1) &&
+        z.attackCd <= 0 &&
+        activeMeleeTokens < 2
+      ) {
+        activeMeleeTokens++;
+        z.bossSkillToggle = false;
+        z.state = 'windup';
+        z.windupTimer = z.kind === 'boss' ? 0.85 : z.kind === 'husk' ? 0.55 : 0.32;
+        if (distToPlayer > 0.05) z.group.rotation.y = Math.atan2(_dirVec.x, _dirVec.z);
+      } else if (distToPlayer < 48 || z.kind === 'boss' || this.playerState.wave >= 1) {
         z.state = 'chase';
       } else {
         z.state = 'wander';
@@ -2661,18 +2921,49 @@ export class KidapawanGameEngine {
         }
         const vx = Math.cos(z.wanderAngle);
         const vz = Math.sin(z.wanderAngle);
-        moveSpd = 3.2;
+        moveSpd = 2.6;
         z.group.position.x += vx * moveSpd * dt;
         z.group.position.z += vz * moveSpd * dt;
         z.group.rotation.y = Math.atan2(vx, vz);
       } else if (z.state === 'chase' && distToPlayer > 0.05) {
         _dirVec.divideScalar(distToPlayer);
-        // Spitters keep medium kiting range when too close
-        const retreat = z.kind === 'spitter' && distToPlayer < 6.2 ? -0.65 : 1;
-        moveSpd = z.speed * Math.abs(retreat);
-        z.group.position.x += _dirVec.x * z.speed * retreat * dt;
-        z.group.position.z += _dirVec.z * z.speed * retreat * dt;
-        z.group.rotation.y = Math.atan2(_dirVec.x, _dirVec.z);
+        _tangentVec.set(-_dirVec.z * z.flankSign, 0, _dirVec.x * z.flankSign);
+
+        if (z.kind === 'bloat' || z.kind === 'shrieker') {
+          const prefDist = z.kind === 'bloat' ? 8.5 : 7.0;
+          const radialFactor = distToPlayer < prefDist - 2.2 ? -0.65 : distToPlayer > prefDist + 2.5 ? 1.0 : 0.15;
+          const vx = _dirVec.x * radialFactor + _tangentVec.x * 0.45;
+          const vz = _dirVec.z * radialFactor + _tangentVec.z * 0.45;
+          const vLen = Math.hypot(vx, vz) || 1;
+          moveSpd = effectiveSpeed * (Math.abs(radialFactor) > 0.4 ? 1 : 0.55);
+          z.group.position.x += (vx / vLen) * moveSpd * dt;
+          z.group.position.z += (vz / vLen) * moveSpd * dt;
+          z.group.rotation.y = Math.atan2(_dirVec.x, _dirVec.z);
+        } else if (z.kind === 'stalker') {
+          // Lateral zigzag flanking weave to evade arrows/orbs (35-55 deg)
+          z.flankSwitchTimer -= dt;
+          if (z.flankSwitchTimer <= 0) {
+            z.flankSwitchTimer = 1.1 + Math.random() * 1.1;
+            z.flankSign = -z.flankSign;
+          }
+          const flankBlend = distToPlayer > 3.2 && distToPlayer < 16 ? 0.65 : 0.15;
+          const vx = _dirVec.x + _tangentVec.x * flankBlend;
+          const vz = _dirVec.z + _tangentVec.z * flankBlend;
+          const vLen = Math.hypot(vx, vz) || 1;
+          moveSpd = effectiveSpeed;
+          z.group.position.x += (vx / vLen) * moveSpd * dt;
+          z.group.position.z += (vz / vLen) * moveSpd * dt;
+          z.group.rotation.y = Math.atan2(vx, vz);
+        } else {
+          // Outer Orbit Ring hold if inner melee ring already has 4 attackers (Section 2.1)
+          const holdOuter = distToPlayer > 4.2 && distToPlayer < 6.6 && innerMeleeSlots >= 4 && z.kind !== 'boss';
+          const vx = holdOuter ? _tangentVec.x : _dirVec.x;
+          const vz = holdOuter ? _tangentVec.z : _dirVec.z;
+          moveSpd = holdOuter ? effectiveSpeed * 0.72 : effectiveSpeed;
+          z.group.position.x += vx * moveSpd * dt;
+          z.group.position.z += vz * moveSpd * dt;
+          z.group.rotation.y = Math.atan2(_dirVec.x, _dirVec.z);
+        }
       }
 
       for (let j = i - 1; j >= 0; j--) {
@@ -2692,13 +2983,7 @@ export class KidapawanGameEngine {
         }
       }
 
-      if (moveSpd > 0) {
-        z.walkPhase += dt * (moveSpd * 1.15);
-        const legSwing = Math.sin(z.walkPhase) * 0.5;
-        z.leftLeg.rotation.x = legSwing;
-        z.rightLeg.rotation.x = -legSwing;
-        z.torso.rotation.z = Math.sin(z.walkPhase * 0.5) * 0.07;
-      }
+      updateZombieAnimation(z, dt, moveSpd, this.elapsed);
 
       this.resolveCollisions(z.group.position, z.radius, true);
       z.group.position.y = getGroundElevation(z.group.position.x, z.group.position.z);
@@ -2779,11 +3064,12 @@ export class KidapawanGameEngine {
       };
     });
 
+    const waveDef = this.getCurrentWaveDef(ps.wave);
     const bossEntity = this.zombies.find((z) => z.kind === 'boss' && z.hp > 0) ?? null;
     const activeBoss: ActiveBossHud | null = bossEntity
       ? {
-          name: bossEntity.bossName ?? 'Plague Titan',
-          subtitle: `Wave ${ps.wave} Street Siege`,
+          name: bossEntity.bossName ?? 'Alpha Ironclad Husk',
+          subtitle: `Wave ${ps.wave}/${TOTAL_WAVES} · ${waveDef.name}`,
           hp: Math.max(0, Math.ceil(bossEntity.hp)),
           maxHp: bossEntity.maxHp,
           color: bossEntity.eliteElement ? ELEMENTS[bossEntity.eliteElement].color : '#ff0055',
@@ -2804,6 +3090,11 @@ export class KidapawanGameEngine {
       score: ps.score,
       combo: ps.combo,
       wave: ps.wave,
+      totalWaves: TOTAL_WAVES,
+      waveName: waveDef.name,
+      waveRemaining: this.zombies.length + this.waveReinforcements.length,
+      waveTotal: this.waveTotalCount,
+      waveBreatherSec: Math.max(0, Number(this.waveBreatherTimer.toFixed(1))),
       streetZombies: this.zombies.length,
       inPlaza,
       zoneLabel: this.describeZone(px, pz, inPlaza),
