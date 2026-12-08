@@ -1,5 +1,5 @@
 export type GamePhase = 'title' | 'playing' | 'paused' | 'gameover' | 'victory';
-export type PlayZone = 'park_lobby' | 'combat_zone';
+export type PlayZone = 'park_lobby' | 'combat_zone' | 'pvp_arena';
 
 export type ZombieKind = 'shambler' | 'stalker' | 'bloat' | 'husk' | 'shrieker' | 'boss';
 export type EnemyTier = 'runt' | 'standard' | 'alpha' | 'boss';

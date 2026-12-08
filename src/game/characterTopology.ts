@@ -112,14 +112,12 @@ export class CharacterTopologyBuilder {
     return { idx, w };
   }
 
-  private facetColor(hex: number, jitter: number): [number, number, number] {
+  private facetColor(hex: number, _jitter: number): [number, number, number] {
     _tmpColor.setHex(hex);
     _tmpColor.getHSL(_tmpHsl);
-    const facet = (Math.random() - 0.5) * Math.max(jitter, 0.028) * 2.1;
-    const hueShift = (Math.random() - 0.5) * 0.01;
-    const sat = THREE.MathUtils.clamp(_tmpHsl.s * 1.1 + 0.015, 0, 1);
-    const lit = THREE.MathUtils.clamp(_tmpHsl.l + facet, 0.03, 0.96);
-    _tmpColor.setHSL((_tmpHsl.h + hueShift + 1) % 1, sat, lit);
+    const sat = THREE.MathUtils.clamp(_tmpHsl.s * 1.04 + 0.01, 0, 1);
+    const lit = THREE.MathUtils.clamp(_tmpHsl.l, 0.06, 0.96);
+    _tmpColor.setHSL(_tmpHsl.h, sat, lit);
     return [_tmpColor.r, _tmpColor.g, _tmpColor.b];
   }
 
@@ -446,9 +444,9 @@ export class CharacterTopologyBuilder {
     void headProfile;
     this.addSkinnedLoft({
       bucket: 'skin',
-      radialSegs: 10,
+      radialSegs: 16,
       hex: skinHex,
-      jitter: 0.014,
+      jitter: 0.01,
       rings: headRingsData.map((r) => ({
         center: [headBase.x, headBase.y + r.y, headBase.z + r.zOff],
         rx: r.rx,
@@ -459,18 +457,18 @@ export class CharacterTopologyBuilder {
     });
     void neckPos;
 
-    // 2. Sculpted Nose Bridge & Faceted Ears
-    const nose = new THREE.ConeGeometry(0.022 * h, 0.062 * h, 4, 1);
+    // 2. Soft Sculpted Nose Bridge & Rounded Ears
+    const nose = new THREE.ConeGeometry(0.021 * h, 0.056 * h, 8, 1);
     nose.rotateX(0.45);
-    nose.translate(0, 0.072 * h, 0.142 * h);
-    this.addBoundGeometry('skin', nose, skinHex, [{ bone: 'Head', weight: 1 }], 'Head', 0.012);
+    nose.translate(0, 0.072 * h, 0.141 * h);
+    this.addBoundGeometry('skin', nose, skinHex, [{ bone: 'Head', weight: 1 }], 'Head', 0.0);
 
     for (const s of [1, -1] as const) {
-      const ear = new THREE.CylinderGeometry(0.026 * h, 0.018 * h, 0.058 * h, 5, 1);
-      ear.scale(0.52, 1.0, 0.82);
-      ear.rotateZ(0.18 * s);
-      ear.translate(0.136 * h * s, 0.075 * h, -0.006 * h);
-      this.addBoundGeometry('skin', ear, skinHex, [{ bone: 'Head', weight: 1 }], 'Head', 0.014);
+      const ear = new THREE.SphereGeometry(0.028 * h, 10, 8);
+      ear.scale(0.55, 1.05, 0.8);
+      ear.rotateZ(0.16 * s);
+      ear.translate(0.135 * h * s, 0.075 * h, -0.006 * h);
+      this.addBoundGeometry('skin', ear, skinHex, [{ bone: 'Head', weight: 1 }], 'Head', 0.0);
     }
 
     // 3. Stylized Angular Low-Poly Eyes, Eyelids & Expressive Brows
@@ -559,9 +557,9 @@ export class CharacterTopologyBuilder {
     // Lower Pelvis -> Mid Waist (hipsBucket)
     this.addSkinnedLoft({
       bucket: hipsBucket,
-      radialSegs: 8,
+      radialSegs: 12,
       hex: hipsHex,
-      jitter: 0.024,
+      jitter: 0.015,
       rings: [
         { center: [0, pelvisY, 0], rx: 0.165 * w, rz: 0.132 * w, weights: [{ bone: 'Hips', weight: 1 }] },
         { center: [0, hipsPos.y + 0.02 * h, 0], rx: 0.172 * w, rz: 0.136 * w, weights: [{ bone: 'Hips', weight: 0.88 }, { bone: 'Spine', weight: 0.12 }] },
@@ -572,9 +570,9 @@ export class CharacterTopologyBuilder {
     // 3-loop Waist + Ribcage + Chest (chestBucket)
     this.addSkinnedLoft({
       bucket: chestBucket,
-      radialSegs: 10,
+      radialSegs: 16,
       hex: chestHex,
-      jitter: 0.024,
+      jitter: 0.015,
       rings: [
         { center: [0, waistLowY, 0], rx: 0.148 * w, rz: 0.115 * w, weights: [{ bone: 'Hips', weight: 0.62 }, { bone: 'Spine', weight: 0.38 }] },
         { center: [0, waistMidY, 0], rx: 0.154 * w, rz: 0.118 * w, weights: [{ bone: 'Spine', weight: 0.85 }, { bone: 'Chest', weight: 0.15 }] },
@@ -599,9 +597,9 @@ export class CharacterTopologyBuilder {
 
       this.addSkinnedLoft({
         bucket: chestBucket,
-        radialSegs: 8,
+        radialSegs: 12,
         hex: chestHex,
-        jitter: 0.022,
+        jitter: 0.0,
         rings: [
           { center: [cPos.x, cPos.y, cPos.z], rx: 0.086 * lr, rz: 0.094 * lr, axisX: axX, axisZ: axZ, weights: [{ bone: 'Chest', weight: 0.65 }, { bone: cBone, weight: 0.35 }] },
           { center: [uPos.x, uPos.y, uPos.z], rx: 0.074 * lr, rz: 0.082 * lr, axisX: axX, axisZ: axZ, weights: [{ bone: cBone, weight: 0.45 }, { bone: uBone, weight: 0.55 }] },
@@ -610,13 +608,13 @@ export class CharacterTopologyBuilder {
       });
     }
 
-    // 3-Loop Neck Cylinder (6-sided anatomical cross-section)
+    // 3-Loop Smooth Neck Cylinder (10-sided anatomical cross-section)
     const neckMid = neckPos.clone().lerp(headPos, 0.5);
     this.addSkinnedLoft({
       bucket: 'skin',
-      radialSegs: 6,
+      radialSegs: 10,
       hex: skinHex,
-      jitter: 0.014,
+      jitter: 0.0,
       rings: [
         { center: [neckPos.x, neckPos.y - 0.015 * h, neckPos.z], rx: 0.068 * lr, rz: 0.068 * lr, weights: [{ bone: 'Chest', weight: 0.45 }, { bone: 'Neck', weight: 0.55 }] },
         { center: [neckMid.x, neckMid.y, neckMid.z], rx: 0.056 * lr, rz: 0.058 * lr, weights: [{ bone: 'Neck', weight: 0.8 }, { bone: 'Head', weight: 0.2 }] },
@@ -625,10 +623,10 @@ export class CharacterTopologyBuilder {
     });
 
     if (collarHex !== undefined) {
-      const colGeo = new THREE.TorusGeometry(0.102 * w, 0.026 * h, 5, 10);
+      const colGeo = new THREE.TorusGeometry(0.102 * w, 0.026 * h, 8, 16);
       colGeo.rotateX(Math.PI / 2);
       colGeo.translate(0, 0.215 * h, 0.01);
-      this.addBoundGeometry(collarBucket ?? chestBucket, colGeo, collarHex, [{ bone: 'Chest', weight: 0.85 }, { bone: 'Neck', weight: 0.15 }], 'Chest', 0.02);
+      this.addBoundGeometry(collarBucket ?? chestBucket, colGeo, collarHex, [{ bone: 'Chest', weight: 0.85 }, { bone: 'Neck', weight: 0.15 }], 'Chest', 0.0);
     }
   }
 
@@ -689,12 +687,12 @@ export class CharacterTopologyBuilder {
       const pAboveWrist = this.getBoneWorldPos(fBone, [0, -0.205 * h, 0]);
       const pWrist = this.getBoneWorldPos(handBone, [0, 0, 0]);
 
-      // Upper Arm + 3-Loop Elbow (8-sided shoulder -> 6-sided elbow)
+      // Upper Arm + 3-Loop Elbow (smooth 10-sided cross-section)
       this.addSkinnedLoft({
         bucket: opts.upperBucket,
-        radialSegs: 6,
+        radialSegs: 10,
         hex: opts.upperHex,
-        jitter: 0.022,
+        jitter: 0.0,
         rings: [
           {
             center: [pShoulder.x, pShoulder.y, pShoulder.z],
@@ -794,9 +792,9 @@ export class CharacterTopologyBuilder {
       ];
       this.addSkinnedLoft({
         bucket: opts.foreBucket,
-        radialSegs: opts.bellSleeves ? 8 : 6,
+        radialSegs: opts.bellSleeves ? 12 : 10,
         hex: opts.foreHex,
-        jitter: 0.022,
+        jitter: 0.0,
         rings: foreRings,
       });
 
@@ -832,12 +830,12 @@ export class CharacterTopologyBuilder {
       const pAboveAnkle = this.getBoneWorldPos(shBone, [0, -0.35 * h, 0]);
       const pAnkle = this.getBoneWorldPos(ftBone, [0, 0, 0]);
 
-      // Thigh -> 3-Loop Knee (8-sided top tapering to 6-sided knee)
+      // Thigh -> 3-Loop Knee (smooth 10-sided cross-section)
       this.addSkinnedLoft({
         bucket: opts.thighBucket,
-        radialSegs: 8,
+        radialSegs: 10,
         hex: opts.thighHex,
-        jitter: 0.024,
+        jitter: 0.0,
         rings: [
           { center: [pHipJoint.x, pHipJoint.y, pHipJoint.z], rx: 0.094 * lr, rz: 0.096 * lr, weights: [{ bone: 'Hips', weight: 0.45 }, { bone: thBone, weight: 0.55 }] },
           { center: [pMidThigh.x, pMidThigh.y, pMidThigh.z], rx: 0.084 * lr, rz: 0.088 * lr, weights: [{ bone: thBone, weight: 1 }] },
@@ -868,12 +866,12 @@ export class CharacterTopologyBuilder {
         ],
       });
 
-      // Below-Knee -> Sculpted Calf -> 3-Loop Ankle (6-sided cylindrical cross-section)
+      // Below-Knee -> Sculpted Calf -> 3-Loop Ankle (smooth 10-sided cross-section)
       this.addSkinnedLoft({
         bucket: opts.shinBucket,
-        radialSegs: 6,
+        radialSegs: 10,
         hex: opts.shinHex,
-        jitter: 0.024,
+        jitter: 0.0,
         rings: [
           { center: [pKnee.x, pKnee.y, pKnee.z], rx: 0.064 * lr, rz: 0.068 * lr, weights: [{ bone: thBone, weight: 0.5 }, { bone: shBone, weight: 0.5 }] },
           {
@@ -897,25 +895,24 @@ export class CharacterTopologyBuilder {
 
       // Silhouette Boot Cuff Collar
       if (opts.bootCuffHex !== undefined) {
-        const cuffGeo = new THREE.CylinderGeometry(0.088 * lr, 0.074 * lr, 0.085 * h, 6, 1);
+        const cuffGeo = new THREE.CylinderGeometry(0.088 * lr, 0.074 * lr, 0.085 * h, 10, 1);
         cuffGeo.translate(0, -0.225 * h, 0);
-        this.addBoundGeometry(opts.bootCuffBucket ?? opts.footBucket, cuffGeo, opts.bootCuffHex, [{ bone: shBone, weight: 1 }], shBone, 0.025);
+        this.addBoundGeometry(opts.bootCuffBucket ?? opts.footBucket, cuffGeo, opts.bootCuffHex, [{ bone: shBone, weight: 1 }], shBone, 0.0);
       }
 
-      // Faceted Sculpted Boot (Heel/Instep -> Foot/Toe hinge -> Tapered Toe Cap + Sole)
+      // Smooth Sculpted Storybook Boot (Heel/Instep -> Foot/Toe hinge -> Rounded Toe Cap + Sole)
       const heel = new THREE.BoxGeometry(0.112 * lr, 0.074 * h, 0.142 * h);
       heel.translate(0, -0.036 * h, 0.01 * h);
-      this.addBoundGeometry(opts.footBucket, heel, opts.footHex, [{ bone: ftBone, weight: 0.9 }, { bone: shBone, weight: 0.1 }], ftBone, 0.02);
+      this.addBoundGeometry(opts.footBucket, heel, opts.footHex, [{ bone: ftBone, weight: 0.9 }, { bone: shBone, weight: 0.1 }], ftBone, 0.0);
 
       const soleHeel = new THREE.BoxGeometry(0.122 * lr, 0.024 * h, 0.154 * h);
       soleHeel.translate(0, -0.076 * h, 0.01 * h);
-      this.addBoundGeometry('leather', soleHeel, opts.soleHex ?? 0x1e293b, [{ bone: ftBone, weight: 1 }], ftBone, 0.018);
+      this.addBoundGeometry('leather', soleHeel, opts.soleHex ?? 0x453226, [{ bone: ftBone, weight: 1 }], ftBone, 0.0);
 
-      const toeCap = new THREE.CylinderGeometry(0.044 * lr, 0.062 * lr, 0.105 * h, 6, 1);
-      toeCap.rotateX(Math.PI / 2);
-      toeCap.scale(1.05, 0.68, 1.0);
-      toeCap.translate(0, 0.008 * h, 0.012 * h);
-      this.addBoundGeometry(opts.footBucket, toeCap, opts.footHex, [{ bone: ftBone, weight: 0.35 }, { bone: toeBone, weight: 0.65 }], toeBone, 0.02);
+      const toeCap = new THREE.SphereGeometry(0.062 * lr, 10, 8);
+      toeCap.scale(1.0, 0.68, 1.35);
+      toeCap.translate(0, 0.008 * h, 0.018 * h);
+      this.addBoundGeometry(opts.footBucket, toeCap, opts.footHex, [{ bone: ftBone, weight: 0.35 }, { bone: toeBone, weight: 0.65 }], toeBone, 0.0);
 
       const soleToe = new THREE.BoxGeometry(0.116 * lr, 0.022 * h, 0.108 * h);
       soleToe.translate(0, -0.018 * h, 0.005 * h);
@@ -1006,7 +1003,7 @@ export class CharacterTopologyBuilder {
     lengthScale?: number;
     sides?: number;
   }): void {
-    const { h, w, hex, hemHex, lengthScale = 1.0, sides = 10 } = opts;
+    const { h, w, hex, hemHex, lengthScale = 1.0, sides = 14 } = opts;
     const hipsPos = this.getBoneWorldPos('Hips', [0, -0.02 * h, 0]);
     const len = 0.58 * h * lengthScale;
     const rows = 3;
@@ -1202,11 +1199,15 @@ export class CharacterTopologyBuilder {
       }
       geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(buf.skinIndices, 4));
       geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(buf.skinWeights, 4));
-      if (key === 'skin' || key === 'cloth') {
-        this.applyCreaseAwareSmoothNormals(geo, buf.positions, key === 'skin' ? 0.22 : 0.34);
-      } else {
-        geo.computeVertexNormals();
-      }
+      const creaseCosByBucket: Record<CharacterMatBucket, number> = {
+        skin: -0.35,
+        cloth: -0.15,
+        hair: -0.05,
+        leather: 0.12,
+        armor: 0.25,
+        trim: 0.1,
+      };
+      this.applyCreaseAwareSmoothNormals(geo, buf.positions, creaseCosByBucket[key]);
       geo.computeBoundingSphere();
       registry.trackGeo(geo);
 

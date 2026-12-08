@@ -357,6 +357,16 @@ export function compileCharacterAnimationClips(
   clips[moveset.skills.skill1.animClip] = buildSkillActionClip(rig, moveset.skills.skill1, false);
   clips[moveset.skills.skill2.animClip] = buildSkillActionClip(rig, moveset.skills.skill2, true);
 
+  // Social Plaza Emotes (8 distinct procedural character animations)
+  clips.Emote_wave = buildEmoteWaveClip(rig);
+  clips.Emote_dance = buildEmoteDanceClip(rig);
+  clips.Emote_sit = buildEmoteSitClip(rig);
+  clips.Emote_laugh = buildEmoteLaughClip(rig);
+  clips.Emote_clap = buildEmoteClapClip(rig);
+  clips.Emote_cheer = buildEmoteCheerClip(rig);
+  clips.Emote_bow = buildEmoteBowClip(rig);
+  clips.Emote_point = buildEmotePointClip(rig);
+
   for (const c of Object.values(clips)) {
     c.optimize();
   }
@@ -1395,12 +1405,134 @@ function buildSkillActionClip(
   ]);
 }
 
+function buildEmoteWaveClip(rig: CharacterRig): THREE.AnimationClip {
+  const t = [0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.55];
+  return new THREE.AnimationClip('Emote_wave', 1.55, [
+    makeRelRotTrack(rig, 'UpperArm_R', t, [
+      [0, 0, 0], [-2.5, 0, -0.35], [-2.6, 0, -0.15], [-2.5, 0, -0.45], [-2.6, 0, -0.15], [-2.5, 0, -0.35], [0, 0, 0],
+    ]),
+    makeRelRotTrack(rig, 'Forearm_R', t, [
+      [0, 0, 0], [-0.45, 0, -0.32], [-0.45, 0, 0.36], [-0.45, 0, -0.34], [-0.45, 0, 0.34], [-0.45, 0, -0.2], [0, 0, 0],
+    ]),
+    makeRelRotTrack(rig, 'Head', t, [
+      [0, 0, 0], [-0.05, 0.08, -0.1], [-0.05, 0.08, 0.08], [-0.05, 0.08, -0.1], [-0.05, 0.08, 0.08], [0, 0, 0], [0, 0, 0],
+    ]),
+  ]);
+}
+
+function buildEmoteDanceClip(rig: CharacterRig): THREE.AnimationClip {
+  const t = [0, 0.28, 0.56, 0.84, 1.12];
+  return new THREE.AnimationClip('Emote_dance', 1.12, [
+    makeRelPosTrack(rig, 'Hips', t, [
+      [0, 0, 0], [-0.06, -0.08, 0], [0, 0.04, 0], [0.06, -0.08, 0], [0, 0, 0],
+    ]),
+    makeRelRotTrack(rig, 'Hips', t, [
+      [0, 0, 0], [0, 0.24, 0.08], [0, 0, 0], [0, -0.24, -0.08], [0, 0, 0],
+    ]),
+    makeRelRotTrack(rig, 'Chest', t, [
+      [0, 0, 0], [0.06, -0.2, -0.08], [-0.05, 0, 0], [0.06, 0.2, 0.08], [0, 0, 0],
+    ]),
+    makeRelRotTrack(rig, 'UpperArm_L', t, [
+      [-0.6, 0, 0.3], [-1.75, 0, 0.45], [-0.8, 0, 0.2], [-1.35, 0, 0.5], [-0.6, 0, 0.3],
+    ]),
+    makeRelRotTrack(rig, 'UpperArm_R', t, [
+      [-1.35, 0, -0.5], [-0.8, 0, -0.2], [-1.75, 0, -0.45], [-0.6, 0, -0.3], [-1.35, 0, -0.5],
+    ]),
+    makeRelRotTrack(rig, 'Thigh_L', t, [[0, 0, 0], [-0.36, 0, 0.08], [0, 0, 0], [-0.12, 0, 0], [0, 0, 0]]),
+    makeRelRotTrack(rig, 'Thigh_R', t, [[0, 0, 0], [-0.12, 0, 0], [0, 0, 0], [-0.36, 0, -0.08], [0, 0, 0]]),
+  ]);
+}
+
+function buildEmoteSitClip(rig: CharacterRig): THREE.AnimationClip {
+  const t = [0, 0.8, 1.6];
+  return new THREE.AnimationClip('Emote_sit', 1.6, [
+    makeRelPosTrack(rig, 'Hips', t, [[0, -0.44, 0], [0, -0.46, 0], [0, -0.44, 0]]),
+    makeRelRotTrack(rig, 'Spine', t, [[0.08, 0, 0], [0.11, 0, 0], [0.08, 0, 0]]),
+    makeRelRotTrack(rig, 'Thigh_L', t, [[-1.35, 0.16, 0.12], [-1.35, 0.16, 0.12], [-1.35, 0.16, 0.12]]),
+    makeRelRotTrack(rig, 'Shin_L', t, [[1.15, 0, 0], [1.15, 0, 0], [1.15, 0, 0]]),
+    makeRelRotTrack(rig, 'Thigh_R', t, [[-1.35, -0.16, -0.12], [-1.35, -0.16, -0.12], [-1.35, -0.16, -0.12]]),
+    makeRelRotTrack(rig, 'Shin_R', t, [[1.15, 0, 0], [1.15, 0, 0], [1.15, 0, 0]]),
+    makeRelRotTrack(rig, 'UpperArm_L', t, [[-0.45, 0, 0.12], [-0.42, 0, 0.12], [-0.45, 0, 0.12]]),
+    makeRelRotTrack(rig, 'UpperArm_R', t, [[-0.45, 0, -0.12], [-0.42, 0, -0.12], [-0.45, 0, -0.12]]),
+  ]);
+}
+
+function buildEmoteLaughClip(rig: CharacterRig): THREE.AnimationClip {
+  const t = [0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.25];
+  return new THREE.AnimationClip('Emote_laugh', 1.25, [
+    makeRelRotTrack(rig, 'Chest', t, [
+      [0, 0, 0], [-0.22, 0, 0], [0.08, 0, 0], [-0.24, 0, 0], [0.06, 0, 0], [-0.18, 0, 0], [0, 0, 0],
+    ]),
+    makeRelRotTrack(rig, 'Head', t, [
+      [0, 0, 0], [-0.28, 0, 0.06], [0.06, 0, -0.05], [-0.26, 0, -0.06], [0.05, 0, 0.05], [-0.18, 0, 0], [0, 0, 0],
+    ]),
+    makeRelRotTrack(rig, 'UpperArm_L', t, [
+      [0, 0, 0], [-0.55, 0.4, 0.2], [-0.45, 0.35, 0.18], [-0.55, 0.4, 0.2], [-0.45, 0.35, 0.18], [0, 0, 0], [0, 0, 0],
+    ]),
+    makeRelRotTrack(rig, 'UpperArm_R', t, [
+      [0, 0, 0], [-0.55, -0.4, -0.2], [-0.45, -0.35, -0.18], [-0.55, -0.4, -0.2], [-0.45, -0.35, -0.18], [0, 0, 0], [0, 0, 0],
+    ]),
+  ]);
+}
+
+function buildEmoteClapClip(rig: CharacterRig): THREE.AnimationClip {
+  const t = [0, 0.18, 0.36, 0.54, 0.72, 0.9, 1.08, 1.3];
+  return new THREE.AnimationClip('Emote_clap', 1.3, [
+    makeRelRotTrack(rig, 'UpperArm_L', t, [
+      [0, 0, 0], [-0.95, 0.42, 0.18], [-0.95, 0.12, 0.32], [-0.95, 0.42, 0.18], [-0.95, 0.12, 0.32], [-0.95, 0.42, 0.18], [-0.95, 0.12, 0.32], [0, 0, 0],
+    ]),
+    makeRelRotTrack(rig, 'UpperArm_R', t, [
+      [0, 0, 0], [-0.95, -0.42, -0.18], [-0.95, -0.12, -0.32], [-0.95, -0.42, -0.18], [-0.95, -0.12, -0.32], [-0.95, -0.42, -0.18], [-0.95, -0.12, -0.32], [0, 0, 0],
+    ]),
+    makeRelRotTrack(rig, 'Forearm_L', t, [
+      [0, 0, 0], [-0.75, 0.45, 0], [-0.65, 0.15, 0], [-0.75, 0.45, 0], [-0.65, 0.15, 0], [-0.75, 0.45, 0], [-0.65, 0.15, 0], [0, 0, 0],
+    ]),
+    makeRelRotTrack(rig, 'Forearm_R', t, [
+      [0, 0, 0], [-0.75, -0.45, 0], [-0.65, -0.15, 0], [-0.75, -0.45, 0], [-0.65, -0.15, 0], [-0.75, -0.45, 0], [-0.65, -0.15, 0], [0, 0, 0],
+    ]),
+  ]);
+}
+
+function buildEmoteCheerClip(rig: CharacterRig): THREE.AnimationClip {
+  const t = [0, 0.24, 0.52, 0.8, 1.08, 1.4];
+  return new THREE.AnimationClip('Emote_cheer', 1.4, [
+    makeRelPosTrack(rig, 'Hips', t, [[0, 0, 0], [0, 0.16, 0], [0, 0, 0], [0, 0.14, 0], [0, 0, 0], [0, 0, 0]]),
+    makeRelRotTrack(rig, 'UpperArm_L', t, [
+      [0, 0, 0], [-2.75, 0, 0.28], [-2.4, 0, 0.18], [-2.8, 0, 0.32], [-2.35, 0, 0.16], [0, 0, 0],
+    ]),
+    makeRelRotTrack(rig, 'UpperArm_R', t, [
+      [0, 0, 0], [-2.75, 0, -0.28], [-2.4, 0, -0.18], [-2.8, 0, -0.32], [-2.35, 0, -0.16], [0, 0, 0],
+    ]),
+    makeRelRotTrack(rig, 'Head', t, [[0, 0, 0], [-0.2, 0, 0], [-0.1, 0, 0], [-0.22, 0, 0], [0, 0, 0], [0, 0, 0]]),
+  ]);
+}
+
+function buildEmoteBowClip(rig: CharacterRig): THREE.AnimationClip {
+  const t = [0, 0.35, 0.95, 1.45];
+  return new THREE.AnimationClip('Emote_bow', 1.45, [
+    makeRelRotTrack(rig, 'Spine', t, [[0, 0, 0], [0.52, 0, 0], [0.52, 0, 0], [0, 0, 0]]),
+    makeRelRotTrack(rig, 'Chest', t, [[0, 0, 0], [0.44, 0, 0], [0.44, 0, 0], [0, 0, 0]]),
+    makeRelRotTrack(rig, 'Head', t, [[0, 0, 0], [0.24, 0, 0], [0.24, 0, 0], [0, 0, 0]]),
+    makeRelRotTrack(rig, 'UpperArm_R', t, [[0, 0, 0], [-0.45, -0.55, -0.15], [-0.45, -0.55, -0.15], [0, 0, 0]]),
+  ]);
+}
+
+function buildEmotePointClip(rig: CharacterRig): THREE.AnimationClip {
+  const t = [0, 0.22, 0.95, 1.3];
+  return new THREE.AnimationClip('Emote_point', 1.3, [
+    makeRelRotTrack(rig, 'Chest', t, [[0, 0, 0], [0.06, -0.16, 0], [0.06, -0.16, 0], [0, 0, 0]]),
+    makeRelRotTrack(rig, 'UpperArm_R', t, [[0, 0, 0], [-1.52, -0.08, -0.04], [-1.52, -0.08, -0.04], [0, 0, 0]]),
+    makeRelRotTrack(rig, 'Forearm_R', t, [[0, 0, 0], [-0.08, 0, 0], [-0.08, 0, 0], [0, 0, 0]]),
+  ]);
+}
+
 export class CharacterRigAnimator {
   public readonly rig: CharacterRig;
   public readonly mixer: THREE.AnimationMixer;
   private activeAction: THREE.AnimationAction | null = null;
   private activeClipName = '';
   private oneShotRemaining = 0;
+  private loopingEmote: string | null = null;
   private elapsed = 0;
 
   constructor(rig: CharacterRig) {
@@ -1437,6 +1569,7 @@ export class CharacterRigAnimator {
   }
 
   public playOneShot(clipName: string, targetDurationSec?: number): void {
+    this.loopingEmote = null;
     const clip = this.rig.clips[clipName];
     if (!clip) return;
     const scale =
@@ -1444,14 +1577,36 @@ export class CharacterRigAnimator {
     this.play(clipName, 0.035, false, THREE.MathUtils.clamp(scale, 0.55, 2.8));
   }
 
+  public playEmote(emote: string): void {
+    const clipName = `Emote_${emote}`;
+    const clip = this.rig.clips[clipName];
+    if (!clip) return;
+    if (emote === 'sit' || emote === 'dance') {
+      this.loopingEmote = clipName;
+      this.oneShotRemaining = 0;
+      this.play(clipName, 0.14, true, 1.0);
+    } else {
+      this.loopingEmote = null;
+      this.play(clipName, 0.1, false, 1.0);
+    }
+  }
+
+  public clearEmote(): void {
+    this.loopingEmote = null;
+  }
+
   public update(deltaSec: number, planarSpeed = 0, isDashing = false): void {
     this.elapsed += deltaSec;
+
+    if (planarSpeed > 0.55 || isDashing) {
+      this.loopingEmote = null;
+    }
 
     if (this.oneShotRemaining > 0) {
       this.oneShotRemaining -= deltaSec;
     }
 
-    if (this.oneShotRemaining <= 0) {
+    if (this.oneShotRemaining <= 0 && !this.loopingEmote) {
       if (isDashing) {
         this.play('Dash', 0.05, true, 1.0);
       } else if (planarSpeed > 5.8) {

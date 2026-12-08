@@ -106,6 +106,16 @@ export async function signOutAccount(): Promise<void> {
   await signOut(auth);
 }
 
+export async function getFirebaseIdToken(): Promise<string | null> {
+  const user = auth.currentUser;
+  if (!user) return null;
+  try {
+    return await user.getIdToken();
+  } catch {
+    return null;
+  }
+}
+
 function sanitizeDisplayName(raw?: string | null): string {
   const stripped = (raw ?? 'Kidapawan Vanguard').replace(/@.*/, '').replace(/[^\w\s\-'.]/g, '').trim();
   const safe = stripped.slice(0, 80);
@@ -127,6 +137,10 @@ export interface CloudLoadedData {
   accessibility: AccessibilitySettings;
   existsInCloud: boolean;
   updatedAtMs: number;
+  pvpRating: number;
+  pvpWins: number;
+  pvpLosses: number;
+  friendUids: string[];
 }
 
 /**
@@ -213,6 +227,12 @@ export async function loadCloudUserProfile(user: User): Promise<CloudLoadedData 
       },
       existsInCloud: true,
       updatedAtMs: updatedTs,
+      pvpRating: typeof data.pvpRating === 'number' ? Math.max(0, Math.round(data.pvpRating)) : 400,
+      pvpWins: typeof data.pvpWins === 'number' ? Math.max(0, Math.round(data.pvpWins)) : 0,
+      pvpLosses: typeof data.pvpLosses === 'number' ? Math.max(0, Math.round(data.pvpLosses)) : 0,
+      friendUids: Array.isArray(data.friendUids)
+        ? (data.friendUids.filter((u): u is string => typeof u === 'string').slice(0, 100))
+        : [],
     };
   } catch (err) {
     handleFirestoreError(err, OperationType.GET, userPath);
@@ -225,7 +245,8 @@ function buildUserProfilePayload(
   rpg: RpgState,
   bestScore: number,
   bestWave: number,
-  accessibility: AccessibilitySettings
+  accessibility: AccessibilitySettings,
+  pvpStats?: { pvpRating: number; pvpWins: number; pvpLosses: number; friendUids: string[] }
 ) {
   const sortedArtifacts = [...rpg.artifacts]
     .sort((a, b) => b.rarity - a.rarity || b.level - a.level)
@@ -260,6 +281,10 @@ function buildUserProfilePayload(
     achievements: rpg.achievements,
     shakeStrength: Math.max(0, Math.min(1, accessibility.shakeStrength)),
     reducedMotion: Boolean(accessibility.reducedMotion),
+    pvpRating: Math.max(0, Math.min(10000, Math.round(pvpStats?.pvpRating ?? 400))),
+    pvpWins: Math.max(0, Math.min(100000, Math.round(pvpStats?.pvpWins ?? 0))),
+    pvpLosses: Math.max(0, Math.min(100000, Math.round(pvpStats?.pvpLosses ?? 0))),
+    friendUids: (pvpStats?.friendUids ?? []).slice(0, 100),
   };
 }
 
@@ -272,10 +297,11 @@ export async function saveCloudUserProfile(
   bestScore: number,
   bestWave: number,
   accessibility: AccessibilitySettings,
-  existsInCloud: boolean
+  existsInCloud: boolean,
+  pvpStats?: { pvpRating: number; pvpWins: number; pvpLosses: number; friendUids: string[] }
 ): Promise<boolean> {
   const userPath = `users/${user.uid}`;
-  const payload = buildUserProfilePayload(user, rpg, bestScore, bestWave, accessibility);
+  const payload = buildUserProfilePayload(user, rpg, bestScore, bestWave, accessibility, pvpStats);
 
   try {
     if (!existsInCloud) {
@@ -354,3 +380,111 @@ export async function saveCloudBuildPreset(
     handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
+
+export async function upsertPublicProfile(
+  user: User,
+  info: {
+    servantClass: string;
+    element: string;
+    masteryRank: number;
+    pvpRating: number;
+    pvpWins: number;
+    pvpLosses: number;
+  }
+): Promise<void> {
+  const path = `publicProfiles/${user.uid}`;
+  const ref = doc(db, 'publicProfiles', user.uid);
+  const body = {
+    ownerId: user.uid,
+    displayName: sanitizeDisplayName(user.displayName).slice(0, 40),
+    servantClass: String(info.servantClass).slice(0, 24),
+    element: String(info.element).slice(0, 24),
+    masteryRank: Math.max(1, Math.min(50, Math.round(info.masteryRank))),
+    pvpRating: Math.max(0, Math.min(10000, Math.round(info.pvpRating))),
+    pvpWins: Math.max(0, Math.min(100000, Math.round(info.pvpWins))),
+    pvpLosses: Math.max(0, Math.min(100000, Math.round(info.pvpLosses))),
+  };
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        ...body,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const { ownerId: _o, ...mutable } = body;
+      await updateDoc(ref, {
+        ...mutable,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export interface StoredPvpMatchRecord {
+  matchId: string;
+  winnerUid: string;
+  winnerName: string;
+  loserUid: string;
+  loserName: string;
+  reason: 'knockout_boundary' | 'knockout_hp' | 'forfeit_disconnect';
+  durationSec: number;
+  winnerDelta: number;
+  loserDelta: number;
+  timestamp: number;
+}
+
+export async function recordPvpMatchHistory(record: StoredPvpMatchRecord): Promise<void> {
+  const path = `pvpHistory/${record.matchId}`;
+  try {
+    await setDoc(doc(db, 'pvpHistory', record.matchId), {
+      matchId: record.matchId,
+      participants: [record.winnerUid, record.loserUid],
+      winnerUid: record.winnerUid,
+      winnerName: record.winnerName.slice(0, 40),
+      loserUid: record.loserUid,
+      loserName: record.loserName.slice(0, 40),
+      reason: record.reason,
+      durationSec: Math.max(1, Math.min(3600, Math.round(record.durationSec))),
+      winnerDelta: Math.max(0, Math.min(200, Math.round(record.winnerDelta))),
+      loserDelta: Math.max(-200, Math.min(0, Math.round(record.loserDelta))),
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function loadMyPvpHistory(uid: string): Promise<StoredPvpMatchRecord[]> {
+  const path = 'pvpHistory';
+  try {
+    const snap = await getDocs(
+      query(collection(db, path), where('participants', 'array-contains', uid), limit(20))
+    );
+    return snap.docs
+      .map((d) => {
+        const data = d.data() as Record<string, unknown>;
+        const ts = data.createdAt instanceof Timestamp ? data.createdAt.toMillis() : Date.now();
+        return {
+          matchId: String(data.matchId ?? d.id),
+          winnerUid: String(data.winnerUid ?? ''),
+          winnerName: String(data.winnerName ?? 'Winner'),
+          loserUid: String(data.loserUid ?? ''),
+          loserName: String(data.loserName ?? 'Challenger'),
+          reason: (data.reason as StoredPvpMatchRecord['reason']) ?? 'knockout_boundary',
+          durationSec: Number(data.durationSec ?? 1),
+          winnerDelta: Number(data.winnerDelta ?? 0),
+          loserDelta: Number(data.loserDelta ?? 0),
+          timestamp: ts,
+        };
+      })
+      .sort((a, b) => b.timestamp - a.timestamp);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+    return [];
+  }
+}
+

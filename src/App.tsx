@@ -31,14 +31,35 @@ import { ClassEmblem } from './components/GameEmblems';
 import { ItemArtwork } from './components/ItemArtwork';
 import { TitleSelectionStage } from './components/TitleSelectionStage';
 import { TouchControls } from './components/TouchControls';
+import { PlazaOverlay } from './components/multiplayer/PlazaOverlay';
+import { PvPArenaHUD, PvPMatchResultsModal, PvPWagerModal } from './components/pvp/PvPModals';
 import {
+  StoredPvpMatchRecord,
+  getFirebaseIdToken,
   loadCloudUserProfile,
+  loadMyPvpHistory,
+  recordPvpMatchHistory,
   saveCloudBuildPreset,
   saveCloudUserProfile,
   signInWithGoogle,
   signOutAccount,
   subscribeAuth,
+  upsertPublicProfile,
 } from './firebase';
+import { ConnectionStatus, MultiplayerClient } from './multiplayer/MultiplayerClient';
+import {
+  ChatMessage,
+  EmoteId,
+  FriendEntry,
+  FriendRequestEntry,
+  MAX_PLAZA_PLAYERS,
+  PartyInvitePayload,
+  PartyState,
+  PlayerProfileSyncPayload,
+  PvpMatchResult,
+  PvpSessionState,
+  RemotePlayerState,
+} from './multiplayer/protocol';
 import {
   AccessibilitySettings,
   DEFAULT_GAMEPLAY_ZOOM,
@@ -235,17 +256,64 @@ function GameViewport() {
   const cloudDocExistsRef = useRef(false);
   const lastCloudFingerprintRef = useRef('');
 
+  // Multiplayer Plaza (15-player strict server) & 1v1 Sky Arena Betting PvP state
+  const mpClientRef = useRef<MultiplayerClient | null>(null);
+  const [mpStatus, setMpStatus] = useState<ConnectionStatus>('disconnected');
+  const [mpStatusDetail, setMpStatusDetail] = useState<string | null>(null);
+  const [mpSelfUid, setMpSelfUid] = useState<string | null>(null);
+  const [mpOnlineCount, setMpOnlineCount] = useState(0);
+  const [mpMaxPlayers, setMpMaxPlayers] = useState(MAX_PLAZA_PLAYERS);
+  const [mpPlayers, setMpPlayers] = useState<RemotePlayerState[]>([]);
+  const [mpChat, setMpChat] = useState<ChatMessage[]>([]);
+  const [mpFriends, setMpFriends] = useState<FriendEntry[]>([]);
+  const [mpFriendRequests, setMpFriendRequests] = useState<FriendRequestEntry[]>([]);
+  const [mpParty, setMpParty] = useState<PartyState | null>(null);
+  const [pendingPartyInvite, setPendingPartyInvite] = useState<PartyInvitePayload | null>(null);
+  const [pendingPlazaInvite, setPendingPlazaInvite] = useState<{ fromUid: string; fromName: string } | null>(null);
+  const [selectedRemoteUid, setSelectedRemoteUid] = useState<string | null>(null);
+  const [blockedUids, setBlockedUids] = useState<Set<string>>(() => new Set());
+  const [mutedUids, setMutedUids] = useState<Set<string>>(() => new Set());
+  const [mpNotice, setMpNotice] = useState<{ level: 'info' | 'warn' | 'error'; message: string } | null>(null);
+  const [lockedItemIds, setLockedItemIds] = useState<Set<string>>(() => new Set());
+  const [pvpSession, setPvpSession] = useState<PvpSessionState | null>(null);
+  const [pvpMatchResult, setPvpMatchResult] = useState<PvpMatchResult | null>(null);
+  const [pvpRating, setPvpRating] = useState(400);
+  const [pvpWins, setPvpWins] = useState(0);
+  const [pvpLosses, setPvpLosses] = useState(0);
+  const [savedFriendUids, setSavedFriendUids] = useState<string[]>([]);
+  const [pvpHistory, setPvpHistory] = useState<StoredPvpMatchRecord[]>([]);
+
+  const mpSelfUidRef = useRef<string | null>(null);
+  mpSelfUidRef.current = mpSelfUid;
+  const mpNoticeTimerRef = useRef<number | null>(null);
+  const prevPvpPhaseRef = useRef<string | null>(null);
+
+  const showMpNotice = useCallback((level: 'info' | 'warn' | 'error', message: string) => {
+    setMpNotice({ level, message });
+    if (mpNoticeTimerRef.current !== null) clearTimeout(mpNoticeTimerRef.current);
+    mpNoticeTimerRef.current = window.setTimeout(() => setMpNotice(null), 4200);
+  }, []);
+
   useEffect(() => {
     const unsub = subscribeAuth(async (user) => {
       setAuthUser(user);
       if (!user) {
         cloudDocExistsRef.current = false;
         setCloudSyncStatus('idle');
+        mpClientRef.current?.disconnect();
+        setMpSelfUid(null);
+        setMpPlayers([]);
+        setPvpSession(null);
+        engineRef.current?.clearRemotePlayers();
         return;
       }
       setCloudSyncStatus('syncing');
       try {
-        const loaded = await loadCloudUserProfile(user);
+        const [loaded, hist] = await Promise.all([
+          loadCloudUserProfile(user),
+          loadMyPvpHistory(user.uid),
+        ]);
+        setPvpHistory(hist);
         if (loaded) {
           cloudDocExistsRef.current = true;
           const localTs = rpgRef.current.updatedAtMs ?? 0;
@@ -255,6 +323,10 @@ function GameViewport() {
             setBestWave((cur) => Math.max(cur, loaded.bestWave));
             setAccessibility(loaded.accessibility);
           }
+          setPvpRating(loaded.pvpRating);
+          setPvpWins(loaded.pvpWins);
+          setPvpLosses(loaded.pvpLosses);
+          setSavedFriendUids(loaded.friendUids);
           setCloudSyncStatus('synced');
         } else {
           cloudDocExistsRef.current = false;
@@ -275,6 +347,10 @@ function GameViewport() {
       bestScore,
       bestWave,
       accessibility,
+      pvpRating,
+      pvpWins,
+      pvpLosses,
+      savedFriendUids,
     });
     if (fingerprint === lastCloudFingerprintRef.current) return;
 
@@ -287,8 +363,17 @@ function GameViewport() {
           bestScore,
           bestWave,
           accessibility,
-          cloudDocExistsRef.current
+          cloudDocExistsRef.current,
+          { pvpRating, pvpWins, pvpLosses, friendUids: savedFriendUids }
         );
+        void upsertPublicProfile(authUser, {
+          servantClass,
+          element,
+          masteryRank: rpg.masteryRank,
+          pvpRating,
+          pvpWins,
+          pvpLosses,
+        });
         cloudDocExistsRef.current = true;
         lastCloudFingerprintRef.current = fingerprint;
         setCloudSyncStatus('synced');
@@ -298,7 +383,7 @@ function GameViewport() {
     }, 1800);
 
     return () => clearTimeout(timer);
-  }, [authUser, rpg, bestScore, bestWave, accessibility]);
+  }, [authUser, rpg, bestScore, bestWave, accessibility, pvpRating, pvpWins, pvpLosses, savedFriendUids, servantClass, element]);
 
   const handleSignInGoogle = useCallback(async () => {
     try {
@@ -310,11 +395,256 @@ function GameViewport() {
 
   const handleSignOut = useCallback(async () => {
     try {
+      mpClientRef.current?.disconnect();
       await signOutAccount();
     } catch {
       // ignore sign-out error
     }
   }, []);
+
+  const buildMpProfilePayload = useCallback((): PlayerProfileSyncPayload => {
+    const curRpg = rpgRef.current;
+    const loadoutNow: Loadout = { servantClass, element };
+    const st = computeStats(curRpg, loadoutNow);
+    const eqWepId = curRpg.equippedWeapon;
+    const eqWep = curRpg.weapons.find((w) => w.id === eqWepId) ?? curRpg.weapons[0];
+    const eqArtIds = Object.values(curRpg.equippedArtifacts).filter((id): id is string => Boolean(id));
+    const eqArts = eqArtIds
+      .map((id) => curRpg.artifacts.find((a) => a.id === id))
+      .filter((a): a is NonNullable<typeof a> => Boolean(a));
+    const equippedItemIds = [...(eqWep ? [eqWep.id] : []), ...eqArtIds];
+
+    return {
+      username: (authUser?.displayName || 'Hunter').slice(0, 20),
+      servantClass,
+      element,
+      level: Math.max(1, curRpg.masteryRank),
+      hp: Math.round(st.hp),
+      maxHp: Math.round(st.hp),
+      pvpRating,
+      pvpWins,
+      pvpLosses,
+      equipment: {
+        weaponName: eqWep?.name ?? 'Iron Blade',
+        weaponRarity: eqWep?.rarity ?? 1,
+        weaponLevel: eqWep?.level ?? 1,
+        artifactCount: eqArts.length,
+        artifactSummary: eqArts.map((a) => ({
+          slot: a.slot,
+          name: a.name,
+          rarity: a.rarity,
+          level: a.level,
+        })),
+        atk: Math.round(st.atk),
+        hp: Math.round(st.hp),
+        def: Math.round(st.def),
+        critRate: Number(st.critRate.toFixed(3)),
+      },
+      equippedItemIds,
+      inventoryItems: [...curRpg.weapons, ...curRpg.artifacts],
+    };
+  }, [authUser, servantClass, element, pvpRating, pvpWins, pvpLosses]);
+
+  const buildMpProfileRef = useRef(buildMpProfilePayload);
+  buildMpProfileRef.current = buildMpProfilePayload;
+  const savedFriendsRef = useRef(savedFriendUids);
+  savedFriendsRef.current = savedFriendUids;
+
+  // Initialize authoritative MultiplayerClient once
+  useEffect(() => {
+    const client = new MultiplayerClient({
+      onStatusChange: (st, detail) => {
+        setMpStatus(st);
+        setMpStatusDetail(detail ?? null);
+        if (st === 'disconnected') {
+          setMpPlayers([]);
+          engineRef.current?.clearRemotePlayers();
+        }
+      },
+      onWelcome: (w) => {
+        setMpSelfUid(w.selfUid);
+        setMpOnlineCount(w.onlineCount);
+        setMpMaxPlayers(w.maxPlayers);
+        setMpPlayers(w.players);
+        setMpChat(w.chatHistory);
+        setMpFriends(w.friends);
+        setMpFriendRequests(w.friendRequests);
+        setMpParty(w.party);
+        setLockedItemIds(new Set(w.lockedItemIds));
+        setPvpSession(w.activePvp);
+        engineRef.current?.syncRemotePlayers(w.players, w.selfUid);
+      },
+      onPlazaSnapshot: (onlineCount, maxPlayers, players) => {
+        setMpOnlineCount(onlineCount);
+        setMpMaxPlayers(maxPlayers);
+        setMpPlayers(players);
+        engineRef.current?.syncRemotePlayers(players, mpSelfUidRef.current);
+      },
+      onPlayerJoined: (player, onlineCount) => {
+        setMpOnlineCount(onlineCount);
+        setMpPlayers((prev) => {
+          const next = [...prev.filter((p) => p.uid !== player.uid), player];
+          engineRef.current?.syncRemotePlayers(next, mpSelfUidRef.current);
+          return next;
+        });
+      },
+      onPlayerLeft: (uid, onlineCount) => {
+        setMpOnlineCount(onlineCount);
+        setMpPlayers((prev) => {
+          const next = prev.filter((p) => p.uid !== uid);
+          engineRef.current?.syncRemotePlayers(next, mpSelfUidRef.current);
+          return next;
+        });
+      },
+      onPlayerEmote: (uid, emote, seq) => {
+        engineRef.current?.triggerRemoteEmote(uid, emote, seq);
+      },
+      onChatMessage: (msg) => {
+        setMpChat((prev) => [...prev.slice(-79), msg]);
+      },
+      onFriendsUpdate: (friends, reqs) => {
+        setMpFriends(friends);
+        setMpFriendRequests(reqs);
+        setSavedFriendUids(friends.map((f) => f.uid));
+      },
+      onPlazaInvite: (fromUid, fromName) => {
+        setPendingPlazaInvite({ fromUid, fromName });
+      },
+      onPartyUpdate: (party) => setMpParty(party),
+      onPartyInvite: (invite) => setPendingPartyInvite(invite),
+      onLockedItemsUpdate: (ids) => setLockedItemIds(new Set(ids)),
+      onPvpSessionUpdate: (session) => {
+        setPvpSession(session);
+        const selfUid = mpSelfUidRef.current;
+        if (session && selfUid && (session.phase === 'countdown' || session.phase === 'fighting' || session.phase === 'paused_disconnect')) {
+          const wasInArena =
+            prevPvpPhaseRef.current === 'countdown' ||
+            prevPvpPhaseRef.current === 'fighting' ||
+            prevPvpPhaseRef.current === 'paused_disconnect';
+          if (!wasInArena) {
+            const oppUid = session.challengerUid === selfUid ? session.targetUid : session.challengerUid;
+            setMenu(null);
+            setFountainOpen(false);
+            setBountyOpen(false);
+            setSelectedRemoteUid(null);
+            engineRef.current?.enterPvpArena(session.matchId, selfUid, oppUid, session.combatants);
+          } else {
+            engineRef.current?.updatePvpArenaTick({
+              matchId: session.matchId,
+              phase: session.phase,
+              combatants: session.combatants,
+            });
+          }
+        }
+        prevPvpPhaseRef.current = session?.phase ?? null;
+      },
+      onPvpArenaTick: (tick) => {
+        engineRef.current?.updatePvpArenaTick(tick);
+        setPvpSession((prev) =>
+          prev && prev.matchId === tick.matchId
+            ? {
+                ...prev,
+                phase: tick.phase,
+                countdownRemaining: tick.countdownRemaining,
+                pauseRemaining: tick.pauseRemaining,
+                disconnectedUid: tick.disconnectedUid,
+                combatants: tick.combatants,
+              }
+            : prev
+        );
+      },
+      onPvpCombatEvent: (evt) => {
+        engineRef.current?.applyPvpCombatEvent(evt);
+      },
+      onPvpMatchResult: (result) => {
+        const selfUid = mpSelfUidRef.current;
+        setPvpMatchResult(result);
+        setPvpSession(null);
+        prevPvpPhaseRef.current = null;
+        engineRef.current?.exitPvpArenaToPlaza();
+
+        // Atomic client-side RPG inventory reconciliation + PvP rating update
+        if (selfUid) {
+          const isWinner = result.winnerUid === selfUid;
+          setPvpRating(isWinner ? result.winnerNewRating : result.loserNewRating);
+          if (isWinner) setPvpWins((w) => w + 1);
+          else setPvpLosses((l) => l + 1);
+
+          setRpg((prev) => {
+            if (isWinner) {
+              const weapons = [...prev.weapons];
+              const artifacts = [...prev.artifacts];
+              for (const wItem of result.wonItems) {
+                const raw = wItem.rawItem;
+                if (raw.kind === 'weapon' && !weapons.some((w) => w.id === raw.id)) {
+                  weapons.push(raw);
+                } else if (raw.kind === 'artifact' && !artifacts.some((a) => a.id === raw.id)) {
+                  artifacts.push(raw);
+                }
+              }
+              return { ...prev, weapons, artifacts, updatedAtMs: Date.now() };
+            } else if (result.lostItemId) {
+              return {
+                ...prev,
+                weapons: prev.weapons.filter((w) => w.id !== result.lostItemId),
+                artifacts: prev.artifacts.filter((a) => a.id !== result.lostItemId),
+                updatedAtMs: Date.now(),
+              };
+            }
+            return prev;
+          });
+
+          const rec: StoredPvpMatchRecord = {
+            matchId: result.matchId,
+            winnerUid: result.winnerUid,
+            winnerName: result.winnerName,
+            loserUid: result.loserUid,
+            loserName: result.loserName,
+            reason: result.reason,
+            durationSec: result.durationSec,
+            winnerDelta: result.winnerDelta,
+            loserDelta: result.loserDelta,
+            timestamp: result.timestamp,
+          };
+          setPvpHistory((prev) => [rec, ...prev.filter((r) => r.matchId !== rec.matchId)].slice(0, 20));
+          if (isWinner) {
+            void recordPvpMatchHistory(rec);
+          }
+        }
+      },
+      onNotice: (level, message) => {
+        showMpNotice(level, message);
+      },
+    });
+    mpClientRef.current = client;
+    return () => {
+      client.disconnect();
+      mpClientRef.current = null;
+    };
+  }, [showMpNotice]);
+
+  // Auto-connect to the Shared Multiplayer Plaza once signed in & playing
+  const handleConnectPlaza = useCallback(() => {
+    if (!authUser) return;
+    mpClientRef.current?.connect(
+      () => getFirebaseIdToken(),
+      () => buildMpProfileRef.current(),
+      () => savedFriendsRef.current
+    );
+  }, [authUser]);
+
+  useEffect(() => {
+    if (phase === 'playing' && authUser && mpStatus === 'disconnected') {
+      handleConnectPlaza();
+    }
+  }, [phase, authUser, mpStatus, handleConnectPlaza]);
+
+  // Sync loadout/inventory changes to Plaza server whenever connected
+  useEffect(() => {
+    if (mpStatus === 'connected') {
+      mpClientRef.current?.sendProfileSync(buildMpProfilePayload());
+    }
+  }, [mpStatus, rpg, servantClass, element, buildMpProfilePayload]);
 
   useEffect(() => {
     return () => {
@@ -543,7 +873,11 @@ function GameViewport() {
             setFountainOpen(true);
           },
           onZoneChange: (zone) => {
-            if (zone !== 'park_lobby') {
+            if (zone === 'park_lobby') {
+              mpClientRef.current?.sendZoneStatus('plaza');
+              setWaveClearNotice(null);
+            } else if (zone === 'combat_zone') {
+              mpClientRef.current?.sendZoneStatus('combat_zone');
               setFountainOpen(false);
               setWaveClearNotice(null);
               if (!activeEventRef.current) {
@@ -556,8 +890,39 @@ function GameViewport() {
                 });
               }
             } else {
+              setFountainOpen(false);
               setWaveClearNotice(null);
             }
+          },
+          onSelectRemotePlayer: (uid) => {
+            setSelectedRemoteUid(uid);
+          },
+          onLocalMove: (m) => {
+            mpClientRef.current?.sendMoveThrottled(
+              m.x,
+              m.y,
+              m.z,
+              m.rotY,
+              m.speed,
+              m.isDashing,
+              m.animState,
+              m.hp,
+              m.maxHp
+            );
+          },
+          onPvpMove: (m) => {
+            mpClientRef.current?.sendPvpMoveThrottled(
+              m.matchId,
+              m.x,
+              m.z,
+              m.rotY,
+              m.speed,
+              m.isDashing,
+              m.animState
+            );
+          },
+          onPvpAction: (a) => {
+            mpClientRef.current?.sendPvpAction(a.matchId, a.kind, a.facingX, a.facingZ, a.chainIdx);
           },
           onKill: (info) => {
             setRpg((prev) => {
@@ -1556,10 +1921,119 @@ function GameViewport() {
           cloudSyncStatus={cloudSyncStatus}
           onSignInGoogle={handleSignInGoogle}
           onSignOut={handleSignOut}
+          lockedItemIds={lockedItemIds}
           onPresetSaved={(preset: BuildPreset) => {
             if (authUser) {
               void saveCloudBuildPreset(authUser, preset);
             }
+          }}
+        />
+      )}
+
+      {/* Multiplayer Plaza Social HUD (Safe Zone, strict 15-player single instance) */}
+      {phase === 'playing' && hud.activeZone === 'park_lobby' && !menu && !fountainOpen && !bountyOpen && (
+        <PlazaOverlay
+          isSignedIn={Boolean(authUser)}
+          selfUid={mpSelfUid}
+          status={mpStatus}
+          statusDetail={mpStatusDetail}
+          onlineCount={mpOnlineCount}
+          maxPlayers={mpMaxPlayers}
+          players={mpPlayers}
+          chatMessages={mpChat}
+          friends={mpFriends}
+          friendRequests={mpFriendRequests}
+          party={mpParty}
+          pendingPartyInvite={pendingPartyInvite}
+          pendingPlazaInvite={pendingPlazaInvite}
+          selectedPlayerUid={selectedRemoteUid}
+          blockedUids={blockedUids}
+          mutedUids={mutedUids}
+          pvpRating={pvpRating}
+          pvpWins={pvpWins}
+          pvpLosses={pvpLosses}
+          pvpHistory={pvpHistory}
+          notice={mpNotice}
+          onSignInGoogle={handleSignInGoogle}
+          onConnectPlaza={handleConnectPlaza}
+          onDisconnectPlaza={() => mpClientRef.current?.disconnect()}
+          onSelectPlayer={setSelectedRemoteUid}
+          onSendChat={(text) => mpClientRef.current?.sendChat(text)}
+          onSendEmote={(emote: EmoteId) => {
+            engineRef.current?.triggerLocalEmote(emote);
+            mpClientRef.current?.sendEmote(emote);
+          }}
+          onFriendRequest={(targetUid) => mpClientRef.current?.send({ type: 'friend_request', targetUid })}
+          onFriendRespond={(requestId, accept) =>
+            mpClientRef.current?.send({ type: 'friend_respond', requestId, accept })
+          }
+          onFriendRemove={(targetUid) => mpClientRef.current?.send({ type: 'friend_remove', targetUid })}
+          onInviteFriendPlaza={(targetUid) =>
+            mpClientRef.current?.send({ type: 'friend_invite_plaza', targetUid })
+          }
+          onPartyCreate={() => mpClientRef.current?.send({ type: 'party_create' })}
+          onPartyInvite={(targetUid) => mpClientRef.current?.send({ type: 'party_invite', targetUid })}
+          onPartyRespond={(partyId, accept) => {
+            setPendingPartyInvite(null);
+            mpClientRef.current?.send({ type: 'party_respond', partyId, accept });
+          }}
+          onPartyLeave={() => mpClientRef.current?.send({ type: 'party_leave' })}
+          onPartyKick={(targetUid) => mpClientRef.current?.send({ type: 'party_kick', targetUid })}
+          onDismissPlazaInvite={() => setPendingPlazaInvite(null)}
+          onChallengePvp={(targetUid) => mpClientRef.current?.send({ type: 'pvp_challenge', targetUid })}
+          onToggleBlock={(uid) =>
+            setBlockedUids((prev) => {
+              const next = new Set(prev);
+              if (next.has(uid)) next.delete(uid);
+              else next.add(uid);
+              return next;
+            })
+          }
+          onToggleMute={(uid) =>
+            setMutedUids((prev) => {
+              const next = new Set(prev);
+              if (next.has(uid)) next.delete(uid);
+              else next.add(uid);
+              return next;
+            })
+          }
+          onReportPlayer={(targetUid, reason) =>
+            mpClientRef.current?.send({ type: 'report_player', targetUid, reason })
+          }
+        />
+      )}
+
+      {/* 1v1 Invitation-Based Betting PvP Modals & Floating Sky Arena HUD */}
+      {phase === 'playing' && pvpSession && mpSelfUid && (pvpSession.phase === 'invited' || pvpSession.phase === 'wagering') && (
+        <PvPWagerModal
+          session={pvpSession}
+          selfUid={mpSelfUid}
+          rpg={rpg}
+          lockedItemIds={lockedItemIds}
+          onRespondInvite={(matchId, accept) =>
+            mpClientRef.current?.send({ type: 'pvp_invite_respond', matchId, accept })
+          }
+          onSelectWager={(matchId, itemId) =>
+            mpClientRef.current?.send({ type: 'pvp_select_wager', matchId, itemId })
+          }
+          onConfirmWager={(matchId, confirmed) =>
+            mpClientRef.current?.send({ type: 'pvp_confirm_wager', matchId, confirmed })
+          }
+          onCancel={(matchId) => mpClientRef.current?.send({ type: 'pvp_cancel', matchId })}
+        />
+      )}
+
+      {phase === 'playing' && hud.activeZone === 'pvp_arena' && pvpSession && mpSelfUid && (
+        <PvPArenaHUD session={pvpSession} selfUid={mpSelfUid} />
+      )}
+
+      {pvpMatchResult && mpSelfUid && (
+        <PvPMatchResultsModal
+          result={pvpMatchResult}
+          selfUid={mpSelfUid}
+          onReturnPlaza={() => {
+            setPvpMatchResult(null);
+            engineRef.current?.exitPvpArenaToPlaza();
           }}
         />
       )}

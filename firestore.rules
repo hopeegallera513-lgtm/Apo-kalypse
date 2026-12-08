@@ -47,7 +47,8 @@ service cloud.firestore {
           'fountainRanks', 'materials', 'equippedWeapon', 'equippedArtifacts',
           'unlockedRunes', 'equippedRunes', 'weapons', 'artifacts', 'dailyQuestDate',
           'dailyQuests', 'catchUpCharges', 'achievements', 'shakeStrength',
-          'reducedMotion', 'createdAt', 'updatedAt'
+          'reducedMotion', 'pvpRating', 'pvpWins', 'pvpLosses', 'friendUids',
+          'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
         && data.ownerId == userId
@@ -81,6 +82,10 @@ service cloud.firestore {
         && data.achievements is map
         && data.shakeStrength is number && data.shakeStrength >= 0 && data.shakeStrength <= 1
         && data.reducedMotion is bool
+        && (!('pvpRating' in data) || (data.pvpRating is number && data.pvpRating >= 0 && data.pvpRating <= 10000))
+        && (!('pvpWins' in data) || (data.pvpWins is number && data.pvpWins >= 0 && data.pvpWins <= 100000))
+        && (!('pvpLosses' in data) || (data.pvpLosses is number && data.pvpLosses >= 0 && data.pvpLosses <= 100000))
+        && (!('friendUids' in data) || (data.friendUids is list && data.friendUids.size() <= 100 && (data.friendUids.size() == 0 || data.friendUids[0] is string)))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -109,6 +114,56 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidPublicProfile(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'displayName', 'servantClass', 'element',
+          'masteryRank', 'pvpRating', 'pvpWins', 'pvpLosses', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'displayName', 'servantClass', 'element',
+          'masteryRank', 'pvpRating', 'pvpWins', 'pvpLosses', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
+        && data.servantClass is string && data.servantClass.size() >= 1 && data.servantClass.size() <= 24
+        && data.element is string && data.element.size() >= 1 && data.element.size() <= 24
+        && data.masteryRank is number && data.masteryRank >= 1 && data.masteryRank <= 50
+        && data.pvpRating is number && data.pvpRating >= 0 && data.pvpRating <= 10000
+        && data.pvpWins is number && data.pvpWins >= 0 && data.pvpWins <= 100000
+        && data.pvpLosses is number && data.pvpLosses >= 0 && data.pvpLosses <= 100000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPvpHistory(data, matchId) {
+      return data.keys().hasAll([
+          'matchId', 'participants', 'winnerUid', 'winnerName', 'loserUid', 'loserName',
+          'reason', 'durationSec', 'winnerDelta', 'loserDelta', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'matchId', 'participants', 'winnerUid', 'winnerName', 'loserUid', 'loserName',
+          'reason', 'durationSec', 'winnerDelta', 'loserDelta', 'createdAt'
+        ])
+        && isValidId(data.matchId)
+        && data.matchId == matchId
+        && data.participants is list
+        && data.participants.size() == 2
+        && isValidId(data.winnerUid)
+        && isValidId(data.loserUid)
+        && data.winnerUid != data.loserUid
+        && data.winnerUid in data.participants
+        && data.loserUid in data.participants
+        && data.winnerName is string && data.winnerName.size() >= 1 && data.winnerName.size() <= 40
+        && data.loserName is string && data.loserName.size() >= 1 && data.loserName.size() <= 40
+        && data.reason in ['knockout_boundary', 'knockout_hp', 'forfeit_disconnect']
+        && data.durationSec is number && data.durationSec >= 1 && data.durationSec <= 3600
+        && data.winnerDelta is number && data.winnerDelta >= 0 && data.winnerDelta <= 200
+        && data.loserDelta is number && data.loserDelta >= -200 && data.loserDelta <= 0
+        && data.createdAt is timestamp;
+    }
+
     // ---- Users Collection (Strict Owner-Only, Zero Blanket List) ----
     match /users/{userId} {
       allow get: if isValidId(userId) && isVerifiedOwner(userId);
@@ -132,7 +187,7 @@ service cloud.firestore {
           'fountainRanks', 'materials', 'equippedWeapon', 'equippedArtifacts',
           'unlockedRunes', 'equippedRunes', 'weapons', 'artifacts', 'dailyQuestDate',
           'dailyQuests', 'catchUpCharges', 'achievements', 'shakeStrength',
-          'reducedMotion', 'updatedAt'
+          'reducedMotion', 'pvpRating', 'pvpWins', 'pvpLosses', 'friendUids', 'updatedAt'
         ]);
 
       allow delete: if false;
@@ -173,6 +228,50 @@ service cloud.firestore {
           && isValidId(presetId)
           && isVerifiedOwner(userId);
       }
+    }
+
+    // ---- Public Non-PII Player Cards (Plaza & PvP Rankings) ----
+    match /publicProfiles/{userId} {
+      allow get: if isValidId(userId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && request.query.limit <= 30;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidPublicProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidPublicProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'servantClass', 'element', 'masteryRank',
+          'pvpRating', 'pvpWins', 'pvpLosses', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // ---- Immutable 1v1 PvP Match History ----
+    match /pvpHistory/{matchId} {
+      allow get: if isValidId(matchId)
+        && isVerifiedUser()
+        && request.auth.uid in existing().participants;
+
+      allow list: if isVerifiedUser()
+        && request.auth.uid in resource.data.participants
+        && request.query.limit <= 25;
+
+      allow create: if isValidId(matchId)
+        && isVerifiedUser()
+        && isValidPvpHistory(incoming(), matchId)
+        && request.auth.uid in incoming().participants
+        && incoming().createdAt == request.time;
+
+      allow update, delete: if false;
     }
   }
 }

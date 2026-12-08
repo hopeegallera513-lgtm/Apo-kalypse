@@ -77,6 +77,7 @@ interface Props {
   onSignInGoogle: () => void;
   onSignOut: () => void;
   onPresetSaved?: (preset: BuildPreset) => void;
+  lockedItemIds?: ReadonlySet<string>;
 }
 
 const stars = (n: number) => '★'.repeat(n);
@@ -124,6 +125,7 @@ export const CharacterMenu: React.FC<Props> = ({
   onSignInGoogle,
   onSignOut,
   onPresetSaved,
+  lockedItemIds,
 }) => {
   const [filter, setFilter] = useState<'weapon' | 'artifact' | 'material'>('weapon');
   const [selected, setSelected] = useState<string | null>(null);
@@ -631,111 +633,120 @@ export const CharacterMenu: React.FC<Props> = ({
                         </ul>
 
                         <div className="mt-3 flex flex-col gap-2">
-                          {isEquipped(rpg, sel.id) ? (
-                            <button
-                              type="button"
-                              className={`${btn} bg-stone-800 text-stone-100`}
-                              onClick={() => onRpg(unequipItem(rpg, sel.id))}
-                            >
-                              Unequip
-                            </button>
+                          {lockedItemIds?.has(sel.id) ? (
+                            <div className="flex items-center justify-center gap-1.5 rounded-lg border border-amber-500/70 bg-amber-950/60 px-3 py-2 text-xs font-bold text-amber-200">
+                              <Lock className="h-3.5 w-3.5 text-amber-400" />
+                              LOCKED IN ACTIVE 1V1 PVP WAGER
+                            </div>
                           ) : (
-                            <button
-                              type="button"
-                              className={`${btn} text-stone-950`}
-                              style={{ backgroundColor: el.color }}
-                              onClick={() => onRpg(equipItem(rpg, sel.id))}
-                            >
-                              {sel.kind === 'weapon' ? 'Equip Weapon' : 'Equip Artifact'}
-                            </button>
-                          )}
-
-                          <button
-                            type="button"
-                            className={`${btn} bg-stone-100 text-stone-950`}
-                            disabled={!inLobby || sel.level >= itemMaxLevel(sel) || rpg.materials.ore < itemLevelCost(sel)}
-                            onClick={() => {
-                              const n = levelUpItem(rpg, sel.id, activeZone);
-                              if (n) {
-                                onRpg(n);
-                                setForgeNote(`Reinforced ${sel.name}!`);
-                              }
-                            }}
-                          >
-                            {!inLobby
-                              ? 'Park Only: Level Up'
-                              : sel.level >= itemMaxLevel(sel)
-                              ? 'Max Level'
-                              : `Reinforce (${itemLevelCost(sel)} Ore)`}
-                          </button>
-
-                          {sel.kind === 'weapon' && (
-                            <button
-                              type="button"
-                              disabled={
-                                !inLobby ||
-                                (sel.awakeningRank ?? 1) >= 5 ||
-                                rpg.materials.awakeningShard < (sel.awakeningRank ?? 1) ||
-                                rpg.materials.ore < (sel.awakeningRank ?? 1) * 4
-                              }
-                              onClick={() => {
-                                const n = awakenWeapon(rpg, sel.id, activeZone);
-                                if (n) {
-                                  onRpg(n);
-                                  setForgeNote(`Awakened ${sel.name} to Rank ${(sel.awakeningRank ?? 1) + 1}!`);
-                                }
-                              }}
-                              className={`${btn} inline-flex items-center justify-center gap-1.5 bg-amber-400 text-stone-950`}
-                            >
-                              <Flame className="h-3.5 w-3.5" />
-                              <span>
-                                {(sel.awakeningRank ?? 1) >= 5
-                                  ? 'Max Awakening (R5)'
-                                  : `Awaken R${(sel.awakeningRank ?? 1) + 1} (${sel.awakeningRank ?? 1} Awaken, ${(sel.awakeningRank ?? 1) * 4} Ore)`}
-                              </span>
-                            </button>
-                          )}
-
-                          {sel.kind === 'artifact' && (
                             <>
-                              <button
-                                type="button"
-                                disabled={!inLobby || rpg.materials.reforgeCore < 1 || rpg.materials.aetherDust < 8}
-                                onClick={() => {
-                                  const n = reforgeArtifact(rpg, sel.id, lockedSubIdx, activeZone);
-                                  if (n) {
-                                    onRpg(n);
-                                    setForgeNote(
-                                      (sel.pityCounter ?? 0) + 1 >= 5
-                                        ? 'Pity Max Roll triggered! Perfect sub-stats rolled.'
-                                        : 'Reforged Artifact sub-stats.'
-                                    );
-                                  }
-                                }}
-                                className={`${btn} inline-flex items-center justify-center gap-1.5 bg-purple-400 text-stone-950`}
-                              >
-                                <Hammer className="h-3.5 w-3.5" />
-                                <span>
-                                  Reforge Sub-Stats (1 Core, 8 Dust · Pity {sel.pityCounter ?? 0}/5)
-                                </span>
-                              </button>
-
-                              {!isEquipped(rpg, sel.id) && (
+                              {isEquipped(rpg, sel.id) ? (
                                 <button
                                   type="button"
-                                  disabled={!inLobby}
+                                  className={`${btn} bg-stone-800 text-stone-100`}
+                                  onClick={() => onRpg(unequipItem(rpg, sel.id))}
+                                >
+                                  Unequip
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className={`${btn} text-stone-950`}
+                                  style={{ backgroundColor: el.color }}
+                                  onClick={() => onRpg(equipItem(rpg, sel.id))}
+                                >
+                                  {sel.kind === 'weapon' ? 'Equip Weapon' : 'Equip Artifact'}
+                                </button>
+                              )}
+
+                              <button
+                                type="button"
+                                className={`${btn} bg-stone-100 text-stone-950`}
+                                disabled={!inLobby || sel.level >= itemMaxLevel(sel) || rpg.materials.ore < itemLevelCost(sel)}
+                                onClick={() => {
+                                  const n = levelUpItem(rpg, sel.id, activeZone);
+                                  if (n) {
+                                    onRpg(n);
+                                    setForgeNote(`Reinforced ${sel.name}!`);
+                                  }
+                                }}
+                              >
+                                {!inLobby
+                                  ? 'Park Only: Level Up'
+                                  : sel.level >= itemMaxLevel(sel)
+                                  ? 'Max Level'
+                                  : `Reinforce (${itemLevelCost(sel)} Ore)`}
+                              </button>
+
+                              {sel.kind === 'weapon' && (
+                                <button
+                                  type="button"
+                                  disabled={
+                                    !inLobby ||
+                                    (sel.awakeningRank ?? 1) >= 5 ||
+                                    rpg.materials.awakeningShard < (sel.awakeningRank ?? 1) ||
+                                    rpg.materials.ore < (sel.awakeningRank ?? 1) * 4
+                                  }
                                   onClick={() => {
-                                    const n = salvageArtifact(rpg, sel.id, activeZone);
+                                    const n = awakenWeapon(rpg, sel.id, activeZone);
                                     if (n) {
-                                      setSelected(null);
                                       onRpg(n);
-                                      setForgeNote(`Salvaged ${sel.name} into Aether Dust.`);
+                                      setForgeNote(`Awakened ${sel.name} to Rank ${(sel.awakeningRank ?? 1) + 1}!`);
                                     }
                                   }}
-                                  className={`${btn} border border-red-500/40 bg-red-950/50 text-red-200 hover:bg-red-900/60`}
+                                  className={`${btn} inline-flex items-center justify-center gap-1.5 bg-amber-400 text-stone-950`}
                                 >
-                                  Salvage (+{4 + sel.rarity * 4 + sel.level * 2} Dust)
+                                  <Flame className="h-3.5 w-3.5" />
+                                  <span>
+                                    {(sel.awakeningRank ?? 1) >= 5
+                                      ? 'Max Awakening (R5)'
+                                      : `Awaken R${(sel.awakeningRank ?? 1) + 1} (${sel.awakeningRank ?? 1} Awaken, ${(sel.awakeningRank ?? 1) * 4} Ore)`}
+                                  </span>
                                 </button>
+                              )}
+
+                              {sel.kind === 'artifact' && (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={!inLobby || rpg.materials.reforgeCore < 1 || rpg.materials.aetherDust < 8}
+                                    onClick={() => {
+                                      const n = reforgeArtifact(rpg, sel.id, lockedSubIdx, activeZone);
+                                      if (n) {
+                                        onRpg(n);
+                                        setForgeNote(
+                                          (sel.pityCounter ?? 0) + 1 >= 5
+                                            ? 'Pity Max Roll triggered! Perfect sub-stats rolled.'
+                                            : 'Reforged Artifact sub-stats.'
+                                        );
+                                      }
+                                    }}
+                                    className={`${btn} inline-flex items-center justify-center gap-1.5 bg-purple-400 text-stone-950`}
+                                  >
+                                    <Hammer className="h-3.5 w-3.5" />
+                                    <span>
+                                      Reforge Sub-Stats (1 Core, 8 Dust · Pity {sel.pityCounter ?? 0}/5)
+                                    </span>
+                                  </button>
+
+                                  {!isEquipped(rpg, sel.id) && (
+                                    <button
+                                      type="button"
+                                      disabled={!inLobby}
+                                      onClick={() => {
+                                        const n = salvageArtifact(rpg, sel.id, activeZone);
+                                        if (n) {
+                                          setSelected(null);
+                                          onRpg(n);
+                                          setForgeNote(`Salvaged ${sel.name} into Aether Dust.`);
+                                        }
+                                      }}
+                                      className={`${btn} border border-red-500/40 bg-red-950/50 text-red-200 hover:bg-red-900/60`}
+                                    >
+                                      Salvage (+{4 + sel.rarity * 4 + sel.level * 2} Dust)
+                                    </button>
+                                  )}
+                                </>
                               )}
                             </>
                           )}

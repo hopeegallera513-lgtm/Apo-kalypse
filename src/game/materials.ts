@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createPainterlyTextures, PainterlyTextureSet } from './painterlyTextures';
 
 export function detectSoftwareGlFromContext(
   gl: WebGLRenderingContext | WebGL2RenderingContext | null | undefined
@@ -49,76 +50,78 @@ export class ResourceRegistry {
 }
 
 const _baseColor = new THREE.Color();
-
-/**
- * Watertight low-poly vertex perturbation + non-indexed per-triangle facet colors.
- * Creates crisp, clean flat-shaded facets without surface cracks.
- */
 const _hsl = { h: 0, s: 0, l: 0 };
 const _gradeColor = new THREE.Color();
 
+/**
+ * Smooth painterly vertex-gradient coloring (abandons flat-shaded low-poly facets).
+ * Keeps indexed smooth topology, computes smooth vertex normals, and paints a soft
+ * sunlit-top / grounded-base ambient gradient for a tactile hand-painted diorama feel.
+ */
 export function colorizeGeometry(
   geo: THREE.BufferGeometry,
   hexColor: number,
-  jitter = 0.04,
+  gradientAmp = 0.04,
   registry?: ResourceRegistry,
-  displaceAmp = 0
+  _displaceAmp = 0
 ): THREE.BufferGeometry {
-  const nonIdx = geo.index ? geo.toNonIndexed() : geo;
-  if (nonIdx !== geo) geo.dispose();
+  void _displaceAmp;
+  const pos = geo.attributes.position;
+  geo.computeBoundingBox();
+  const bb = geo.boundingBox;
+  const minY = bb ? bb.min.y : -0.5;
+  const spanY = bb ? Math.max(0.001, bb.max.y - bb.min.y) : 1;
 
-  const pos = nonIdx.attributes.position;
-
-  if (displaceAmp > 0) {
-    const offsetMap = new Map<string, [number, number, number]>();
-    for (let i = 0; i < pos.count; i++) {
-      const vx = pos.getX(i);
-      const vy = pos.getY(i);
-      const vz = pos.getZ(i);
-      const key = `${Math.round(vx * 1000)}_${Math.round(vy * 1000)}_${Math.round(vz * 1000)}`;
-      let off = offsetMap.get(key);
-      if (!off) {
-        const h1 = Math.sin(vx * 12.9898 + vy * 78.233 + vz * 37.719) * 43758.5453;
-        const h2 = Math.sin(vx * 39.346 + vy * 11.135 + vz * 83.155) * 24634.6345;
-        const h3 = Math.sin(vx * 73.156 + vy * 52.235 + vz * 19.832) * 18453.2341;
-        const fx = (h1 - Math.floor(h1) - 0.5) * 2 * displaceAmp;
-        const fy = (h2 - Math.floor(h2) - 0.5) * 2 * displaceAmp;
-        const fz = (h3 - Math.floor(h3) - 0.5) * 2 * displaceAmp;
-        off = [fx, fy, fz];
-        offsetMap.set(key, off);
-      }
-      pos.setXYZ(i, vx + off[0], vy + off[1], vz + off[2]);
-    }
-    pos.needsUpdate = true;
-  }
+  // Ensure smooth interpolated vertex normals on indexed geometry
+  geo.computeVertexNormals();
+  const norm = geo.attributes.normal;
 
   const colors = new Float32Array(pos.count * 3);
   _baseColor.setHex(hexColor);
+  _baseColor.getHSL(_hsl);
 
-  for (let i = 0; i < pos.count; i += 3) {
-    // Art-style grade (low-poly diorama reference): richer saturation, warmer hue,
-    // and strong per-facet lightness/hue variation so each triangle reads as a crisp facet.
-    _baseColor.getHSL(_hsl);
-    const facet = (Math.random() - 0.5) * Math.max(jitter, 0.04) * 2.4;
-    const hueShift = (Math.random() - 0.5) * 0.012;
-    const sat = THREE.MathUtils.clamp(_hsl.s * 1.14 + 0.02, 0, 1);
-    const lit = THREE.MathUtils.clamp(_hsl.l + facet + (_hsl.l > 0.5 ? 0.015 : 0), 0, 1);
+  const amp = Math.min(0.11, Math.max(0.025, gradientAmp * 1.4));
+
+  for (let i = 0; i < pos.count; i++) {
+    const vy = pos.getY(i);
+    const ny = norm ? norm.getY(i) : 0;
+    const hNorm = THREE.MathUtils.clamp((vy - minY) / spanY, 0, 1);
+
+    // Warm sunlit crown lift & soft shaded base grounding (no random triangle jitter!)
+    const litShift = (hNorm - 0.42) * amp + ny * (amp * 0.48);
+    // Subtle painterly hue shift: warmer golden-yellow in sunlit areas, cooler emerald/teal in base shadows
+    const hueShift = (hNorm - 0.5) * -0.014;
+    const sat = THREE.MathUtils.clamp(_hsl.s * 1.05 + (0.5 - hNorm) * 0.04, 0, 1);
+    const lit = THREE.MathUtils.clamp(_hsl.l + litShift, 0.05, 0.96);
+
     _gradeColor.setHSL((_hsl.h + hueShift + 1) % 1, sat, lit);
-    const r = _gradeColor.r;
-    const g = _gradeColor.g;
-    const b = _gradeColor.b;
-    for (let k = 0; k < 3; k++) {
-      const idx = (i + k) * 3;
-      colors[idx] = r;
-      colors[idx + 1] = g;
-      colors[idx + 2] = b;
-    }
+    const idx = i * 3;
+    colors[idx] = _gradeColor.r;
+    colors[idx + 1] = _gradeColor.g;
+    colors[idx + 2] = _gradeColor.b;
   }
 
-  nonIdx.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  nonIdx.computeVertexNormals();
-  if (registry) registry.trackGeo(nonIdx);
-  return nonIdx;
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  if (registry) registry.trackGeo(geo);
+  return geo;
+}
+
+/**
+ * Scales box/plane/cylinder UVs smoothly in world-proportion units so procedural
+ * hand-painted textures (grass, plaster, shingles, wood, flagstones) maintain crisp texel density.
+ */
+export function scaleGeometryUVs(
+  geo: THREE.BufferGeometry,
+  scaleU: number,
+  scaleV = scaleU
+): THREE.BufferGeometry {
+  const uv = geo.attributes.uv;
+  if (!uv) return geo;
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, uv.getX(i) * scaleU, uv.getY(i) * scaleV);
+  }
+  uv.needsUpdate = true;
+  return geo;
 }
 
 export interface AtmosphereShaderUniforms {
@@ -127,84 +130,91 @@ export interface AtmosphereShaderUniforms {
 }
 
 /**
- * Extends MeshStandardMaterial once via onBeforeCompile with spatial + zone uniforms:
- * - Inside Kidapawan Plaza (park_lobby): dark twilight fairy sanctuary — deep velvet indigo shadows,
- *   luminous cyan fountain bounce, subtle shimmer, and lavender-aqua rim light.
- * - Outside Plaza / Combat Zone: dark zombie apocalypse — desaturated cold ash & bruised slate
- *   contrast, gritty shadow crush, and eerie wet/moonlit silhouette rim.
+ * Hand-Painted Storybook Daylight Diorama Shader:
+ * - Warm golden afternoon sunlit upward bounce + airy pastel sky-teal shadow fill.
+ * - Subtle low-frequency world-space painterly watercolor warmth variation so large lawns
+ *   and stone terraces feel hand-brushed rather than tiled.
+ * - Gentle golden-hour warmth shift in outdoor adventure streets while keeping the exact
+ *   bright, crisp, high-craft painterly palette of the reference art style.
  */
 export function applyAtmosphereGrading<T extends THREE.MeshStandardMaterial>(
   mat: T,
-  uniforms: AtmosphereShaderUniforms
+  uniforms: AtmosphereShaderUniforms,
+  opts?: { worldPaintScale?: number; sunBounce?: number; isFoliage?: boolean }
 ): T {
-  mat.customProgramCacheKey = () => 'kidapawan-atmo-grade-v2';
+  const paintScale = (opts?.worldPaintScale ?? 0.085).toFixed(4);
+  const sunBounce = (opts?.sunBounce ?? 0.055).toFixed(3);
+  const isFoliage = opts?.isFoliage ? '1.0' : '0.0';
+  const keyTag = `${paintScale}-${sunBounce}-${isFoliage}`;
+
+  mat.customProgramCacheKey = () => `kidapawan-painterly-diorama-v3-${keyTag}`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uBattleMix = uniforms.uBattleMix;
     shader.uniforms.uTime = uniforms.uTime;
 
     shader.vertexShader =
-      'varying vec3 vAtmoWorldPos;\n' +
+      'varying vec3 vAtmoWorldPos;\nvarying vec3 vAtmoWorldNormal;\n' +
       shader.vertexShader.replace(
         '#include <worldpos_vertex>',
         `#include <worldpos_vertex>
         {
           vec4 atmoWp = vec4( transformed, 1.0 );
+          vec3 atmoWn = objectNormal;
           #ifdef USE_INSTANCING
             atmoWp = instanceMatrix * atmoWp;
+            atmoWn = mat3( instanceMatrix ) * atmoWn;
           #endif
           vAtmoWorldPos = ( modelMatrix * atmoWp ).xyz;
+          vAtmoWorldNormal = normalize( mat3( modelMatrix ) * atmoWn );
         }`
       );
 
     shader.fragmentShader =
-      'uniform float uBattleMix;\nuniform float uTime;\nvarying vec3 vAtmoWorldPos;\n' +
+      'uniform float uBattleMix;\nuniform float uTime;\nvarying vec3 vAtmoWorldPos;\nvarying vec3 vAtmoWorldNormal;\n' +
       shader.fragmentShader.replace(
         '#include <tonemapping_fragment>',
         `
         {
-          vec3 graded = gl_FragColor.rgb;
-          float luma = dot(graded, vec3(0.2126, 0.7152, 0.0722));
-          float maxC = max(graded.r, max(graded.g, graded.b));
-          float minC = min(graded.r, min(graded.g, graded.b));
-          float satAmt = (maxC - minC) / max(maxC, 0.001);
+          vec3 col = gl_FragColor.rgb;
+          float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
 
-          // Spatial plaza sanctuary SDF (box: x in [-52, 56], z in [-49.5, 49.5])
-          vec2 dBox = abs(vAtmoWorldPos.xz - vec2(2.0, 0.0)) - vec2(54.0, 49.5);
-          float plazaSdf = length(max(dBox, 0.0)) + min(max(dBox.x, dBox.y), 0.0);
-          float plazaMask = 1.0 - smoothstep(-5.5, 4.5, plazaSdf);
-          float apocMix = clamp(max(uBattleMix, 1.0 - plazaMask), 0.0, 1.0);
+          // Soft organic world-space watercolor brush wash (breaks tiling naturally)
+          float p1 = sin(vAtmoWorldPos.x * ${paintScale} + cos(vAtmoWorldPos.z * (${paintScale} * 0.87)));
+          float p2 = cos(vAtmoWorldPos.z * (${paintScale} * 1.23) - sin(vAtmoWorldPos.x * (${paintScale} * 0.71)));
+          float brushWash = (p1 + p2) * 0.25; // -0.5..0.5
+          col *= (1.0 + brushWash * 0.065);
 
+          // Rich sunlit painterly saturation & velvety tone
+          float satBoost = mix(1.10, 1.07, uBattleMix);
+          col = max(vec3(0.0), mix(vec3(luma), col, satBoost));
+
+          // World-normal sunlit top warmth vs airy pastel sky-teal shadow fill
+          vec3 wN = normalize(vAtmoWorldNormal);
+          float upSun = smoothstep(-0.15, 0.92, wN.y);
+          float shadowMask = smoothstep(0.48, 0.06, luma);
+
+          // Warm golden-sunlight top bounce (stronger golden-lime translucency on plump foliage)
+          vec3 sunTint = mix(vec3(0.95, 0.86, 0.56), vec3(0.84, 0.96, 0.34), ${isFoliage});
+          col += col * sunTint * upSun * (${sunBounce} + 0.045 * ${isFoliage});
+
+          // Clean pastel turquoise-sky shadow bounce (eliminates dark muddy shadows!)
+          vec3 skyShadow = mix(vec3(0.022, 0.048, 0.062), vec3(0.018, 0.056, 0.052), ${isFoliage});
+          vec3 battleShadow = vec3(0.032, 0.036, 0.058);
+          col += mix(skyShadow, battleShadow, uBattleMix * 0.65) * shadowMask;
+
+          // Subtle golden-hour adventure mood outside plaza (warm honey highlights + crisp contrast)
+          if (uBattleMix > 0.001) {
+            vec3 goldenHour = col * vec3(1.03, 0.99, 0.93);
+            col = mix(col, goldenHour, uBattleMix * 0.55);
+          }
+
+          // Gentle sunlit edge wrap for tactile soft-clay diorama separation
           vec3 viewN = normalize(normal);
           vec3 viewV = normalize(vViewPosition);
-          float fresnel = pow(1.0 - clamp(abs(dot(viewN, viewV)), 0.0, 1.0), 2.35);
+          float fresnel = pow(1.0 - clamp(abs(dot(viewN, viewV)), 0.0, 1.0), 3.0);
+          col += vec3(0.048, 0.052, 0.042) * fresnel * upSun;
 
-          // 1) Dark & Dreamy Fairy Plaza Sanctuary
-          float fairySat = 1.18 + (1.0 - clamp(satAmt, 0.0, 1.0)) * 0.24;
-          vec3 fairyCol = max(vec3(0.0), mix(vec3(luma), graded, fairySat));
-          float fairyShadow = smoothstep(0.46, 0.02, luma);
-          fairyCol = mix(
-            fairyCol * vec3(0.88, 0.90, 1.04),
-            fairyCol * vec3(0.64, 0.58, 0.96) + vec3(0.012, 0.008, 0.032),
-            fairyShadow * 0.62
-          );
-          float fountainDist = length(vAtmoWorldPos.xz);
-          float fountainBounce = exp(-fountainDist * 0.045);
-          float shimmer = 0.5 + 0.5 * sin(vAtmoWorldPos.x * 0.65 + uTime * 1.15) * cos(vAtmoWorldPos.z * 0.65 - uTime * 0.9);
-          fairyCol += vec3(0.025, 0.095, 0.145) * fountainBounce * (0.75 + 0.25 * shimmer);
-          vec3 fairyRim = mix(vec3(0.22, 0.34, 0.78), vec3(0.22, 0.78, 0.92), fountainBounce);
-          fairyCol += fairyRim * fresnel * (0.14 + 0.18 * fountainBounce);
-
-          // 2) Dark Zombie Apocalypse Streets
-          vec3 apocCol = max(vec3(0.0), mix(vec3(luma), graded, 0.56));
-          float apocShadow = smoothstep(0.44, 0.02, luma);
-          apocCol = mix(
-            apocCol * vec3(0.72, 0.74, 0.76),
-            apocCol * vec3(0.42, 0.44, 0.50) + vec3(0.004, 0.005, 0.008),
-            apocShadow * 0.70
-          );
-          apocCol += vec3(0.10, 0.13, 0.17) * fresnel * 0.20;
-
-          gl_FragColor.rgb = mix(fairyCol, apocCol, apocMix);
+          gl_FragColor.rgb = col;
         }
         #include <tonemapping_fragment>
         `
@@ -231,11 +241,10 @@ export interface CharacterShadingOptions {
 }
 
 /**
- * Stylized low-poly character PBR extension:
- * - Preserves crisp flat-shaded triangle facets (via view-space flat normals).
- * - Keeps hero colors vibrant and readable even inside the dark apocalypse combat zone.
- * - Adds warm skin subsurface shadow bounce, anisotropic-like hair sheen band,
- *   vertical crease grounding, and an element-attuned Fresnel silhouette rim.
+ * Smooth Painterly Figurine Character PBR Shader:
+ * - Velvety hand-painted studio lighting with warm peach skin subsurface scattering.
+ * - Clean sky-tinted shadow bounce so characters harmonize seamlessly with the sunlit diorama.
+ * - Soft directional hair silk sheen without harsh faceted crystal highlights.
  */
 export function applyCharacterShading<T extends THREE.MeshStandardMaterial>(
   mat: T,
@@ -244,11 +253,11 @@ export function applyCharacterShading<T extends THREE.MeshStandardMaterial>(
 ): T {
   const sub = (opts.subsurface ?? 0).toFixed(3);
   const sheen = (opts.hairSheen ?? 0).toFixed(3);
-  const rimW = (opts.rimWeight ?? 0.55).toFixed(3);
-  const satB = (opts.saturationBoost ?? 1.12).toFixed(3);
+  const rimW = (opts.rimWeight ?? 0.25).toFixed(3);
+  const satB = (opts.saturationBoost ?? 1.08).toFixed(3);
   const isUndead = opts.isUndead ? '1.0' : '0.0';
 
-  mat.customProgramCacheKey = () => `kidapawan-char-pbr-${opts.keyId}-v1`;
+  mat.customProgramCacheKey = () => `kidapawan-char-painterly-${opts.keyId}-v3`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uBattleMix = uniforms.uBattleMix;
     shader.uniforms.uTime = uniforms.uTime;
@@ -278,48 +287,44 @@ export function applyCharacterShading<T extends THREE.MeshStandardMaterial>(
           vec3 col = gl_FragColor.rgb;
           float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
 
-          // Preserve vivid hero readability across both twilight plaza and dark streets
-          float satMult = mix(${satB}, ${satB} * 0.94, uBattleMix * (0.35 + 0.45 * ${isUndead}));
-          col = max(vec3(0.0), mix(vec3(luma), col, satMult));
+          col = max(vec3(0.0), mix(vec3(luma), col, ${satB}));
 
-          // Warm/Cool stylized shadow tint + subtle skin subsurface wrap
-          float shadowMask = smoothstep(0.45, 0.02, luma);
-          vec3 coolShadowTint = mix(vec3(0.018, 0.014, 0.044), vec3(0.004, 0.008, 0.012), ${isUndead});
-          vec3 warmSssTint = vec3(0.068, 0.024, 0.016) * ${sub};
-          col += (coolShadowTint * (1.0 - ${sub} * 0.72) + warmSssTint) * shadowMask;
+          // Warm peach subsurface wrap for human skin + airy sky shadow fill
+          float shadowMask = smoothstep(0.52, 0.04, luma);
+          vec3 skyBounce = mix(vec3(0.028, 0.044, 0.056), vec3(0.022, 0.032, 0.044), ${isUndead});
+          vec3 warmSss = vec3(0.095, 0.038, 0.024) * ${sub};
+          col += (skyBounce * (1.0 - ${sub} * 0.65) + warmSss) * shadowMask;
 
-          // Hero-exclusive studio upper-front bounce lift vs gritty undead shadow crush
+          // Velvety daylight upper-front lift so faces and outfits read with soft storybook clarity
           vec3 viewN = normalize(normal);
           vec3 viewV = normalize(vViewPosition);
           if (${isUndead} < 0.5) {
-            float heroStudioLift = 0.5 + 0.5 * clamp(dot(viewN, normalize(vec3(0.24, 0.72, 0.65))), -1.0, 1.0);
-            col += col * heroStudioLift * 0.14 + vec3(0.018, 0.016, 0.022) * heroStudioLift;
+            float softLift = 0.5 + 0.5 * clamp(dot(viewN, normalize(vec3(0.22, 0.78, 0.58))), -1.0, 1.0);
+            col += col * softLift * 0.11 + vec3(0.020, 0.018, 0.014) * softLift;
           } else {
-            // Raw weathered undead shadow depth so enemies feel rougher and less polished
-            col *= mix(0.82, 0.98, smoothstep(0.04, 0.55, luma));
+            float mobLift = 0.5 + 0.5 * clamp(dot(viewN, normalize(vec3(0.18, 0.72, 0.62))), -1.0, 1.0);
+            col += col * mobLift * 0.05;
           }
 
-          // Hair/crown directional sheen band across upper-facing hair facets
+          // Soft silky hair highlight band (gentle curved halo, never metallic)
           if (${sheen} > 0.001) {
-            float halfBand = pow(clamp(dot(viewN, normalize(vec3(0.18, 0.84, 0.51))), 0.0, 1.0), 9.0);
-            float microBand = pow(clamp(dot(viewN, normalize(vec3(-0.22, 0.78, 0.58))), 0.0, 1.0), 18.0);
-            col += col * halfBand * ${sheen} * 1.65 + vec3(0.16, 0.14, 0.19) * (halfBand + microBand * 0.65) * ${sheen};
+            float band = pow(clamp(dot(viewN, normalize(vec3(0.18, 0.84, 0.51))), 0.0, 1.0), 10.0);
+            col += (col * 0.75 + vec3(0.18, 0.16, 0.12)) * band * ${sheen};
           }
 
-          // Vertical crease & boot grounding gradient (subtle AO from soles up to head)
-          float groundAO = mix(${isUndead} > 0.5 ? 0.78 : 0.86, ${isUndead} > 0.5 ? 1.0 : 1.06, smoothstep(-0.05, 1.55, vCharHeight));
+          // Gentle vertical grounding AO from boots up to face
+          float groundAO = mix(0.88, 1.04, smoothstep(-0.05, 1.55, vCharHeight));
           col *= groundAO;
 
-          // Element-attuned hero silhouette rim light (crisp hero separation vs muted cold undead edge)
-          float fresnel = pow(1.0 - clamp(abs(dot(viewN, viewV)), 0.0, 1.0), ${isUndead} > 0.5 ? 2.9 : 2.35);
-          float topBias = 0.42 + 0.58 * smoothstep(-0.35, 0.75, viewN.y);
-          vec3 rimHue = mix(uRimColor, vec3(0.55, 0.68, 0.82), ${isUndead} * 0.9);
-          float rimIntensity = ${isUndead} > 0.5 ? 0.16 : uRimStrength;
-          col += rimHue * fresnel * topBias * ${rimW} * rimIntensity;
+          // Very soft daylight rim kiss (no glowing crystal outline!)
+          float fresnel = pow(1.0 - clamp(abs(dot(viewN, viewV)), 0.0, 1.0), 3.1);
+          float topBias = 0.45 + 0.55 * smoothstep(-0.25, 0.75, viewN.y);
+          vec3 rimHue = mix(vec3(1.0, 0.96, 0.86), uRimColor, 0.25);
+          col += rimHue * fresnel * topBias * ${rimW} * (${isUndead} > 0.5 ? 0.12 : clamp(uRimStrength, 0.15, 0.42));
 
-          // Smooth shader hit-flash feedback without stripping PBR material identity
+          // Clean hit-flash feedback
           if (${isUndead} < 0.5 && uHitFlash > 0.001) {
-            col = mix(col, vec3(1.0, 0.36, 0.32), clamp(uHitFlash, 0.0, 1.0) * 0.78);
+            col = mix(col, vec3(1.0, 0.42, 0.36), clamp(uHitFlash, 0.0, 1.0) * 0.72);
           }
 
           gl_FragColor.rgb = col;
@@ -332,11 +337,16 @@ export function applyCharacterShading<T extends THREE.MeshStandardMaterial>(
 }
 
 export interface MaterialPalette {
+  textures: PainterlyTextureSet;
   atmosphereUniforms: AtmosphereShaderUniforms;
   characterUniforms: CharacterShaderUniforms;
   matte: THREE.MeshStandardMaterial;
   cloth: THREE.MeshStandardMaterial;
   stone: THREE.MeshStandardMaterial;
+  grass: THREE.MeshStandardMaterial;
+  roof: THREE.MeshStandardMaterial;
+  wood: THREE.MeshStandardMaterial;
+  road: THREE.MeshStandardMaterial;
   foliage: THREE.MeshStandardMaterial;
   blossomFoliage: THREE.MeshStandardMaterial;
   metal: THREE.MeshStandardMaterial;
@@ -361,6 +371,8 @@ export interface MaterialPalette {
 }
 
 export function createMaterialPalette(registry: ResourceRegistry): MaterialPalette {
+  const textures = createPainterlyTextures(registry);
+
   const atmosphereUniforms: AtmosphereShaderUniforms = {
     uBattleMix: { value: 0.0 },
     uTime: { value: 0.0 },
@@ -369,259 +381,328 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
   const characterUniforms: CharacterShaderUniforms = {
     uBattleMix: atmosphereUniforms.uBattleMix,
     uTime: atmosphereUniforms.uTime,
-    uRimColor: { value: new THREE.Color(0x38bdf8) },
-    uRimStrength: { value: 0.62 },
+    uRimColor: { value: new THREE.Color(0xfff4d6) },
+    uRimStrength: { value: 0.28 },
     uHitFlash: { value: 0.0 },
   };
 
-  // Smooth stylized clay/wood/skin finish
+  // Smooth hand-painted clay / timber / decorative surface
   const matte = applyAtmosphereGrading(
     registry.trackMat(
       new THREE.MeshStandardMaterial({
         vertexColors: true,
-        flatShading: true,
-        roughness: 0.78,
-        metalness: 0.03,
+        map: textures.plasterWall,
+        flatShading: false,
+        roughness: 0.80,
+        metalness: 0.02,
       })
     ),
-    atmosphereUniforms
+    atmosphereUniforms,
+    { worldPaintScale: 0.075, sunBounce: 0.05 }
   );
 
-  // Matte fabric for props & awnings
+  // Soft woven linen fabric for awnings, parasols, stalls & banners
   const cloth = applyAtmosphereGrading(
     registry.trackMat(
       new THREE.MeshStandardMaterial({
         vertexColors: true,
-        flatShading: true,
-        roughness: 0.88,
-        metalness: 0.01,
+        map: textures.clothWeave,
+        flatShading: false,
+        roughness: 0.90,
+        metalness: 0.0,
       })
     ),
-    atmosphereUniforms
+    atmosphereUniforms,
+    { worldPaintScale: 0.12, sunBounce: 0.06 }
   );
 
-  // Earth, sandstone, concrete & rock strata with dusk/nocturnal tinting
+  // Warm painted stucco, plaster walls, stonework & curbs
   const stone = applyAtmosphereGrading(
     registry.trackMat(
       new THREE.MeshStandardMaterial({
         vertexColors: true,
-        flatShading: true,
-        roughness: 0.90,
-        metalness: 0.03,
+        map: textures.plasterWall,
+        flatShading: false,
+        roughness: 0.86,
+        metalness: 0.02,
       })
     ),
-    atmosphereUniforms
+    atmosphereUniforms,
+    { worldPaintScale: 0.065, sunBounce: 0.045 }
   );
 
-  // Crisp low-poly foliage canopies (pine greens, acacias, bushes)
+  // Velvety hand-painted meadow grass turf
+  const grass = applyAtmosphereGrading(
+    registry.trackMat(
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        map: textures.grass,
+        flatShading: false,
+        roughness: 0.92,
+        metalness: 0.0,
+      })
+    ),
+    atmosphereUniforms,
+    { worldPaintScale: 0.055, sunBounce: 0.065, isFoliage: true }
+  );
+
+  // Scalloped cottage roof shingles
+  const roof = applyAtmosphereGrading(
+    registry.trackMat(
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        map: textures.roofShingle,
+        flatShading: false,
+        roughness: 0.78,
+        metalness: 0.04,
+      })
+    ),
+    atmosphereUniforms,
+    { worldPaintScale: 0.09, sunBounce: 0.06 }
+  );
+
+  // Warm carved timber, trunks, fences & benches
+  const wood = applyAtmosphereGrading(
+    registry.trackMat(
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        map: textures.woodGrain,
+        flatShading: false,
+        roughness: 0.84,
+        metalness: 0.02,
+      })
+    ),
+    atmosphereUniforms,
+    { worldPaintScale: 0.11, sunBounce: 0.04 }
+  );
+
+  // Sunlit painted stone-slate street surface
+  const road = applyAtmosphereGrading(
+    registry.trackMat(
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        map: textures.roadStone,
+        flatShading: false,
+        roughness: 0.88,
+        metalness: 0.02,
+      })
+    ),
+    atmosphereUniforms,
+    { worldPaintScale: 0.06, sunBounce: 0.035 }
+  );
+
+  // Lush plump painted leaf-cluster canopies & hedges
   const foliage = applyAtmosphereGrading(
     registry.trackMat(
       new THREE.MeshStandardMaterial({
         vertexColors: true,
-        flatShading: true,
-        roughness: 0.82,
-        metalness: 0.02,
+        map: textures.foliageLeaf,
+        flatShading: false,
+        roughness: 0.84,
+        metalness: 0.0,
       })
     ),
-    atmosphereUniforms
+    atmosphereUniforms,
+    { worldPaintScale: 0.14, sunBounce: 0.085, isFoliage: true }
   );
 
-  // Stylized low-poly pink fantasy/cherry blossom tree canopy
+  // Warm sunlit flowering / orchard canopy accents
   const blossomFoliage = applyAtmosphereGrading(
     registry.trackMat(
       new THREE.MeshStandardMaterial({
         vertexColors: true,
-        flatShading: true,
-        roughness: 0.70,
-        metalness: 0.02,
+        map: textures.foliageLeaf,
+        flatShading: false,
+        roughness: 0.78,
+        metalness: 0.0,
       })
     ),
-    atmosphereUniforms
+    atmosphereUniforms,
+    { worldPaintScale: 0.15, sunBounce: 0.09, isFoliage: true }
   );
 
-  // Metallic trims, lampposts & vehicle details
+  // Soft painted wrought-iron, bronze & warm metallic accents
   const metal = applyAtmosphereGrading(
     registry.trackMat(
       new THREE.MeshStandardMaterial({
         vertexColors: true,
-        flatShading: true,
-        roughness: 0.34,
-        metalness: 0.45,
+        flatShading: false,
+        roughness: 0.42,
+        metalness: 0.48,
       })
     ),
-    atmosphereUniforms
+    atmosphereUniforms,
+    { worldPaintScale: 0.1, sunBounce: 0.04 }
   );
 
-  // Dedicated Hero Character Physical PBR Materials (smooth skin/cloth + lacquered armor/hair contrast)
+  // Smooth Painterly Figurine Hero Character PBR Materials
   const charSkin = applyCharacterShading(
     registry.trackMat(
       new THREE.MeshPhysicalMaterial({
         vertexColors: true,
         flatShading: false,
-        roughness: 0.54,
+        roughness: 0.68,
         metalness: 0.0,
-        clearcoat: 0.08,
-        clearcoatRoughness: 0.65,
-        sheen: 0.28,
-        sheenRoughness: 0.72,
-        sheenColor: new THREE.Color(0xffe4d6),
-        envMapIntensity: 0.95,
+        clearcoat: 0.02,
+        envMapIntensity: 0.65,
       })
     ),
     characterUniforms,
-    { keyId: 'skin', subsurface: 1.0, rimWeight: 0.45, saturationBoost: 1.08 }
+    { keyId: 'skin', subsurface: 0.9, rimWeight: 0.22, saturationBoost: 1.06 }
   );
 
   const charHair = applyCharacterShading(
     registry.trackMat(
       new THREE.MeshPhysicalMaterial({
         vertexColors: true,
-        flatShading: true,
-        roughness: 0.36,
-        metalness: 0.14,
-        clearcoat: 0.46,
-        clearcoatRoughness: 0.28,
-        envMapIntensity: 1.25,
+        flatShading: false,
+        roughness: 0.56,
+        metalness: 0.02,
+        clearcoat: 0.10,
+        clearcoatRoughness: 0.52,
+        envMapIntensity: 0.72,
       })
     ),
     characterUniforms,
-    { keyId: 'hair', hairSheen: 0.42, rimWeight: 0.68, saturationBoost: 1.16 }
+    { keyId: 'hair', hairSheen: 0.22, rimWeight: 0.24, saturationBoost: 1.09 }
   );
 
   const charCloth = applyCharacterShading(
     registry.trackMat(
       new THREE.MeshPhysicalMaterial({
         vertexColors: true,
+        map: textures.clothWeave,
         flatShading: false,
-        roughness: 0.84,
+        roughness: 0.88,
         metalness: 0.0,
-        sheen: 0.68,
-        sheenRoughness: 0.56,
-        sheenColor: new THREE.Color(0xe2e8f0),
-        envMapIntensity: 0.85,
+        sheen: 0.35,
+        sheenRoughness: 0.68,
+        envMapIntensity: 0.6,
       })
     ),
     characterUniforms,
-    { keyId: 'cloth', rimWeight: 0.60, saturationBoost: 1.17 }
+    { keyId: 'cloth', rimWeight: 0.20, saturationBoost: 1.08 }
   );
 
   const charLeather = applyCharacterShading(
     registry.trackMat(
       new THREE.MeshPhysicalMaterial({
         vertexColors: true,
-        flatShading: true,
-        roughness: 0.44,
-        metalness: 0.14,
-        clearcoat: 0.34,
-        clearcoatRoughness: 0.36,
-        envMapIntensity: 1.20,
+        flatShading: false,
+        roughness: 0.68,
+        metalness: 0.05,
+        clearcoat: 0.08,
+        envMapIntensity: 0.72,
       })
     ),
     characterUniforms,
-    { keyId: 'leather', rimWeight: 0.55, saturationBoost: 1.12 }
+    { keyId: 'leather', rimWeight: 0.20, saturationBoost: 1.06 }
   );
 
   const charArmor = applyCharacterShading(
     registry.trackMat(
       new THREE.MeshPhysicalMaterial({
         vertexColors: true,
-        flatShading: true,
-        roughness: 0.18,
-        metalness: 0.86,
-        clearcoat: 0.68,
-        clearcoatRoughness: 0.14,
-        envMapIntensity: 1.75,
+        flatShading: false,
+        roughness: 0.38,
+        metalness: 0.45,
+        clearcoat: 0.24,
+        clearcoatRoughness: 0.3,
+        envMapIntensity: 0.95,
       })
     ),
     characterUniforms,
-    { keyId: 'armor', rimWeight: 0.90, saturationBoost: 1.10 }
+    { keyId: 'armor', rimWeight: 0.26, saturationBoost: 1.05 }
   );
 
-  // Dedicated Undead Character Materials (intentionally raw, matte, and flat-faceted vs hero polish)
+  // Smooth Stylized Painterly Enemy Materials (zero flat-shaded low-poly chunks!)
   const zombieFlesh = applyCharacterShading(
     registry.trackMat(
       new THREE.MeshStandardMaterial({
         vertexColors: true,
-        flatShading: true,
-        roughness: 0.80,
-        metalness: 0.02,
-        envMapIntensity: 0.48,
+        map: textures.plasterWall,
+        flatShading: false,
+        roughness: 0.82,
+        metalness: 0.0,
+        envMapIntensity: 0.55,
       })
     ),
     characterUniforms,
-    { keyId: 'zflesh', subsurface: 0.12, rimWeight: 0.40, saturationBoost: 0.96, isUndead: true }
+    { keyId: 'zflesh', subsurface: 0.22, rimWeight: 0.18, saturationBoost: 1.02, isUndead: true }
   );
 
   const zombieCloth = applyCharacterShading(
     registry.trackMat(
       new THREE.MeshStandardMaterial({
         vertexColors: true,
-        flatShading: true,
-        roughness: 0.96,
+        map: textures.clothWeave,
+        flatShading: false,
+        roughness: 0.92,
         metalness: 0.0,
-        envMapIntensity: 0.35,
+        envMapIntensity: 0.45,
       })
     ),
     characterUniforms,
-    { keyId: 'zcloth', rimWeight: 0.35, saturationBoost: 0.94, isUndead: true }
+    { keyId: 'zcloth', rimWeight: 0.16, saturationBoost: 1.02, isUndead: true }
   );
 
   const zombieBone = applyCharacterShading(
     registry.trackMat(
       new THREE.MeshStandardMaterial({
         vertexColors: true,
-        flatShading: true,
-        roughness: 0.62,
-        metalness: 0.16,
-        envMapIntensity: 0.55,
+        map: textures.plasterWall,
+        flatShading: false,
+        roughness: 0.64,
+        metalness: 0.08,
+        envMapIntensity: 0.65,
       })
     ),
     characterUniforms,
-    { keyId: 'zbone', rimWeight: 0.52, saturationBoost: 0.98, isUndead: true }
+    { keyId: 'zbone', rimWeight: 0.22, saturationBoost: 1.04, isUndead: true }
   );
 
-  // Bioluminescent deep sapphire-aqua fountain water
+  // Serene sunlit turquoise-jade fountain & canal water
   const water = registry.trackMat(
     new THREE.MeshStandardMaterial({
       vertexColors: true,
-      flatShading: true,
-      roughness: 0.08,
-      metalness: 0.38,
-      emissive: new THREE.Color(0x0ea5e9),
-      emissiveIntensity: 0.42,
+      flatShading: false,
+      roughness: 0.16,
+      metalness: 0.12,
+      emissive: new THREE.Color(0x2ea7b8),
+      emissiveIntensity: 0.18,
     })
   );
 
-  // Warm golden lantern light glass (fairy lamps inside plaza, stark survival lamps outside)
+  // Cozy sunlit cream-gold lamp glass
   const lanternGlow = registry.trackMat(
     new THREE.MeshStandardMaterial({
       vertexColors: true,
-      flatShading: true,
-      roughness: 0.22,
-      metalness: 0.04,
-      emissive: new THREE.Color(0xf59e0b),
-      emissiveIntensity: 1.75,
+      flatShading: false,
+      roughness: 0.3,
+      metalness: 0.02,
+      emissive: new THREE.Color(0xfbbf24),
+      emissiveIntensity: 0.85,
     })
   );
 
-  // Warm amber lit windows (dimmed in outbreak zone)
+  // Cozy sunlit cottage windowpanes (soft cream-sky tint with warm glow)
   const windowGlow = registry.trackMat(
     new THREE.MeshStandardMaterial({
       vertexColors: true,
-      flatShading: true,
-      roughness: 0.25,
-      metalness: 0.03,
-      emissive: new THREE.Color(0xfbbf24),
-      emissiveIntensity: 1.45,
+      flatShading: false,
+      roughness: 0.22,
+      metalness: 0.08,
+      emissive: new THREE.Color(0xfde68a),
+      emissiveIntensity: 0.45,
     })
   );
 
-  // Floating luminescent firefly / ember particles
+  // Soft sunlit floating pollen / firefly motes
   const fireflyMat = registry.trackMat(
     new THREE.MeshBasicMaterial({
-      color: 0xfef08a,
+      color: 0xfff8c6,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.85,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     })
@@ -631,48 +712,50 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
     registry.trackMat(
       new THREE.MeshStandardMaterial({
         vertexColors: true,
-        flatShading: true,
-        roughness: 0.84,
-        metalness: 0.02,
+        flatShading: false,
+        roughness: 0.86,
+        metalness: 0.0,
         polygonOffset: true,
         polygonOffsetFactor: -1,
         polygonOffsetUnits: -1,
       })
     ),
-    atmosphereUniforms
+    atmosphereUniforms,
+    { worldPaintScale: 0.06, sunBounce: 0.03 }
   );
 
   const hitFlash = registry.trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
       emissive: new THREE.Color(0xfef08a),
-      emissiveIntensity: 0.95,
-      flatShading: true,
-      roughness: 0.4,
-      metalness: 0.1,
-    })
-  );
-
-  const playerFlash = registry.trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xff4d4f,
-      emissive: new THREE.Color(0xef4444),
       emissiveIntensity: 0.9,
-      flatShading: true,
+      flatShading: false,
       roughness: 0.45,
       metalness: 0.05,
     })
   );
 
+  const playerFlash = registry.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xff6b6b,
+      emissive: new THREE.Color(0xef4444),
+      emissiveIntensity: 0.8,
+      flatShading: false,
+      roughness: 0.45,
+      metalness: 0.05,
+    })
+  );
+
+  // Clean sunlit teal-olive contact shadows (matches daylight diorama shadows in reference)
   const shadowCanvas = document.createElement('canvas');
   shadowCanvas.width = 64;
   shadowCanvas.height = 64;
   const ctx = shadowCanvas.getContext('2d');
   if (ctx) {
     const grad = ctx.createRadialGradient(32, 32, 4, 32, 32, 30);
-    grad.addColorStop(0, 'rgba(30, 35, 65, 0.48)');
-    grad.addColorStop(0.55, 'rgba(30, 35, 65, 0.2)');
-    grad.addColorStop(1, 'rgba(30, 35, 65, 0)');
+    grad.addColorStop(0, 'rgba(34, 58, 54, 0.36)');
+    grad.addColorStop(0.55, 'rgba(38, 64, 58, 0.16)');
+    grad.addColorStop(1, 'rgba(38, 64, 58, 0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 64, 64);
   }
@@ -684,7 +767,7 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
       map: shadowTex,
       transparent: true,
       depthWrite: false,
-      opacity: 0.78,
+      opacity: 0.72,
     })
   );
 
@@ -694,10 +777,10 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
   const hCtx = heroShadowCanvas.getContext('2d');
   if (hCtx) {
     const grad = hCtx.createRadialGradient(32, 32, 2, 32, 32, 30);
-    grad.addColorStop(0, 'rgba(8, 10, 24, 0.76)');
-    grad.addColorStop(0.45, 'rgba(14, 18, 40, 0.42)');
-    grad.addColorStop(0.8, 'rgba(18, 22, 48, 0.12)');
-    grad.addColorStop(1, 'rgba(18, 22, 48, 0)');
+    grad.addColorStop(0, 'rgba(28, 50, 48, 0.48)');
+    grad.addColorStop(0.45, 'rgba(34, 60, 56, 0.24)');
+    grad.addColorStop(0.8, 'rgba(38, 64, 60, 0.08)');
+    grad.addColorStop(1, 'rgba(38, 64, 60, 0)');
     hCtx.fillStyle = grad;
     hCtx.fillRect(0, 0, 64, 64);
   }
@@ -709,7 +792,7 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
       map: heroShadowTex,
       transparent: true,
       depthWrite: false,
-      opacity: 0.92,
+      opacity: 0.85,
     })
   );
 
@@ -717,11 +800,16 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
   shadowGeo.rotateX(-Math.PI / 2);
 
   return {
+    textures,
     atmosphereUniforms,
     characterUniforms,
     matte,
     cloth,
     stone,
+    grass,
+    roof,
+    wood,
+    road,
     foliage,
     blossomFoliage,
     metal,

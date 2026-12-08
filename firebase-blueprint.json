@@ -40,6 +40,10 @@
         "achievements": { "type": "object", "description": "Achievement progress and claimed milestones." },
         "shakeStrength": { "type": "number", "description": "Screen shake intensity 0..1." },
         "reducedMotion": { "type": "boolean", "description": "Reduced camera motion flag." },
+        "pvpRating": { "type": "number", "description": "Competitive 1v1 PvP rating." },
+        "pvpWins": { "type": "number", "description": "Total 1v1 PvP victories." },
+        "pvpLosses": { "type": "number", "description": "Total 1v1 PvP defeats." },
+        "friendUids": { "type": "array", "description": "Confirmed friend UIDs (bounded <= 100)." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
       },
@@ -113,6 +117,66 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Non-PII public profile card for Plaza inspection and PvP leaderboards.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "servantClass": { "type": "string", "maxLength": 24 },
+        "element": { "type": "string", "maxLength": 24 },
+        "masteryRank": { "type": "number" },
+        "pvpRating": { "type": "number" },
+        "pvpWins": { "type": "number" },
+        "pvpLosses": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "servantClass",
+        "element",
+        "masteryRank",
+        "pvpRating",
+        "pvpWins",
+        "pvpLosses",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PvpMatchHistory": {
+      "title": "PvpMatchHistory",
+      "description": "Immutable 1v1 Sky Arena betting PvP match record visible to participants.",
+      "type": "object",
+      "properties": {
+        "matchId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "participants": { "type": "array", "description": "Exactly 2 participant UIDs." },
+        "winnerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "winnerName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "loserUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "loserName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "reason": { "type": "string", "maxLength": 32 },
+        "durationSec": { "type": "number" },
+        "winnerDelta": { "type": "number" },
+        "loserDelta": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "matchId",
+        "participants",
+        "winnerUid",
+        "winnerName",
+        "loserUid",
+        "loserName",
+        "reason",
+        "durationSec",
+        "winnerDelta",
+        "loserDelta",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -123,6 +187,14 @@
     "/users/{userId}/presets/{presetId}": {
       "schema": { "$ref": "#/entities/BuildPreset" },
       "description": "Up to 3 saved build presets per player."
+    },
+    "/publicProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Public non-PII Plaza profile card and PvP ranking."
+    },
+    "/pvpHistory/{matchId}": {
+      "schema": { "$ref": "#/entities/PvpMatchHistory" },
+      "description": "Immutable 1v1 PvP match records scoped to participants."
     }
   }
 }

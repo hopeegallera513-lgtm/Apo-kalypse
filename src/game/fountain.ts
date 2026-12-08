@@ -1,4 +1,4 @@
-export type PlayZone = 'park_lobby' | 'combat_zone';
+export type PlayZone = 'park_lobby' | 'combat_zone' | 'pvp_arena';
 
 export type FountainCategory = 'offense' | 'defense' | 'survival' | 'special';
 

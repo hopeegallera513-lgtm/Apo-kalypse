@@ -89,6 +89,15 @@ import { fastDistSq2D, SpatialHashGrid, StaticColliderGrid } from './spatialGrid
 import { EngineDiagnosticsSnapshot, EngineTelemetry } from './telemetry';
 import { wasmKernels } from './wasmKernels';
 import { buildKidapawanWorld, WorldBuildResult } from './worldBuilder';
+import { RemotePlayerManager } from './remotePlayers';
+import {
+  EmoteId,
+  PlayerAnimState,
+  PvpCombatantState,
+  PvpCombatEvent,
+  PvpMatchPhase,
+  RemotePlayerState,
+} from '../multiplayer/protocol';
 
 function createParkSkyTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -96,13 +105,13 @@ function createParkSkyTexture(): THREE.CanvasTexture {
   canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
   const grad = ctx.createLinearGradient(0, 0, 0, 512);
-  // Dark dreamy fairy twilight: velvety midnight zenith -> enchanted indigo-violet -> misty aqua horizon
-  grad.addColorStop(0.0, '#040510');
-  grad.addColorStop(0.28, '#0c0924');
-  grad.addColorStop(0.54, '#1d1448');
-  grad.addColorStop(0.76, '#381b6c');
-  grad.addColorStop(0.90, '#362b6b');
-  grad.addColorStop(1.0, '#1e3a5f');
+  // Bright storybook afternoon sky: airy cerulean zenith -> pastel sky-aqua -> soft sunlit cream-mint horizon
+  grad.addColorStop(0.0, '#6bb8e2');
+  grad.addColorStop(0.28, '#8ecceb');
+  grad.addColorStop(0.56, '#b7e2f2');
+  grad.addColorStop(0.80, '#d8f0f1');
+  grad.addColorStop(0.92, '#e6f4ea');
+  grad.addColorStop(1.0, '#edf5e4');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 128, 512);
   const tex = new THREE.CanvasTexture(canvas);
@@ -116,13 +125,32 @@ function createBattleSkyTexture(): THREE.CanvasTexture {
   canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
   const grad = ctx.createLinearGradient(0, 0, 0, 512);
-  // Bleak zombie apocalypse sky: obsidian storm zenith -> bruised night -> smoldering ash-crimson horizon
-  grad.addColorStop(0.0, '#020306');
-  grad.addColorStop(0.32, '#07080f');
-  grad.addColorStop(0.58, '#110b14');
-  grad.addColorStop(0.78, '#1f0e14');
-  grad.addColorStop(0.91, '#331112');
-  grad.addColorStop(1.0, '#471812');
+  // Warm golden-hour storybook outdoor sky: soft cornflower blue -> warm peach-cream horizon
+  grad.addColorStop(0.0, '#6aa6d4');
+  grad.addColorStop(0.30, '#92c2e2');
+  grad.addColorStop(0.58, '#c5dce8');
+  grad.addColorStop(0.80, '#e8e5d8');
+  grad.addColorStop(0.92, '#f4e3c6');
+  grad.addColorStop(1.0, '#f7deb5');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 512);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createPvpSkyTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createLinearGradient(0, 0, 0, 512);
+  // Bright airy sky-island daylight above fluffy white clouds
+  grad.addColorStop(0.0, '#58a8e0');
+  grad.addColorStop(0.32, '#82c5ee');
+  grad.addColorStop(0.64, '#b5dff6');
+  grad.addColorStop(0.86, '#dff2fb');
+  grad.addColorStop(1.0, '#f4fbff');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 128, 512);
   const tex = new THREE.CanvasTexture(canvas);
@@ -188,17 +216,17 @@ const _projVec = new THREE.Vector3();
 const _dirVec = new THREE.Vector3();
 const _tangentVec = new THREE.Vector3();
 
-// Pre-allocated Zone Atmosphere Color Presets (Dark Dreamy Fairy Plaza vs. Dark Zombie Apocalypse Streets)
-const _parkFogColor = new THREE.Color(0x181332);
-const _battleFogColor = new THREE.Color(0x0a0c12);
-const _parkHemiSky = new THREE.Color(0x818cf8);
-const _battleHemiSky = new THREE.Color(0x334155);
-const _parkHemiGround = new THREE.Color(0x1c153a);
-const _battleHemiGround = new THREE.Color(0x080a10);
-const _parkKeyColor = new THREE.Color(0xffe8d6);
-const _battleKeyColor = new THREE.Color(0x9fb3cc);
-const _parkRimColor = new THREE.Color(0x38bdf8);
-const _battleRimColor = new THREE.Color(0xb94a5a);
+// Pre-allocated Zone Atmosphere Color Presets (Sunlit Storybook Plaza vs. Golden-Hour Town Streets)
+const _parkFogColor = new THREE.Color(0xcde7eb);
+const _battleFogColor = new THREE.Color(0xdce2d8);
+const _parkHemiSky = new THREE.Color(0xb8e6fa);
+const _battleHemiSky = new THREE.Color(0xc6dff0);
+const _parkHemiGround = new THREE.Color(0x8db86c);
+const _battleHemiGround = new THREE.Color(0x9ea66d);
+const _parkKeyColor = new THREE.Color(0xfff5dc);
+const _battleKeyColor = new THREE.Color(0xffe6bd);
+const _parkRimColor = new THREE.Color(0xd4f1f8);
+const _battleRimColor = new THREE.Color(0xffe0ad);
 
 import { ATTACK_CHAINS, ATTACK_CHAIN_WINDOW, AttackStep } from './combat';
 import {
@@ -259,6 +287,34 @@ export interface EngineCallbacks {
   onPerfectDodge?: () => void;
   onOpenFountain?: () => void;
   onZoneChange?: (zone: PlayZone) => void;
+  onSelectRemotePlayer?: (uid: string) => void;
+  onLocalMove?: (state: {
+    x: number;
+    y: number;
+    z: number;
+    rotY: number;
+    speed: number;
+    isDashing: boolean;
+    animState: PlayerAnimState;
+    hp: number;
+    maxHp: number;
+  }) => void;
+  onPvpMove?: (state: {
+    matchId: string;
+    x: number;
+    z: number;
+    rotY: number;
+    speed: number;
+    isDashing: boolean;
+    animState: PlayerAnimState;
+  }) => void;
+  onPvpAction?: (action: {
+    matchId: string;
+    kind: 'attack' | 'skill' | 'burst' | 'dash';
+    facingX: number;
+    facingZ: number;
+    chainIdx?: number;
+  }) => void;
 }
 
 export interface EngineOptions {
@@ -288,6 +344,7 @@ export class KidapawanGameEngine {
   private sceneFog!: THREE.Fog;
   private parkSkyTex!: THREE.CanvasTexture;
   private battleSkyTex!: THREE.CanvasTexture;
+  private pvpSkyTex!: THREE.CanvasTexture;
   private battleAtmosphereMix = 0;
   private lastAppliedAtmoMix = -1;
   private palette!: MaterialPalette;
@@ -299,6 +356,17 @@ export class KidapawanGameEngine {
   private threatIndicators!: ZombieThreatIndicators;
   private fxPool!: FxPool;
   private entityPools!: CombatEntityPools;
+  private remotePlayers!: RemotePlayerManager;
+  private pickRaycaster = new THREE.Raycaster();
+  private pickNdc = new THREE.Vector2();
+
+  // Multiplayer & 1v1 Sky Arena PvP state
+  private mpSelfUid: string | null = null;
+  private pvpMatchId: string | null = null;
+  private pvpOpponentUid: string | null = null;
+  private pvpPhase: PvpMatchPhase | null = null;
+  private pvpKnockVelX = 0;
+  private pvpKnockVelZ = 0;
 
   private worldCtrl!: WorldBuildResult;
   private lobbyColliderGrid!: StaticColliderGrid;
@@ -636,8 +704,9 @@ export class KidapawanGameEngine {
       this.scene = new THREE.Scene();
       this.parkSkyTex = this.registry.trackTex(createParkSkyTexture());
       this.battleSkyTex = this.registry.trackTex(createBattleSkyTexture());
+      this.pvpSkyTex = this.registry.trackTex(createPvpSkyTexture());
       this.scene.background = this.parkSkyTex;
-      this.sceneFog = new THREE.Fog(0x181332, 72, 245);
+      this.sceneFog = new THREE.Fog(0xcde7eb, 96, 295);
       this.scene.fog = this.sceneFog;
 
       this.renderer = new THREE.WebGLRenderer({
@@ -650,7 +719,7 @@ export class KidapawanGameEngine {
       });
       this.renderer.outputColorSpace = THREE.SRGBColorSpace;
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      this.renderer.toneMappingExposure = 1.06;
+      this.renderer.toneMappingExposure = 1.04;
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.getMaxDpr()));
       this.renderer.setSize(
         this.container.clientWidth || window.innerWidth,
@@ -665,11 +734,12 @@ export class KidapawanGameEngine {
       this.container.appendChild(this.renderer.domElement);
       this.timer.connect(document);
 
-      // Studio PBR Environment Reflection Map for high-metalness weapons, summon stage, & water
+      // Soft Daylight Environment Map for subtle sheen on water, bronze & weapons without harsh studio glare
       const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
       const roomEnv = new RoomEnvironment();
-      this.envRenderTarget = pmremGenerator.fromScene(roomEnv, 0.04);
+      this.envRenderTarget = pmremGenerator.fromScene(roomEnv, 0.06);
       this.scene.environment = this.envRenderTarget.texture;
+      this.scene.environmentIntensity = 0.34;
       roomEnv.dispose();
       pmremGenerator.dispose();
 
@@ -712,13 +782,13 @@ export class KidapawanGameEngine {
       this.fountainCamera.updateProjectionMatrix();
 
 
-      // Dark Dreamy Fairy Sanctuary Hemisphere Fill (interpolates smoothly when entering Battle Mode)
-      this.hemiLight = new THREE.HemisphereLight(0x818cf8, 0x1c153a, 0.76);
+      // Bright Storybook Sky-Aqua & Sunlit-Meadow Hemisphere Fill (creates clean pastel shadows)
+      this.hemiLight = new THREE.HemisphereLight(0xb8e6fa, 0x8db86c, 1.18);
       this.scene.add(this.hemiLight);
 
-      // High-Contrast Moonlight / Dusk Key Light with Tight Soft Shadow Frustum
-      this.keyLight = new THREE.DirectionalLight(0xffe8d6, 1.34);
-      this.keyLight.position.set(32, 30, 20);
+      // Warm Golden Afternoon Sun Key Light with Soft Painterly Shadows
+      this.keyLight = new THREE.DirectionalLight(0xfff5dc, 1.78);
+      this.keyLight.position.set(32, 34, 20);
       this.keyLight.castShadow = useShadows;
       const shadowSize = isTouchDevice ? 1024 : 2048;
       this.keyLight.shadow.mapSize.width = shadowSize;
@@ -730,24 +800,24 @@ export class KidapawanGameEngine {
       this.keyLight.shadow.camera.bottom = -d;
       this.keyLight.shadow.camera.near = 8;
       this.keyLight.shadow.camera.far = 125;
-      this.keyLight.shadow.radius = 2.6;
+      this.keyLight.shadow.radius = 3.5;
       this.keyLight.shadow.bias = -0.00035;
-      this.keyLight.shadow.normalBias = 0.018;
+      this.keyLight.shadow.normalBias = 0.022;
       this.scene.add(this.keyLight);
       this.scene.add(this.keyLight.target);
 
-      // Enchanted Fairy Aqua Rim Light
-      this.rimLight = new THREE.DirectionalLight(0x38bdf8, 1.05);
-      this.rimLight.position.set(-36, 26, -30);
+      // Gentle Pastel Sky-Bounce Back Fill Light
+      this.rimLight = new THREE.DirectionalLight(0xd4f1f8, 0.48);
+      this.rimLight.position.set(-34, 24, -28);
       this.scene.add(this.rimLight);
 
-      // Subtle Showcase Directional Fill + Tight-Cone Hero Studio Spotlight (isolates hero sheen from enemies)
-      this.heroKeyLight = new THREE.DirectionalLight(0xfff1e6, 0.42);
+      // Soft Portrait Fill Light for Character Showcase & Close-ups
+      this.heroKeyLight = new THREE.DirectionalLight(0xfff8eb, 0.28);
       this.heroKeyLight.position.set(PLAZA_SPAWN_X - 18, 13, PLAZA_SPAWN_Z + 12);
       this.scene.add(this.heroKeyLight);
       this.scene.add(this.heroKeyLight.target);
 
-      this.heroKeySpot = new THREE.SpotLight(0xfff5ea, 2.5, 15, Math.PI / 8, 0.85, 1.4);
+      this.heroKeySpot = new THREE.SpotLight(0xfff6e5, 0.9, 15, Math.PI / 7, 0.9, 1.5);
       this.heroKeySpot.position.set(PLAZA_SPAWN_X - 5, 7, PLAZA_SPAWN_Z + 5);
       this.scene.add(this.heroKeySpot);
       this.scene.add(this.heroKeySpot.target);
@@ -768,33 +838,33 @@ export class KidapawanGameEngine {
       this.playerRig.group.position.set(PLAZA_SPAWN_X, spawnGroundY + 0.24, PLAZA_SPAWN_Z);
       this.playerRig.group.rotation.y = -Math.PI * 0.25;
 
-      // Cozy Storybook Player Travel Lantern (warm golden pool of light)
+      // Cozy Storybook Rounded Brass & Glass Player Charm Lantern
       const playerLantern = new THREE.Group();
       playerLantern.position.set(-0.35, 0.95, 0.18);
       const lanternFrame = new THREE.Mesh(
-        colorizeGeometry(new THREE.BoxGeometry(0.18, 0.28, 0.18), 0x451a03, 0.02, this.registry),
-        this.palette.matte
+        colorizeGeometry(new THREE.CylinderGeometry(0.085, 0.085, 0.22, 12), 0x8f5e38, 0.02, this.registry),
+        this.palette.wood
       );
       const lanternCore = new THREE.Mesh(
-        colorizeGeometry(new THREE.BoxGeometry(0.12, 0.18, 0.12), 0xfef08a, 0.02, this.registry),
+        colorizeGeometry(new THREE.SphereGeometry(0.09, 12, 10), 0xfff3c4, 0.015, this.registry),
         this.palette.lanternGlow
       );
       const lanternCap = new THREE.Mesh(
-        colorizeGeometry(new THREE.ConeGeometry(0.16, 0.12, 4), 0x78350f, 0.02, this.registry),
-        this.palette.matte
+        colorizeGeometry(new THREE.ConeGeometry(0.13, 0.1, 14), 0x6b472c, 0.02, this.registry),
+        this.palette.wood
       );
-      lanternCap.position.y = 0.18;
-      lanternCap.rotation.y = Math.PI * 0.25;
+      lanternCap.position.y = 0.14;
       lanternFrame.add(lanternCore);
       lanternFrame.add(lanternCap);
       playerLantern.add(lanternFrame);
 
-      this.playerLanternLight = new THREE.PointLight(0xfbbf24, 2.2, 15, 1.6);
+      this.playerLanternLight = new THREE.PointLight(0xffe6a3, 0.55, 11, 1.8);
       this.playerLanternLight.position.set(0, 0, 0);
       playerLantern.add(this.playerLanternLight);
       this.playerRig.group.add(playerLantern);
 
       this.scene.add(this.playerRig.group);
+      this.remotePlayers = new RemotePlayerManager(this.scene, this.palette, this.registry);
 
       this.summonStageGroup = new THREE.Group();
       this.summonStageGroup.position.set(PLAZA_SPAWN_X, spawnGroundY, PLAZA_SPAWN_Z);
@@ -1215,6 +1285,24 @@ export class KidapawanGameEngine {
     this.pointerStartPos.delete(e.pointerId);
     this.pointerHasMoved.delete(e.pointerId);
 
+    if (!moved && this.phase === 'playing' && this.activeZone === 'park_lobby' && this.renderer) {
+      const rect = this.renderer.domElement.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        this.pickNdc.set(
+          ((e.clientX - rect.left) / rect.width) * 2 - 1,
+          -((e.clientY - rect.top) / rect.height) * 2 + 1
+        );
+        this.pickRaycaster.setFromCamera(this.pickNdc, this.camera);
+        const pickedUid = this.remotePlayers?.pickRemotePlayer(this.pickRaycaster);
+        if (pickedUid) {
+          this.callbacks.onSelectRemotePlayer?.(pickedUid);
+          if (e.pointerType === 'mouse' && e.button === 0) this.attackHeld = false;
+          if (this.activePointers.size < 2) this.lastPinchDist = null;
+          return;
+        }
+      }
+    }
+
     if (!moved && e.pointerType === 'mouse' && e.button === 0 && this.phase === 'playing') {
       this.attackBuffered = true;
       this.attackHeld = true;
@@ -1435,42 +1523,192 @@ export class KidapawanGameEngine {
 
     this.palette.atmosphereUniforms.uBattleMix.value = m;
     if (this.renderer) {
-      this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.06, 0.94, m);
+      this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.04, 1.0, m);
     }
 
     this.sceneFog.color.lerpColors(_parkFogColor, _battleFogColor, m);
-    this.sceneFog.near = THREE.MathUtils.lerp(72, 34, m);
-    this.sceneFog.far = THREE.MathUtils.lerp(245, 148, m);
+    this.sceneFog.near = THREE.MathUtils.lerp(96, 84, m);
+    this.sceneFog.far = THREE.MathUtils.lerp(295, 255, m);
 
     this.hemiLight.color.lerpColors(_parkHemiSky, _battleHemiSky, m);
     this.hemiLight.groundColor.lerpColors(_parkHemiGround, _battleHemiGround, m);
-    this.hemiLight.intensity = THREE.MathUtils.lerp(0.76, 0.42, m);
+    this.hemiLight.intensity = THREE.MathUtils.lerp(1.18, 1.06, m);
 
     this.keyLight.color.lerpColors(_parkKeyColor, _battleKeyColor, m);
-    this.keyLight.intensity = THREE.MathUtils.lerp(1.34, 1.08, m);
+    this.keyLight.intensity = THREE.MathUtils.lerp(1.78, 1.64, m);
 
     this.rimLight.color.lerpColors(_parkRimColor, _battleRimColor, m);
-    this.rimLight.intensity = THREE.MathUtils.lerp(1.05, 0.78, m);
+    this.rimLight.intensity = THREE.MathUtils.lerp(0.48, 0.44, m);
 
-    this.baseLanternIntensity = THREE.MathUtils.lerp(2.6, 4.2, m);
-    this.playerLanternLight.distance = THREE.MathUtils.lerp(17, 21, m);
+    this.baseLanternIntensity = THREE.MathUtils.lerp(0.55, 0.85, m);
+    this.playerLanternLight.distance = THREE.MathUtils.lerp(11, 13, m);
 
-    this.palette.lanternGlow.emissiveIntensity = THREE.MathUtils.lerp(1.75, 2.35, m);
-    this.palette.windowGlow.emissiveIntensity = THREE.MathUtils.lerp(1.45, 0.82, m);
+    this.palette.lanternGlow.emissiveIntensity = THREE.MathUtils.lerp(0.85, 1.05, m);
+    this.palette.windowGlow.emissiveIntensity = THREE.MathUtils.lerp(0.65, 0.78, m);
+  }
+
+  // ---- Multiplayer Plaza & 1v1 Sky Arena Public API ----
+
+  public syncRemotePlayers(players: RemotePlayerState[], selfUid: string | null): void {
+    this.mpSelfUid = selfUid;
+    this.remotePlayers?.syncPlazaPlayers(players, selfUid, this.activeZone, this.pvpOpponentUid);
+  }
+
+  public triggerRemoteEmote(uid: string, emote: EmoteId, emoteSeq: number): void {
+    this.remotePlayers?.triggerRemoteEmote(uid, emote, emoteSeq);
+  }
+
+  public triggerLocalEmote(emote: EmoteId): void {
+    if (this.activeZone === 'pvp_arena') return;
+    this.playerRig?.playEmote(emote);
+    const pp = this.playerRig.group.position;
+    this.emitFloatText(pp.x, pp.y + 3.8, pp.z, `★ ${emote.toUpperCase()}`, '#fbbf24', 0.95);
+  }
+
+  public clearRemotePlayers(): void {
+    this.remotePlayers?.clearAll();
+  }
+
+  public enterPvpArena(
+    matchId: string,
+    selfUid: string,
+    opponentUid: string,
+    combatants: Record<string, PvpCombatantState>
+  ): void {
+    this.clearCombatEntities();
+    this.mpSelfUid = selfUid;
+    this.pvpMatchId = matchId;
+    this.pvpOpponentUid = opponentUid;
+    this.pvpPhase = 'countdown';
+    this.pvpKnockVelX = 0;
+    this.pvpKnockVelZ = 0;
+    this.applyZoneSwitch('pvp_arena');
+
+    const me = combatants[selfUid];
+    const opp = combatants[opponentUid];
+    if (me) {
+      this.playerRig.group.position.set(me.x, 0, me.z);
+      this.playerRig.group.rotation.y = me.rotY;
+      this.playerState.facing.set(Math.sin(me.rotY), 0, Math.cos(me.rotY));
+      this.playerState.hp = me.hp;
+      this.playerState.maxHp = me.maxHp;
+      this.stamina = me.stamina;
+      this.energy = me.energy;
+      _camTarget.set(me.x, 0, me.z);
+    }
+    if (opp) {
+      this.remotePlayers?.clearAll();
+      this.remotePlayers?.syncPvpOpponent(opp);
+    }
+    this.syncHud(true);
+  }
+
+  public updatePvpArenaTick(tick: {
+    matchId: string;
+    phase: PvpMatchPhase;
+    combatants: Record<string, PvpCombatantState>;
+  }): void {
+    if (this.activeZone !== 'pvp_arena' || tick.matchId !== this.pvpMatchId) return;
+    this.pvpPhase = tick.phase;
+
+    if (this.mpSelfUid && tick.combatants[this.mpSelfUid]) {
+      const me = tick.combatants[this.mpSelfUid];
+      this.playerState.hp = me.hp;
+      this.playerState.maxHp = me.maxHp;
+      this.stamina = me.stamina;
+      this.energy = me.energy;
+      // Gently reconcile severe server position corrections (e.g. knockback / teleport clamps)
+      const dx = me.x - this.playerRig.group.position.x;
+      const dz = me.z - this.playerRig.group.position.z;
+      const err = Math.hypot(dx, dz);
+      if (err > 4.2) {
+        this.playerRig.group.position.x = me.x;
+        this.playerRig.group.position.z = me.z;
+      } else if (err > 1.2) {
+        this.playerRig.group.position.x += dx * 0.25;
+        this.playerRig.group.position.z += dz * 0.25;
+      }
+    }
+
+    if (this.pvpOpponentUid && tick.combatants[this.pvpOpponentUid]) {
+      this.remotePlayers?.syncPvpOpponent(tick.combatants[this.pvpOpponentUid]);
+    }
+  }
+
+  public applyPvpCombatEvent(evt: PvpCombatEvent): void {
+    if (this.activeZone !== 'pvp_arena' || evt.matchId !== this.pvpMatchId) return;
+    const isLocalTarget = evt.targetUid === this.mpSelfUid;
+    const isLocalAttacker = evt.attackerUid === this.mpSelfUid;
+
+    if (!isLocalAttacker && evt.kind !== 'dash') {
+      this.remotePlayers?.triggerRemoteCombatAnim(
+        evt.attackerUid,
+        evt.kind === 'burst' ? 'burst' : evt.kind === 'skill' ? 'skill' : 'attack'
+      );
+      this.sound.playSlash();
+    }
+
+    if (evt.hit) {
+      const color = evt.crit ? '#fbbf24' : isLocalTarget ? '#fb7185' : '#38bdf8';
+      const fxHex = evt.crit ? 0xfbbf24 : isLocalTarget ? 0xf43f5e : 0x38bdf8;
+      this.particles.burst(evt.x, 1.5, evt.z, fxHex, evt.kind === 'burst' ? 28 : 14, 9);
+      this.spawnFx('ring', evt.x, evt.z, 0, 0.7, evt.kind === 'burst' ? 5.0 : 2.6, fxHex, 0.35);
+      this.emitFloatText(
+        evt.x,
+        3.4,
+        evt.z,
+        `${evt.crit ? 'CRIT ' : ''}-${evt.damage}`,
+        color,
+        evt.crit ? 1.3 : 1.05
+      );
+      this.sound.playHit();
+      this.addTrauma(evt.kind === 'burst' ? 0.6 : 0.28);
+
+      if (isLocalTarget) {
+        this.pvpKnockVelX += evt.knockbackX;
+        this.pvpKnockVelZ += evt.knockbackZ;
+        this.playerState.hitFlash = 0.18;
+        this.setPlayerFlash(true);
+        this.playerRig.playHitReact();
+      } else {
+        this.remotePlayers?.triggerRemoteCombatAnim(evt.targetUid, 'hit');
+      }
+    }
+  }
+
+  public exitPvpArenaToPlaza(): void {
+    this.pvpMatchId = null;
+    this.pvpOpponentUid = null;
+    this.pvpPhase = null;
+    this.pvpKnockVelX = 0;
+    this.pvpKnockVelZ = 0;
+    if (this.activeZone === 'pvp_arena') {
+      this.applyZoneSwitch('park_lobby');
+      this.playerState.hp = this.playerState.maxHp;
+      this.stamina = this.stats.maxStamina || STAMINA_BASE_MAX;
+      this.isExhausted = false;
+      this.syncHud(true);
+    }
   }
 
   private applyZoneSwitch(zone: PlayZone): void {
     this.activeZone = zone;
     this.worldCtrl.setActiveZone(zone);
-    this.scene.background = zone === 'park_lobby' ? this.parkSkyTex : this.battleSkyTex;
+    this.scene.background =
+      zone === 'pvp_arena'
+        ? this.pvpSkyTex
+        : zone === 'park_lobby'
+        ? this.parkSkyTex
+        : this.battleSkyTex;
     this.battleAtmosphereMix = zone === 'combat_zone' ? 1 : 0;
     this.applyAtmosphereVisuals(this.battleAtmosphereMix);
     this.activeColliderGrid = zone === 'park_lobby' ? this.lobbyColliderGrid : this.combatColliderGrid;
-    const spawnX = zone === 'park_lobby' ? PLAZA_SPAWN_X : COMBAT_SPAWN_POS.x;
-    const spawnZ = zone === 'park_lobby' ? PLAZA_SPAWN_Z : COMBAT_SPAWN_POS.z;
-    const spawnY = getGroundElevation(spawnX, spawnZ);
+    const spawnX = zone === 'pvp_arena' ? -9.5 : zone === 'park_lobby' ? PLAZA_SPAWN_X : COMBAT_SPAWN_POS.x;
+    const spawnZ = zone === 'pvp_arena' ? 0 : zone === 'park_lobby' ? PLAZA_SPAWN_Z : COMBAT_SPAWN_POS.z;
+    const spawnY = zone === 'pvp_arena' ? 0 : getGroundElevation(spawnX, spawnZ);
     this.playerRig.group.position.set(spawnX, spawnY, spawnZ);
-    this.playerRig.group.rotation.y = zone === 'park_lobby' ? -Math.PI * 0.25 : -Math.PI * 0.5;
+    this.playerRig.group.rotation.y =
+      zone === 'pvp_arena' ? Math.PI * 0.5 : zone === 'park_lobby' ? -Math.PI * 0.25 : -Math.PI * 0.5;
     this.playerState.facing.set(Math.sin(this.playerRig.group.rotation.y), 0, Math.cos(this.playerRig.group.rotation.y));
     _camTarget.set(spawnX, spawnY, spawnZ);
     _lookAheadCur.set(0, 0, 0);
@@ -2075,6 +2313,11 @@ export class KidapawanGameEngine {
   }
 
   private resolveCollisions(pos: THREE.Vector3, radius: number, blockPlaza: boolean): void {
+    // Floating Sky PvP Arena has no perimeter walls — players can be knocked off the edge!
+    if (this.activeZone === 'pvp_arena') {
+      pos.y = 0;
+      return;
+    }
     // O(1) Spatial-Grid Oriented Bounding Box (OBB) vs Circle collision
     this.activeColliderGrid.resolveCircle(pos, radius);
 
@@ -2204,8 +2447,34 @@ export class KidapawanGameEngine {
   }
 
   private executeAttack(): void {
+    // Strictly disable PvP/combat actions during Arena countdown or disconnect pause
+    if (this.activeZone === 'pvp_arena' && this.pvpPhase !== 'fighting') return;
+
     const ps = this.playerState;
     if (ps.attackCd > 0) return;
+
+    // In 1v1 Sky Arena: aim toward opponent and send authoritative attack action to server
+    if (this.activeZone === 'pvp_arena' && this.pvpMatchId) {
+      if (this.pvpOpponentUid) {
+        const oppPos = this.remotePlayers?.getAvatarPosition(this.pvpOpponentUid);
+        if (oppPos) {
+          const dx = oppPos.x - this.playerRig.group.position.x;
+          const dz = oppPos.z - this.playerRig.group.position.z;
+          const d = Math.hypot(dx, dz);
+          if (d > 0.05 && d < 14) {
+            ps.facing.set(dx / d, 0, dz / d);
+            this.playerRig.group.rotation.y = Math.atan2(ps.facing.x, ps.facing.z);
+          }
+        }
+      }
+      this.callbacks.onPvpAction?.({
+        matchId: this.pvpMatchId,
+        kind: 'attack',
+        facingX: ps.facing.x,
+        facingZ: ps.facing.z,
+        chainIdx: this.chainIdx,
+      });
+    }
 
     const isCounterStrike = this.counterReadySec > 0 && this.fountainBonuses.perfectDodgeRank >= 1;
     if (!isCounterStrike && (this.isExhausted || this.stamina < 1)) return;
@@ -2945,7 +3214,28 @@ export class KidapawanGameEngine {
   }
 
   private castSkill(): void {
+    if (this.activeZone === 'pvp_arena' && this.pvpPhase !== 'fighting') return;
     if (this.skillCd > 0) return;
+    if (this.activeZone === 'pvp_arena' && this.pvpMatchId) {
+      if (this.pvpOpponentUid) {
+        const oppPos = this.remotePlayers?.getAvatarPosition(this.pvpOpponentUid);
+        if (oppPos) {
+          const dx = oppPos.x - this.playerRig.group.position.x;
+          const dz = oppPos.z - this.playerRig.group.position.z;
+          const d = Math.hypot(dx, dz);
+          if (d > 0.05) {
+            this.playerState.facing.set(dx / d, 0, dz / d);
+            this.playerRig.group.rotation.y = Math.atan2(this.playerState.facing.x, this.playerState.facing.z);
+          }
+        }
+      }
+      this.callbacks.onPvpAction?.({
+        matchId: this.pvpMatchId,
+        kind: 'skill',
+        facingX: this.playerState.facing.x,
+        facingZ: this.playerState.facing.z,
+      });
+    }
     this.aimTowardTarget();
     this.playerRig.playSkillClip('skill1');
     const def = SKILLS[this.loadout.servantClass];
@@ -3078,7 +3368,16 @@ export class KidapawanGameEngine {
   }
 
   private castBurst(): void {
+    if (this.activeZone === 'pvp_arena' && this.pvpPhase !== 'fighting') return;
     if (this.energy < 100) return;
+    if (this.activeZone === 'pvp_arena' && this.pvpMatchId) {
+      this.callbacks.onPvpAction?.({
+        matchId: this.pvpMatchId,
+        kind: 'burst',
+        facingX: this.playerState.facing.x,
+        facingZ: this.playerState.facing.z,
+      });
+    }
     this.aimTowardTarget();
     this.playerRig.playSkillClip('skill2');
     const def = BURSTS[this.loadout.servantClass];
@@ -3118,9 +3417,19 @@ export class KidapawanGameEngine {
   }
 
   private executeDash(): void {
+    if (this.activeZone === 'pvp_arena' && this.pvpPhase !== 'fighting') return;
     const ps = this.playerState;
     if (ps.dashCd > 0 || ps.dashTimer > 0) return;
     if (this.isExhausted || this.stamina < STAMINA_DODGE_COST * 0.5) return;
+
+    if (this.activeZone === 'pvp_arena' && this.pvpMatchId) {
+      this.callbacks.onPvpAction?.({
+        matchId: this.pvpMatchId,
+        kind: 'dash',
+        facingX: this.moveDir.x || ps.facing.x,
+        facingZ: this.moveDir.z || ps.facing.z,
+      });
+    }
 
     this.stamina = Math.max(0, this.stamina - STAMINA_DODGE_COST);
     if (this.stamina <= 0) this.isExhausted = true;
@@ -3485,29 +3794,81 @@ export class KidapawanGameEngine {
       ps.hp = Math.min(ps.maxHp, ps.hp + PLAZA_HEAL_RATE * dt);
     }
 
+    const pvpFrozen = this.activeZone === 'pvp_arena' && this.pvpPhase !== 'fighting';
     const ovMoveMult = ps.overdriveTimer > 0 ? 1 + OVERDRIVE_MOVE_SPEED_BONUS : 1;
-    const moveSpeed =
-      ps.dashTimer > 0
-        ? PLAYER_DASH_SPEED * Math.min(1.25, this.mods.speed * this.stats.moveSpeedMult * ovMoveMult)
-        : moving
-        ? PLAYER_SPEED *
-          this.mods.speed *
-          this.stats.moveSpeedMult *
-          ovMoveMult *
-          (this.hasteTimer > 0 ? 1.35 : 1) *
-          Math.min(1, len)
-        : 0;
+    const moveSpeed = pvpFrozen
+      ? 0
+      : ps.dashTimer > 0
+      ? PLAYER_DASH_SPEED * Math.min(1.25, this.mods.speed * this.stats.moveSpeedMult * ovMoveMult)
+      : moving
+      ? PLAYER_SPEED *
+        this.mods.speed *
+        this.stats.moveSpeedMult *
+        ovMoveMult *
+        (this.hasteTimer > 0 ? 1.35 : 1) *
+        Math.min(1, len)
+      : 0;
     if (moveSpeed > 0) {
       this.playerRig.group.position.x += this.moveDir.x * moveSpeed * dt;
       this.playerRig.group.position.z += this.moveDir.z * moveSpeed * dt;
       this.resolveCollisions(this.playerRig.group.position, PLAYER_RADIUS, false);
     }
+
+    // Apply server-authoritative PvP knockback velocity impulse on the Floating Sky Arena
+    if (this.activeZone === 'pvp_arena' && Math.hypot(this.pvpKnockVelX, this.pvpKnockVelZ) > 0.08) {
+      this.playerRig.group.position.x += this.pvpKnockVelX * dt;
+      this.playerRig.group.position.z += this.pvpKnockVelZ * dt;
+      this.playerRig.group.position.y = 0;
+      const damp = Math.exp(-5.4 * dt);
+      this.pvpKnockVelX *= damp;
+      this.pvpKnockVelZ *= damp;
+    } else if (this.activeZone === 'pvp_arena') {
+      this.pvpKnockVelX = 0;
+      this.pvpKnockVelZ = 0;
+      this.playerRig.group.position.y = 0;
+    }
+
     this.playerRig.updateAnimation(dt, moveSpeed, ps.dashTimer > 0);
+
+    // Emit local movement/animation state to multiplayer server
+    const animState: PlayerAnimState =
+      ps.dashTimer > 0
+        ? 'dash'
+        : ps.slashTimer > 0
+        ? 'attack'
+        : moveSpeed > 5.8
+        ? 'run'
+        : moveSpeed > 0.45
+        ? 'walk'
+        : 'idle';
+    if (this.activeZone === 'pvp_arena' && this.pvpMatchId && this.pvpPhase === 'fighting') {
+      this.callbacks.onPvpMove?.({
+        matchId: this.pvpMatchId,
+        x: this.playerRig.group.position.x,
+        z: this.playerRig.group.position.z,
+        rotY: this.playerRig.group.rotation.y,
+        speed: moveSpeed,
+        isDashing: ps.dashTimer > 0,
+        animState,
+      });
+    } else if (this.activeZone === 'park_lobby') {
+      this.callbacks.onLocalMove?.({
+        x: this.playerRig.group.position.x,
+        y: this.playerRig.group.position.y,
+        z: this.playerRig.group.position.z,
+        rotY: this.playerRig.group.rotation.y,
+        speed: moveSpeed,
+        isDashing: ps.dashTimer > 0,
+        animState,
+        hp: ps.hp,
+        maxHp: ps.maxHp,
+      });
+    }
 
     // Check Portal Proximity & Automatic Gate Teleportation (debounced by portalAutoCooldown)
     const curX = this.playerRig.group.position.x;
     const curZ = this.playerRig.group.position.z;
-    if (this.zoneTransitionTarget === null && this.portalAutoCooldown <= 0) {
+    if (this.activeZone !== 'pvp_arena' && this.zoneTransitionTarget === null && this.portalAutoCooldown <= 0) {
       if (this.activeZone === 'park_lobby') {
         const distExit = Math.hypot(curX - PARK_EXIT_PORTAL.x, curZ - PARK_EXIT_PORTAL.z);
         if (distExit < 2.2) {
@@ -4080,7 +4441,12 @@ export class KidapawanGameEngine {
     const skillRatio = this.skillCd / Math.max(0.5, effectiveSkillCd);
     const comboRatio = Math.max(0, Math.min(1, ps.comboTimer / 3.8));
     const energyRatio = this.energy / 100;
-    const zoneLabel = inLobby ? 'SAFE LOBBY · KIDAPAWAN PARK' : this.describeZone(px, pz, false);
+    const zoneLabel =
+      this.activeZone === 'pvp_arena'
+        ? 'FLOATING SKY ARENA · 1V1 WAGER DUEL'
+        : inLobby
+        ? 'SAFE LOBBY · KIDAPAWAN PLAZA'
+        : this.describeZone(px, pz, false);
 
     // Skip dispatching redundant React HUD state updates if no quantized HUD value changed
     const sig = `${Math.ceil(ps.hp)}|${ps.maxHp}|${Math.round(this.stamina)}|${this.isExhausted ? 1 : 0}|${this.counterReadySec.toFixed(1)}|${finisherReady ? 1 : 0}|${this.classResource.stacks}|${ps.overdriveTimer.toFixed(1)}|${ps.kills}|${ps.score}|${ps.combo}|${ps.wave}|${this.zombies.length}|${this.waveReinforcements.length}|${this.waveCleared ? 1 : 0}|${this.activeZone}|${zoneLabel}|${nearFountain ? 1 : 0}|${nearExitPortal ? 1 : 0}|${nearReturnPortal ? 1 : 0}|${this.zoneTransitionAlpha.toFixed(2)}|${this.savedBankedExp}|${this.savedApoShards}|${this.savedRadiantShards}|${this.fountainBonuses.visualTier}|${dashRatio.toFixed(2)}|${skillRatio.toFixed(2)}|${energyRatio.toFixed(2)}|${comboRatio.toFixed(2)}|${this.currentFps}|${this.baseZoom.toFixed(2)}|${this.chainIdx}|${lockedEntity ? lockedEntity.id : 0}|${this.hardLockedTargetId ?? 0}|${activeBoss ? `${activeBoss.hp}:${activeBoss.poise}:${activeBoss.isBroken ? 1 : 0}` : ''}|${activeBounty ? `${activeBounty.progress}:${activeBounty.dirDeg}:${activeBounty.distanceM}:${activeBounty.completed ? 1 : 0}` : ''}|${activeWorldEvent ? `${activeWorldEvent.progress}:${activeWorldEvent.remainingSec}:${activeWorldEvent.dirDeg}` : ''}`;
@@ -4231,6 +4597,7 @@ export class KidapawanGameEngine {
       if (!this.characterFocus) {
         this.updateWorldFn(this.elapsed, dt);
       }
+      this.remotePlayers?.update(dt);
       this.particles.update(dt);
     }
 
@@ -4302,7 +4669,7 @@ export class KidapawanGameEngine {
     );
     this.palette.characterUniforms.uRimStrength.value = THREE.MathUtils.damp(
       this.palette.characterUniforms.uRimStrength.value,
-      isHeroShowcase ? 0.84 : 0.62,
+      isHeroShowcase ? 0.55 : 0.35,
       7.5,
       dt
     );
@@ -4310,7 +4677,7 @@ export class KidapawanGameEngine {
       this.playerState.hitFlash > 0 ? THREE.MathUtils.clamp(this.playerState.hitFlash / 0.18, 0, 1) : 0;
     this.playerLanternLight.intensity = THREE.MathUtils.damp(
       this.playerLanternLight.intensity,
-      isHeroShowcase ? 1.15 : this.baseLanternIntensity,
+      isHeroShowcase ? 0.35 : this.baseLanternIntensity,
       7.5,
       dt
     );
@@ -4605,6 +4972,9 @@ export class KidapawanGameEngine {
     }
     if (this.threatIndicators) {
       this.threatIndicators.dispose();
+    }
+    if (this.remotePlayers) {
+      this.remotePlayers.dispose();
     }
     this.sound.dispose();
     this.registry.disposeAll();
