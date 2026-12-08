@@ -2,6 +2,8 @@ export type PlayZone = 'park_lobby' | 'combat_zone';
 
 export type FountainCategory = 'offense' | 'defense' | 'survival' | 'special';
 
+export const MAX_STATUE_LEVEL = 10;
+
 export interface FountainUpgradeDef {
   id: string;
   category: FountainCategory;
@@ -10,8 +12,6 @@ export interface FountainUpgradeDef {
   maxRank: number;
   baseExpCost: number;
   expGrowth: number;
-  baseShardCost: number;
-  shardStepEvery: number;
   radiantStartRank?: number;
   perRankSummary: (rank: number) => string;
 }
@@ -23,22 +23,22 @@ export const FOUNTAIN_CATEGORY_META: Record<
   offense: {
     label: 'Offense',
     subtitle: 'Weapon power, critical strikes, and attack cadence',
-    accent: '#f97316',
+    accent: '#c2410c',
   },
   defense: {
     label: 'Defense',
     subtitle: 'Vitality reserves, armor plating, and damage mitigation',
-    accent: '#38bdf8',
+    accent: '#0284c7',
   },
   survival: {
     label: 'Survival',
     subtitle: 'Mobility, stamina capacity, and combat recovery',
-    accent: '#34d399',
+    accent: '#059669',
   },
   special: {
-    label: 'Special Abilities',
+    label: 'Special Arts',
     subtitle: 'Unlock tactical combat arts, Poise finishers, and Rune sockets',
-    accent: '#a78bfa',
+    accent: '#7c3aed',
   },
 };
 
@@ -50,11 +50,9 @@ export const FOUNTAIN_UPGRADES: FountainUpgradeDef[] = [
     name: 'Weapon Might',
     description: 'Infuses your Servant weapon with Apo energy for higher strike damage.',
     maxRank: 10,
-    baseExpCost: 45,
-    expGrowth: 1.38,
-    baseShardCost: 1,
-    shardStepEvery: 2,
-    perRankSummary: (r) => `+${r * 10}% Attack & Weapon Damage`,
+    baseExpCost: 35,
+    expGrowth: 1.24,
+    perRankSummary: (r) => `+${r * 8}% Attack & Weapon Damage`,
   },
   {
     id: 'off_crit_rate',
@@ -62,11 +60,9 @@ export const FOUNTAIN_UPGRADES: FountainUpgradeDef[] = [
     name: 'Keen Edge',
     description: 'Sharpens precision to land critical hits more consistently.',
     maxRank: 8,
-    baseExpCost: 55,
-    expGrowth: 1.42,
-    baseShardCost: 1,
-    shardStepEvery: 2,
-    perRankSummary: (r) => `+${(r * 3.5).toFixed(1)}% Critical Hit Chance`,
+    baseExpCost: 42,
+    expGrowth: 1.26,
+    perRankSummary: (r) => `+${(r * 3).toFixed(1)}% Critical Hit Chance`,
   },
   {
     id: 'off_crit_dmg',
@@ -74,11 +70,9 @@ export const FOUNTAIN_UPGRADES: FountainUpgradeDef[] = [
     name: 'Executioner Verdict',
     description: 'Amplifies critical strike multipliers against tough elites.',
     maxRank: 8,
-    baseExpCost: 60,
-    expGrowth: 1.42,
-    baseShardCost: 1,
-    shardStepEvery: 2,
-    perRankSummary: (r) => `+${r * 18}% Critical Damage`,
+    baseExpCost: 46,
+    expGrowth: 1.26,
+    perRankSummary: (r) => `+${r * 16}% Critical Damage`,
   },
   {
     id: 'off_speed',
@@ -86,11 +80,9 @@ export const FOUNTAIN_UPGRADES: FountainUpgradeDef[] = [
     name: 'Swift Cadence',
     description: 'Shortens attack recovery for faster combo chains.',
     maxRank: 6,
-    baseExpCost: 65,
-    expGrowth: 1.45,
-    baseShardCost: 2,
-    shardStepEvery: 2,
-    perRankSummary: (r) => `+${r * 6}% Attack Speed`,
+    baseExpCost: 50,
+    expGrowth: 1.28,
+    perRankSummary: (r) => `+${r * 5}% Attack Speed`,
   },
 
   // DEFENSE
@@ -100,11 +92,9 @@ export const FOUNTAIN_UPGRADES: FountainUpgradeDef[] = [
     name: 'Vitality Well',
     description: 'Expands your Servant life pool with Fountain spring blessings.',
     maxRank: 10,
-    baseExpCost: 40,
-    expGrowth: 1.35,
-    baseShardCost: 1,
-    shardStepEvery: 2,
-    perRankSummary: (r) => `+${r * 22} Maximum HP`,
+    baseExpCost: 32,
+    expGrowth: 1.22,
+    perRankSummary: (r) => `+${r * 20} Maximum HP`,
   },
   {
     id: 'def_resist',
@@ -112,11 +102,9 @@ export const FOUNTAIN_UPGRADES: FountainUpgradeDef[] = [
     name: 'Dusk Aegis',
     description: 'Reduces all incoming zombie and hazard damage.',
     maxRank: 8,
-    baseExpCost: 60,
-    expGrowth: 1.44,
-    baseShardCost: 1,
-    shardStepEvery: 2,
-    perRankSummary: (r) => `-${r * 4}% Damage Taken`,
+    baseExpCost: 48,
+    expGrowth: 1.27,
+    perRankSummary: (r) => `-${r * 3.5}% Damage Taken`,
   },
   {
     id: 'def_armor',
@@ -124,11 +112,9 @@ export const FOUNTAIN_UPGRADES: FountainUpgradeDef[] = [
     name: 'Iron Guard',
     description: 'Reinforces armor DEF against heavy husk slams and boss hits.',
     maxRank: 8,
-    baseExpCost: 50,
-    expGrowth: 1.38,
-    baseShardCost: 1,
-    shardStepEvery: 2,
-    perRankSummary: (r) => `+${r * 9} Defense`,
+    baseExpCost: 40,
+    expGrowth: 1.24,
+    perRankSummary: (r) => `+${r * 8} Defense`,
   },
 
   // SURVIVAL
@@ -138,11 +124,9 @@ export const FOUNTAIN_UPGRADES: FountainUpgradeDef[] = [
     name: 'Windstep Stride',
     description: 'Increases sprint, kiting, and traversal speed across Kidapawan.',
     maxRank: 6,
-    baseExpCost: 50,
-    expGrowth: 1.4,
-    baseShardCost: 1,
-    shardStepEvery: 2,
-    perRankSummary: (r) => `+${r * 5}% Movement Speed`,
+    baseExpCost: 42,
+    expGrowth: 1.25,
+    perRankSummary: (r) => `+${r * 4}% Movement Speed`,
   },
   {
     id: 'sur_stamina',
@@ -150,11 +134,9 @@ export const FOUNTAIN_UPGRADES: FountainUpgradeDef[] = [
     name: 'Endurance Spring',
     description: 'Increases Stamina pool and speeds up recovery after dodges.',
     maxRank: 6,
-    baseExpCost: 55,
-    expGrowth: 1.42,
-    baseShardCost: 1,
-    shardStepEvery: 2,
-    perRankSummary: (r) => `+${r * 15} Max Stamina · +${r * 12}% Regen`,
+    baseExpCost: 44,
+    expGrowth: 1.25,
+    perRankSummary: (r) => `+${r * 12} Max Stamina · +${r * 10}% Regen`,
   },
   {
     id: 'sur_regen',
@@ -162,11 +144,9 @@ export const FOUNTAIN_UPGRADES: FountainUpgradeDef[] = [
     name: 'Sanctuary Pulse',
     description: 'Passively regenerates HP even while battling inside the Combat Zone.',
     maxRank: 6,
-    baseExpCost: 65,
-    expGrowth: 1.45,
-    baseShardCost: 2,
-    shardStepEvery: 2,
-    perRankSummary: (r) => `+${(r * 1.2).toFixed(1)} HP/sec Combat Regen`,
+    baseExpCost: 52,
+    expGrowth: 1.28,
+    perRankSummary: (r) => `+${(r * 1.0).toFixed(1)} HP/sec Combat Regen`,
   },
   {
     id: 'sur_heal',
@@ -174,14 +154,12 @@ export const FOUNTAIN_UPGRADES: FountainUpgradeDef[] = [
     name: 'Mending Grace',
     description: 'Boosts healing from medkits, class skills, and kill siphons.',
     maxRank: 6,
-    baseExpCost: 55,
-    expGrowth: 1.4,
-    baseShardCost: 1,
-    shardStepEvery: 2,
-    perRankSummary: (r) => `+${r * 16}% Healing Effectiveness`,
+    baseExpCost: 44,
+    expGrowth: 1.25,
+    perRankSummary: (r) => `+${r * 14}% Healing Effectiveness`,
   },
 
-  // SPECIAL ABILITIES (Manual Fountain Unlocks — Never Auto-Unlocked)
+  // SPECIAL ABILITIES (Unlock R1 early with EXP; pinnacle ranks use Radiant Shards earned from Statue)
   {
     id: 'spc_perfect_dodge',
     category: 'special',
@@ -189,14 +167,12 @@ export const FOUNTAIN_UPGRADES: FountainUpgradeDef[] = [
     description:
       'Unlocks & empowers Perfect Dodge Slow-Mo Counter: dodging near enemy strikes dilates time, refunds Stamina, and primes a lethal Counter.',
     maxRank: 4,
-    baseExpCost: 90,
-    expGrowth: 1.55,
-    baseShardCost: 2,
-    shardStepEvery: 1,
+    baseExpCost: 70,
+    expGrowth: 1.38,
     radiantStartRank: 3,
     perRankSummary: (r) =>
       r === 0
-        ? 'Locked — Purchase R1 to unlock Counter Strike'
+        ? 'Locked — Empower R1 to unlock Counter Strike'
         : `Counter DMG ${160 + r * 35}% · +${20 + r * 5} Stamina Refund`,
   },
   {
@@ -206,14 +182,12 @@ export const FOUNTAIN_UPGRADES: FountainUpgradeDef[] = [
     description:
       'Unlocks Execution Finishers on Poise-Broken enemies and multiplies stagger damage against Elites and Bosses.',
     maxRank: 4,
-    baseExpCost: 95,
-    expGrowth: 1.55,
-    baseShardCost: 2,
-    shardStepEvery: 1,
+    baseExpCost: 75,
+    expGrowth: 1.38,
     radiantStartRank: 3,
     perRankSummary: (r) =>
       r === 0
-        ? 'Locked — Purchase R1 to unlock Break Finishers'
+        ? 'Locked — Empower R1 to unlock Break Finishers'
         : `+${25 + r * 15}% Poise Shred · +${45 + r * 20}% Break Finisher DMG`,
   },
   {
@@ -221,16 +195,14 @@ export const FOUNTAIN_UPGRADES: FountainUpgradeDef[] = [
     category: 'special',
     name: 'Overdrive Resonance',
     description:
-      'Harmonizes with your 7-Sigil Overdrive (10s: +60% Atk Spd, +10% Move Spd, +40% CDR, Full Burst) by amplifying Burst Energy gain from Skills and Charged Attacks.',
+      'Harmonizes with your 7-Sigil Overdrive (10s: +60% Atk Spd, +10% Move Spd, +40% CDR, Full Burst) by amplifying Burst Energy gain.',
     maxRank: 4,
-    baseExpCost: 110,
-    expGrowth: 1.6,
-    baseShardCost: 3,
-    shardStepEvery: 1,
+    baseExpCost: 85,
+    expGrowth: 1.4,
     radiantStartRank: 3,
     perRankSummary: (r) =>
       r === 0
-        ? '7 Sigils auto-trigger 10s Overdrive — upgrade for bonus Burst Energy gain'
+        ? '7 Sigils trigger 10s Overdrive — empower for bonus Burst Energy gain'
         : `+${r * 15}% Burst Energy from Skills & Charged Attacks`,
   },
   {
@@ -238,16 +210,14 @@ export const FOUNTAIN_UPGRADES: FountainUpgradeDef[] = [
     category: 'special',
     name: 'Rune Attunement',
     description:
-      'Awakens your Skill Rune sockets and unlocks higher-tier Skill, Charge, and Burst runes.',
+      'Awakens your Skill Rune sockets and unlocks higher-tier Skill, Charge, and Burst runes earlier.',
     maxRank: 3,
-    baseExpCost: 100,
-    expGrowth: 1.65,
-    baseShardCost: 3,
-    shardStepEvery: 1,
-    radiantStartRank: 2,
+    baseExpCost: 80,
+    expGrowth: 1.45,
+    radiantStartRank: 3,
     perRankSummary: (r) =>
       r === 0
-        ? 'Starter Runes only — Purchase R1–R3 to unlock advanced Runes'
+        ? 'Starter Runes only — Empower R1–R3 (or raise Statue Lv.) for advanced Runes'
         : `Tier ${r} Skill Runes Attuned`,
   },
 ];
@@ -256,40 +226,215 @@ export const FOUNTAIN_UPGRADE_MAP: Record<string, FountainUpgradeDef> = Object.f
   FOUNTAIN_UPGRADES.map((u) => [u.id, u])
 );
 
+export interface StatueLevelStatBlock {
+  hpFlat: number;
+  atkPct: number;
+  defFlat: number;
+  maxStamina: number;
+  critRate: number;
+  critDmg: number;
+  combatHpRegen: number;
+  dmgResist: number;
+  moveSpeedPct: number;
+  runeTier: number;
+}
+
+export interface StatueLevelDef {
+  level: number;
+  name: string;
+  shardsToNext: number; // Apo Shards needed to advance from `level` to `level + 1` (0 at max level)
+  rewardRadiant: number;
+  rewardReforgeCores: number;
+  rewardAwakeningShards: number;
+  rewardMastery: number;
+  blessingCapRatio: number;
+  stats: StatueLevelStatBlock;
+  statDeltaLabel: string;
+  summary: string;
+}
+
+export const STATUE_LEVELS: StatueLevelDef[] = [
+  {
+    level: 1,
+    name: 'Dormant Basin',
+    shardsToNext: 2,
+    rewardRadiant: 0,
+    rewardReforgeCores: 0,
+    rewardAwakeningShards: 0,
+    rewardMastery: 0,
+    blessingCapRatio: 0.3,
+    stats: { hpFlat: 0, atkPct: 0, defFlat: 0, maxStamina: 0, critRate: 0, critDmg: 0, combatHpRegen: 0, dmgResist: 0, moveSpeedPct: 0, runeTier: 0 },
+    statDeltaLabel: 'Base Sanctuary Awakening',
+    summary: 'Blessing Rank Cap 30% · Starter Runes Attuned',
+  },
+  {
+    level: 2,
+    name: 'Awakened Spring',
+    shardsToNext: 3,
+    rewardRadiant: 1,
+    rewardReforgeCores: 1,
+    rewardAwakeningShards: 0,
+    rewardMastery: 100,
+    blessingCapRatio: 0.4,
+    stats: { hpFlat: 25, atkPct: 0.05, defFlat: 6, maxStamina: 8, critRate: 0, critDmg: 0, combatHpRegen: 0, dmgResist: 0, moveSpeedPct: 0, runeTier: 1 },
+    statDeltaLabel: '+25 HP · +5% ATK · +6 DEF · +8 STM · Tier 1 Runes',
+    summary: '+25 Max HP, +5% ATK, +6 DEF, +8 Stamina, Tier 1 Runes',
+  },
+  {
+    level: 3,
+    name: 'Resonant Well',
+    shardsToNext: 4,
+    rewardRadiant: 1,
+    rewardReforgeCores: 0,
+    rewardAwakeningShards: 1,
+    rewardMastery: 150,
+    blessingCapRatio: 0.5,
+    stats: { hpFlat: 50, atkPct: 0.1, defFlat: 12, maxStamina: 16, critRate: 0.02, critDmg: 0, combatHpRegen: 0, dmgResist: 0, moveSpeedPct: 0, runeTier: 1 },
+    statDeltaLabel: '+25 HP · +5% ATK · +6 DEF · +8 STM · +2% CRIT',
+    summary: '+50 Max HP, +10% ATK, +12 DEF, +16 Stamina, +2% Crit Rate',
+  },
+  {
+    level: 4,
+    name: 'Verdant Basin',
+    shardsToNext: 5,
+    rewardRadiant: 2,
+    rewardReforgeCores: 2,
+    rewardAwakeningShards: 0,
+    rewardMastery: 200,
+    blessingCapRatio: 0.6,
+    stats: { hpFlat: 80, atkPct: 0.15, defFlat: 20, maxStamina: 24, critRate: 0.04, critDmg: 0.1, combatHpRegen: 0, dmgResist: 0, moveSpeedPct: 0, runeTier: 2 },
+    statDeltaLabel: '+30 HP · +5% ATK · +8 DEF · +10% CDMG · Tier 2 Runes',
+    summary: '+80 Max HP, +15% ATK, +20 DEF, +24 Stamina, +4% Crit, +10% CDMG',
+  },
+  {
+    level: 5,
+    name: 'Ascendant Font',
+    shardsToNext: 6,
+    rewardRadiant: 2,
+    rewardReforgeCores: 0,
+    rewardAwakeningShards: 1,
+    rewardMastery: 260,
+    blessingCapRatio: 0.7,
+    stats: { hpFlat: 115, atkPct: 0.2, defFlat: 28, maxStamina: 32, critRate: 0.06, critDmg: 0.18, combatHpRegen: 1.0, dmgResist: 0, moveSpeedPct: 0, runeTier: 2 },
+    statDeltaLabel: '+35 HP · +5% ATK · +8 DEF · +1.0 HP/s Combat Regen',
+    summary: '+115 Max HP, +20% ATK, +28 DEF, +6% Crit, +18% CDMG, +1.0/s Regen',
+  },
+  {
+    level: 6,
+    name: 'Radiant Spire',
+    shardsToNext: 8,
+    rewardRadiant: 2,
+    rewardReforgeCores: 2,
+    rewardAwakeningShards: 0,
+    rewardMastery: 320,
+    blessingCapRatio: 0.8,
+    stats: { hpFlat: 155, atkPct: 0.26, defFlat: 38, maxStamina: 40, critRate: 0.08, critDmg: 0.26, combatHpRegen: 1.5, dmgResist: 0.05, moveSpeedPct: 0, runeTier: 3 },
+    statDeltaLabel: '+40 HP · +6% ATK · +5% Dmg Resist · Tier 3 Runes',
+    summary: '+155 HP, +26% ATK, +38 DEF, +8% Crit, 5% Dmg Resist, Tier 3 Runes',
+  },
+  {
+    level: 7,
+    name: 'Sovereign Cascade',
+    shardsToNext: 10,
+    rewardRadiant: 3,
+    rewardReforgeCores: 0,
+    rewardAwakeningShards: 2,
+    rewardMastery: 400,
+    blessingCapRatio: 0.9,
+    stats: { hpFlat: 200, atkPct: 0.32, defFlat: 48, maxStamina: 48, critRate: 0.1, critDmg: 0.34, combatHpRegen: 2.0, dmgResist: 0.08, moveSpeedPct: 0, runeTier: 3 },
+    statDeltaLabel: '+45 HP · +6% ATK · +10 DEF · +3% Dmg Resist · +0.5/s Regen',
+    summary: '+200 HP, +32% ATK, +48 DEF, +10% Crit, +34% CDMG, 8% Resist',
+  },
+  {
+    level: 8,
+    name: 'Apo Sanctum',
+    shardsToNext: 12,
+    rewardRadiant: 3,
+    rewardReforgeCores: 3,
+    rewardAwakeningShards: 0,
+    rewardMastery: 480,
+    blessingCapRatio: 1.0,
+    stats: { hpFlat: 250, atkPct: 0.38, defFlat: 58, maxStamina: 56, critRate: 0.12, critDmg: 0.42, combatHpRegen: 2.5, dmgResist: 0.1, moveSpeedPct: 0.05, runeTier: 3 },
+    statDeltaLabel: '+50 HP · +6% ATK · +5% Move Spd · Full Blessing Cap Unlocked',
+    summary: '+250 HP, +38% ATK, +58 DEF, +12% Crit, +5% SPD, Full Blessing Caps',
+  },
+  {
+    level: 9,
+    name: 'Celestial Wellspring',
+    shardsToNext: 15,
+    rewardRadiant: 4,
+    rewardReforgeCores: 0,
+    rewardAwakeningShards: 2,
+    rewardMastery: 580,
+    blessingCapRatio: 1.0,
+    stats: { hpFlat: 305, atkPct: 0.45, defFlat: 70, maxStamina: 64, critRate: 0.14, critDmg: 0.5, combatHpRegen: 3.0, dmgResist: 0.12, moveSpeedPct: 0.08, runeTier: 3 },
+    statDeltaLabel: '+55 HP · +7% ATK · +12 DEF · +8% CDMG · +3% Move Spd',
+    summary: '+305 HP, +45% ATK, +70 DEF, +14% Crit, +50% CDMG, 12% Resist',
+  },
+  {
+    level: 10,
+    name: 'Divine Apo Sanctuary',
+    shardsToNext: 0,
+    rewardRadiant: 5,
+    rewardReforgeCores: 4,
+    rewardAwakeningShards: 3,
+    rewardMastery: 750,
+    blessingCapRatio: 1.0,
+    stats: { hpFlat: 370, atkPct: 0.52, defFlat: 84, maxStamina: 75, critRate: 0.16, critDmg: 0.6, combatHpRegen: 4.0, dmgResist: 0.15, moveSpeedPct: 0.1, runeTier: 3 },
+    statDeltaLabel: '+65 HP · +7% ATK · +14 DEF · +10% CDMG · +1.0/s Regen',
+    summary: '+370 HP, +52% ATK, +84 DEF, +16% Crit, +60% CDMG, 15% Resist, +10% SPD',
+  },
+];
+
+export function getStatueLevelDef(level: number): StatueLevelDef {
+  const clamped = Math.max(1, Math.min(MAX_STATUE_LEVEL, Math.floor(level || 1)));
+  return STATUE_LEVELS[clamped - 1] ?? STATUE_LEVELS[0];
+}
+
+/**
+ * Returns the maximum rank a player can empower for a given Blessing at their current Statue Level.
+ * Special Arts always allow at least Rank 1 at Statue Lv. 1 so tactical combat moves remain accessible early.
+ */
+export function getAllowedBlessingRank(def: FountainUpgradeDef, statueLevel: number): number {
+  const stDef = getStatueLevelDef(statueLevel);
+  const scaled = Math.ceil(def.maxRank * stDef.blessingCapRatio);
+  const minAllowed = def.category === 'special' ? 1 : 2;
+  return Math.min(def.maxRank, Math.max(minAllowed, scaled));
+}
+
+/**
+ * Returns the minimum Statue Level required to unlock the next rank of a Blessing if currently capped.
+ */
+export function getRequiredStatueLevelForRank(def: FountainUpgradeDef, targetRank: number): number {
+  for (const s of STATUE_LEVELS) {
+    if (getAllowedBlessingRank(def, s.level) >= targetRank) {
+      return s.level;
+    }
+  }
+  return MAX_STATUE_LEVEL;
+}
+
 export interface FountainCost {
   exp: number;
   apoShards: number;
   radiantShards: number;
 }
 
-export function getFountainUpgradeCost(def: FountainUpgradeDef, currentRank: number): FountainCost {
-  const exp = Math.round(def.baseExpCost * Math.pow(def.expGrowth, currentRank));
-  const apoShards = def.baseShardCost + Math.floor(currentRank / Math.max(1, def.shardStepEvery));
+export function getFountainUpgradeCost(
+  def: FountainUpgradeDef,
+  currentRank: number,
+  statueLevel = 1
+): FountainCost {
+  const stLv = Math.max(1, Math.min(MAX_STATUE_LEVEL, Math.floor(statueLevel || 1)));
+  // Higher Statue Harmony grants up to 18% Combat EXP efficiency on Blessings
+  const harmonyDiscount = 1 - (stLv - 1) * 0.02;
+  const exp = Math.max(15, Math.round(def.baseExpCost * Math.pow(def.expGrowth, currentRank) * harmonyDiscount));
   const radiantShards =
     def.radiantStartRank && currentRank + 1 >= def.radiantStartRank
-      ? currentRank + 2 - def.radiantStartRank
+      ? 1
       : 0;
-  return { exp, apoShards, radiantShards };
+  return { exp, apoShards: 0, radiantShards };
 }
-
-export interface StatueLevelDef {
-  level: number;
-  name: string;
-  apoShardsRequired: number;
-  expRequired: number;
-  rewardRadiant: number;
-  rewardMastery: number;
-  summary: string;
-}
-
-export const STATUE_LEVELS: StatueLevelDef[] = [
-  { level: 1, name: 'Dormant Basin', apoShardsRequired: 3, expRequired: 150, rewardRadiant: 1, rewardMastery: 100, summary: '+20 Max HP, +4% ATK, +5 Max Stamina' },
-  { level: 2, name: 'Awakened Spring', apoShardsRequired: 5, expRequired: 350, rewardRadiant: 1, rewardMastery: 180, summary: '+45 Max HP, +8% ATK, +10 Max Stamina, +2% Crit Rate' },
-  { level: 3, name: 'Resonant Well', apoShardsRequired: 8, expRequired: 700, rewardRadiant: 2, rewardMastery: 280, summary: '+75 Max HP, +12% ATK, +15 Max Stamina, +4% Crit Rate' },
-  { level: 4, name: 'Ascendant Font', apoShardsRequired: 12, expRequired: 1200, rewardRadiant: 2, rewardMastery: 400, summary: '+110 Max HP, +16% ATK, +20 Max Stamina, +6% Crit Rate, +10% Crit DMG' },
-  { level: 5, name: 'Apo Sovereign Spire', apoShardsRequired: 18, expRequired: 2000, rewardRadiant: 3, rewardMastery: 600, summary: '+160 Max HP, +22% ATK, +30 Max Stamina, +8% Crit Rate, +20% Crit DMG' },
-  { level: 6, name: 'Divine Sanctuary', apoShardsRequired: 25, expRequired: 3200, rewardRadiant: 4, rewardMastery: 850, summary: '+220 Max HP, +30% ATK, +40 Max Stamina, +10% Crit Rate, +30% Crit DMG' },
-];
 
 export interface FountainBonusBlock {
   atkMult: number;
@@ -308,17 +453,25 @@ export interface FountainBonusBlock {
   poiseBreakerRank: number;
   overdriveRank: number;
   runeTierUnlocked: number;
+  statueLevel: number;
+  harmonyPct: number;
   totalRanks: number;
   visualTier: number; // 0..4
 }
 
 export function getTotalFountainRanks(ranks: Record<string, number>): number {
-  return Object.values(ranks).reduce((acc, v) => acc + Math.max(0, Math.floor(v || 0)), 0);
+  return Object.entries(ranks).reduce((acc, [key, v]) => {
+    if (key.startsWith('__')) return acc;
+    return acc + Math.max(0, Math.floor(v || 0));
+  }, 0);
 }
 
 export function getFountainVisualTier(ranks: Record<string, number>, statueLevel = 1): number {
-  const stLv = Math.max(1, Math.min(6, statueLevel));
-  return Math.min(4, Math.floor((stLv - 1) / 1.25));
+  const stLv = Math.max(1, Math.min(MAX_STATUE_LEVEL, Math.floor(statueLevel || 1)));
+  const totalRanks = getTotalFountainRanks(ranks);
+  const statueTier = Math.min(4, Math.floor((stLv - 1) / 2));
+  const rankTier = totalRanks >= 36 ? 4 : totalRanks >= 22 ? 3 : totalRanks >= 12 ? 2 : totalRanks >= 4 ? 1 : 0;
+  return Math.max(statueTier, Math.min(4, Math.floor((statueTier + rankTier + 1) / 2)));
 }
 
 export const FOUNTAIN_TIER_LABELS = [
@@ -332,32 +485,33 @@ export const FOUNTAIN_TIER_LABELS = [
 export function computeFountainBonuses(ranks: Record<string, number>, statueLevel = 1): FountainBonusBlock {
   const r = (id: string) => Math.max(0, Math.floor(ranks[id] ?? 0));
   const totalRanks = getTotalFountainRanks(ranks);
-  const stLv = Math.max(1, Math.min(6, statueLevel));
-  const statHpBonus = (stLv - 1) * 38;
-  const statAtkBonus = (stLv - 1) * 0.045;
-  const statCritRate = (stLv - 1) * 0.015;
-  const statCritDmg = Math.max(0, (stLv - 2) * 0.07);
-  const statStamina = (stLv - 1) * 8;
+  const stDef = getStatueLevelDef(statueLevel);
+  const st = stDef.stats;
+
+  // Statue Harmony boosts all Blessing stat yields by +4% per Statue Level above 1 (up to +36% at Lv.10)
+  const harmonyMult = 1 + (stDef.level - 1) * 0.04;
 
   return {
-    atkMult: 1 + r('off_might') * 0.1 + statAtkBonus,
-    critRateBonus: r('off_crit_rate') * 0.035 + statCritRate,
-    critDmgBonus: r('off_crit_dmg') * 0.18 + statCritDmg,
-    attackSpeedMult: Math.max(0.62, 1 - r('off_speed') * 0.055),
-    hpFlat: r('def_hp') * 22 + statHpBonus,
-    damageTakenMult: Math.max(0.52, 1 - r('def_resist') * 0.04 - (stLv >= 4 ? 0.06 : 0)),
-    defFlat: r('def_armor') * 9 + (stLv >= 2 ? 10 * (stLv - 1) : 0),
-    moveSpeedMult: 1 + r('sur_move') * 0.05 + (stLv >= 5 ? 0.06 : 0),
-    maxStaminaBonus: r('sur_stamina') * 15 + statStamina,
-    staminaRegenMult: 1 + r('sur_stamina') * 0.12,
-    combatHpRegen: r('sur_regen') * 1.2 + (stLv >= 3 ? 0.5 : 0),
-    healingMult: 1 + r('sur_heal') * 0.16,
+    atkMult: 1 + st.atkPct + r('off_might') * 0.08 * harmonyMult,
+    critRateBonus: st.critRate + r('off_crit_rate') * 0.03 * harmonyMult,
+    critDmgBonus: st.critDmg + r('off_crit_dmg') * 0.16 * harmonyMult,
+    attackSpeedMult: Math.max(0.58, 1 - r('off_speed') * 0.05 * harmonyMult),
+    hpFlat: Math.round(st.hpFlat + r('def_hp') * 20 * harmonyMult),
+    damageTakenMult: Math.max(0.45, 1 - st.dmgResist - r('def_resist') * 0.035 * harmonyMult),
+    defFlat: Math.round(st.defFlat + r('def_armor') * 8 * harmonyMult),
+    moveSpeedMult: 1 + st.moveSpeedPct + r('sur_move') * 0.04 * harmonyMult,
+    maxStaminaBonus: Math.round(st.maxStamina + r('sur_stamina') * 12 * harmonyMult),
+    staminaRegenMult: 1 + r('sur_stamina') * 0.1 * harmonyMult,
+    combatHpRegen: Number((st.combatHpRegen + r('sur_regen') * 1.0 * harmonyMult).toFixed(2)),
+    healingMult: 1 + r('sur_heal') * 0.14 * harmonyMult,
     perfectDodgeRank: r('spc_perfect_dodge'),
     poiseBreakerRank: r('spc_poise_breaker'),
     overdriveRank: r('spc_overdrive'),
-    runeTierUnlocked: Math.max(r('spc_rune_attune'), Math.floor((stLv - 1) / 2)),
+    runeTierUnlocked: Math.min(3, Math.max(r('spc_rune_attune'), st.runeTier)),
+    statueLevel: stDef.level,
+    harmonyPct: Math.round((harmonyMult - 1) * 100),
     totalRanks,
-    visualTier: getFountainVisualTier(ranks, stLv),
+    visualTier: getFountainVisualTier(ranks, stDef.level),
   };
 }
 
@@ -368,6 +522,7 @@ export interface FountainPurchaseInput {
   apoShards: number;
   radiantShards: number;
   fountainRanks: Record<string, number>;
+  statueLevel: number;
 }
 
 export type FountainPurchaseResult =
@@ -388,14 +543,14 @@ export type FountainPurchaseResult =
     };
 
 /**
- * Fountain Upgrade Manager: strictly enforces that upgrades can ONLY be purchased
+ * Fountain Blessing Manager: strictly enforces that upgrades can ONLY be purchased
  * inside the Kidapawan Park Lobby ('park_lobby') and never during active combat.
  */
 export function purchaseFountainUpgrade(input: FountainPurchaseInput): FountainPurchaseResult {
   if (input.activeZone !== 'park_lobby') {
     return {
       ok: false,
-      reason: 'Return to the Kidapawan Park Fountain to purchase character upgrades.',
+      reason: 'Return to the Kidapawan Park Fountain to empower blessings.',
     };
   }
   const def = FOUNTAIN_UPGRADE_MAP[input.upgradeId];
@@ -406,33 +561,133 @@ export function purchaseFountainUpgrade(input: FountainPurchaseInput): FountainP
   if (curRank >= def.maxRank) {
     return { ok: false, reason: `${def.name} is already at maximum rank.` };
   }
-  const cost = getFountainUpgradeCost(def, curRank);
-  if (input.bankedExp < cost.exp) {
-    return { ok: false, reason: `Need ${cost.exp - input.bankedExp} more EXP.` };
+  const allowedMax = getAllowedBlessingRank(def, input.statueLevel);
+  if (curRank >= allowedMax) {
+    const reqLv = getRequiredStatueLevelForRank(def, curRank + 1);
+    return {
+      ok: false,
+      reason: `Elevate Fountain Statue to Lv. ${reqLv} to unlock Rank ${curRank + 1}.`,
+    };
   }
-  if (input.apoShards < cost.apoShards) {
-    return { ok: false, reason: `Need ${cost.apoShards - input.apoShards} more Apo Shards.` };
+
+  const cost = getFountainUpgradeCost(def, curRank, input.statueLevel);
+  if (input.bankedExp < cost.exp) {
+    return { ok: false, reason: `Need ${cost.exp - input.bankedExp} more Combat EXP.` };
   }
   if (input.radiantShards < cost.radiantShards) {
     return {
       ok: false,
-      reason: `Need ${cost.radiantShards - input.radiantShards} more Radiant Apo Shards.`,
+      reason: `Need ${cost.radiantShards - input.radiantShards} more Radiant Apo Shard.`,
     };
   }
 
-  const prevTier = getFountainVisualTier(input.fountainRanks);
+  const prevTier = getFountainVisualTier(input.fountainRanks, input.statueLevel);
   const nextRanks = { ...input.fountainRanks, [def.id]: curRank + 1 };
-  const newTier = getFountainVisualTier(nextRanks);
+  const newTier = getFountainVisualTier(nextRanks, input.statueLevel);
 
   return {
     ok: true,
     nextBankedExp: input.bankedExp - cost.exp,
-    nextApoShards: input.apoShards - cost.apoShards,
+    nextApoShards: input.apoShards,
     nextRadiantShards: input.radiantShards - cost.radiantShards,
     nextRanks,
     newRank: curRank + 1,
     previousTier: prevTier,
     newTier,
     milestoneReached: newTier > prevTier,
+  };
+}
+
+export interface FountainOfferInput {
+  activeZone: PlayZone;
+  apoShards: number;
+  statueLevel: number;
+  offeringProgress: number;
+  amount: 1 | 'all';
+}
+
+export type FountainOfferResult =
+  | {
+      ok: true;
+      shardsSpent: number;
+      nextApoShards: number;
+      nextStatueLevel: number;
+      nextOfferingProgress: number;
+      levelsGained: number;
+      rewardRadiant: number;
+      rewardReforgeCores: number;
+      rewardAwakeningShards: number;
+      rewardMasteryXp: number;
+    }
+  | {
+      ok: false;
+      reason: string;
+    };
+
+/**
+ * Incremental Statue Worship Offering (1 Shard or Offer All).
+ * Every shard offered fills the Statue's progress gauge toward the next level and grants
+ * accumulated level-up rewards whenever thresholds are crossed.
+ */
+export function offerFountainShards(input: FountainOfferInput): FountainOfferResult {
+  if (input.activeZone !== 'park_lobby') {
+    return { ok: false, reason: 'Return to Kidapawan Park Fountain to offer Apo Shards.' };
+  }
+  let level = Math.max(1, Math.min(MAX_STATUE_LEVEL, Math.floor(input.statueLevel || 1)));
+  if (level >= MAX_STATUE_LEVEL) {
+    return { ok: false, reason: 'Fountain Statue is already at maximum Level 10.' };
+  }
+  if (input.apoShards <= 0) {
+    return { ok: false, reason: 'No Apo Shards owned. Clear waves or commissions to earn Apo Shards.' };
+  }
+
+  let progress = Math.max(0, Math.floor(input.offeringProgress || 0));
+  let remainingOwned = Math.max(0, Math.floor(input.apoShards));
+  let shardsSpent = 0;
+  let levelsGained = 0;
+  let rewardRadiant = 0;
+  let rewardReforgeCores = 0;
+  let rewardAwakeningShards = 0;
+  let rewardMasteryXp = 0;
+
+  const maxToSpend = input.amount === 1 ? 1 : remainingOwned;
+
+  while (shardsSpent < maxToSpend && level < MAX_STATUE_LEVEL && remainingOwned > 0) {
+    const def = getStatueLevelDef(level);
+    const needed = Math.max(1, def.shardsToNext - progress);
+    const budget = maxToSpend - shardsSpent;
+    const spendNow = Math.min(budget, remainingOwned, needed);
+
+    shardsSpent += spendNow;
+    remainingOwned -= spendNow;
+    progress += spendNow;
+
+    if (progress >= def.shardsToNext) {
+      progress = 0;
+      level += 1;
+      levelsGained += 1;
+      const unlockedDef = getStatueLevelDef(level);
+      rewardRadiant += unlockedDef.rewardRadiant;
+      rewardReforgeCores += unlockedDef.rewardReforgeCores;
+      rewardAwakeningShards += unlockedDef.rewardAwakeningShards;
+      rewardMasteryXp += unlockedDef.rewardMastery;
+    }
+  }
+
+  if (shardsSpent === 0) {
+    return { ok: false, reason: 'Unable to offer Apo Shards right now.' };
+  }
+
+  return {
+    ok: true,
+    shardsSpent,
+    nextApoShards: remainingOwned,
+    nextStatueLevel: level,
+    nextOfferingProgress: level >= MAX_STATUE_LEVEL ? 0 : progress,
+    levelsGained,
+    rewardRadiant,
+    rewardReforgeCores,
+    rewardAwakeningShards,
+    rewardMasteryXp,
   };
 }

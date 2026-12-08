@@ -29,6 +29,8 @@ export interface EngineDiagnosticsSnapshot {
     pixelRatio: number;
     wasmKernelsActive: boolean;
   };
+  characterTriangles?: number;
+  classTriangleCounts?: Record<string, number>;
 }
 
 interface PerformanceWithMemory extends Performance {
@@ -77,6 +79,8 @@ export class EngineTelemetry {
       isSoftwareGl: boolean;
       safeMode: boolean;
       wasmKernelsActive: boolean;
+      characterTriangles?: number;
+      classTriangleCounts?: Record<string, number>;
     }
   ): EngineDiagnosticsSnapshot {
     const n = this.sampleCount;
@@ -141,6 +145,8 @@ export class EngineTelemetry {
         pixelRatio: renderer ? renderer.getPixelRatio() : 1,
         wasmKernelsActive: meta.wasmKernelsActive,
       },
+      characterTriangles: meta.characterTriangles,
+      classTriangleCounts: meta.classTriangleCounts,
     };
   }
 }

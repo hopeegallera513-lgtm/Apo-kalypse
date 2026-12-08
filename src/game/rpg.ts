@@ -1,5 +1,12 @@
 import { CLASSES, ElementType, Loadout, ServantClass, combineMods } from './loadout';
-import { PlayZone, STATUE_LEVELS, computeFountainBonuses } from './fountain';
+import {
+  FountainOfferResult,
+  MAX_STATUE_LEVEL,
+  PlayZone,
+  computeFountainBonuses,
+  getTotalFountainRanks,
+  offerFountainShards,
+} from './fountain';
 
 export type StatKey = 'hp' | 'atk' | 'def' | 'hpPct' | 'atkPct' | 'defPct' | 'critRate' | 'critDmg' | 'er' | 'elemDmg';
 export interface StatEntry { stat: StatKey; value: number }
@@ -495,6 +502,7 @@ export interface RpgState {
   bountiesCompleted: number;
   fountainRanks: Record<string, number>;
   fountainStatueLevel: number;
+  fountainOfferingProgress: number;
   materials: Materials;
   weapons: Weapon[];
   artifacts: Artifact[];
@@ -558,6 +566,7 @@ export function createInitialRpg(): RpgState {
     bountiesCompleted: 0,
     fountainRanks: {},
     fountainStatueLevel: 1,
+    fountainOfferingProgress: 0,
     materials: { book: 8, ore: 16, aetherDust: 20, reforgeCore: 2, awakeningShard: 1 },
     weapons,
     artifacts,
@@ -652,7 +661,7 @@ export function activeSetBonuses(rpg: RpgState, element: ElementType): Array<{ s
 export function computeStats(rpg: RpgState, loadout: Loadout): StatBlock {
   const mods = combineMods(loadout);
   const cls = CLASSES[loadout.servantClass];
-  const fountain = computeFountainBonuses(rpg.fountainRanks);
+  const fountain = computeFountainBonuses(rpg.fountainRanks, rpg.fountainStatueLevel);
   const mastery = getMasteryBonuses(rpg.masteryRank);
 
   const add: Record<StatKey, number> = { hp: 0, atk: 0, def: 0, hpPct: 0, atkPct: 0, defPct: 0, critRate: 0, critDmg: 0, er: 0, elemDmg: 0 };
@@ -871,7 +880,7 @@ export function unlockAndEquipRune(rpg: RpgState, runeId: string, activeZone: Pl
   if (activeZone !== 'park_lobby') return null;
   const def = SKILL_RUNE_MAP[runeId];
   if (!def) return null;
-  const bonuses = computeFountainBonuses(rpg.fountainRanks);
+  const bonuses = computeFountainBonuses(rpg.fountainRanks, rpg.fountainStatueLevel);
   if (def.tier > bonuses.runeTierUnlocked) return null;
 
   const alreadyUnlocked = rpg.unlockedRunes.includes(runeId);
@@ -1447,12 +1456,32 @@ export function mergeRpgWithDefaults(partial?: Partial<RpgState>): RpgState {
           : q;
       });
 
+  const rawRanks = { ...(partial.fountainRanks ?? {}) };
+  const embeddedLevel = typeof rawRanks.__statueLevel === 'number' ? rawRanks.__statueLevel : undefined;
+  const embeddedProgress = typeof rawRanks.__offeringProgress === 'number' ? rawRanks.__offeringProgress : undefined;
+  delete rawRanks.__statueLevel;
+  delete rawRanks.__offeringProgress;
+
+  const resolvedStatueLv =
+    typeof partial.fountainStatueLevel === 'number'
+      ? Math.max(1, Math.min(MAX_STATUE_LEVEL, Math.floor(partial.fountainStatueLevel)))
+      : typeof embeddedLevel === 'number'
+      ? Math.max(1, Math.min(MAX_STATUE_LEVEL, Math.floor(embeddedLevel)))
+      : 1;
+  const resolvedOfferingProgress =
+    typeof partial.fountainOfferingProgress === 'number'
+      ? Math.max(0, Math.floor(partial.fountainOfferingProgress))
+      : typeof embeddedProgress === 'number'
+      ? Math.max(0, Math.floor(embeddedProgress))
+      : 0;
+
   let merged = refreshDailyQuestsIfNeeded({
     ...init,
     ...partial,
     materials: { ...init.materials, ...(partial.materials ?? {}) },
-    fountainRanks: { ...(partial.fountainRanks ?? {}) },
-    fountainStatueLevel: typeof partial.fountainStatueLevel === 'number' ? Math.max(1, Math.min(6, partial.fountainStatueLevel)) : 1,
+    fountainRanks: rawRanks,
+    fountainStatueLevel: resolvedStatueLv,
+    fountainOfferingProgress: resolvedStatueLv >= MAX_STATUE_LEVEL ? 0 : resolvedOfferingProgress,
     weapons: mergedWeapons,
     artifacts: Array.isArray(partial.artifacts) ? partial.artifacts : init.artifacts,
     equippedArtifacts: { ...init.equippedArtifacts, ...(partial.equippedArtifacts ?? {}) },
@@ -1465,7 +1494,7 @@ export function mergeRpgWithDefaults(partial?: Partial<RpgState>): RpgState {
 
   // Backfill lifetime stats across multi-tier Milestone Chains so Endowed Progress carries over
   const totalFountain =
-    Object.values(merged.fountainRanks).reduce((a, b) => a + b, 0) + (merged.fountainStatueLevel ?? 1) * 2;
+    getTotalFountainRanks(merged.fountainRanks) + Math.max(0, (merged.fountainStatueLevel ?? 1) - 1) * 2;
   const maxAwaken = Math.max(1, ...merged.weapons.map((w) => w.awakeningRank ?? 1));
   merged = updateAchievementProgress(merged, 'highestWave', merged.highestWave, true);
   merged = updateAchievementProgress(merged, 'bounties', merged.bountiesCompleted, true);
@@ -1475,34 +1504,45 @@ export function mergeRpgWithDefaults(partial?: Partial<RpgState>): RpgState {
   return merged;
 }
 
-export function elevateFountainStatue(rpg: RpgState, activeZone: PlayZone = 'park_lobby'): { next: RpgState; ok: boolean; reason?: string } {
-  if (activeZone !== 'park_lobby') {
-    return { next: rpg, ok: false, reason: 'Return to Kidapawan Park Fountain to offer shards.' };
-  }
-  const curLevel = Math.max(1, Math.min(6, rpg.fountainStatueLevel ?? 1));
-  if (curLevel >= STATUE_LEVELS.length) {
-    return { next: rpg, ok: false, reason: 'Sacred Fountain is already at maximum Divine Sanctuary rank.' };
-  }
-  const def = STATUE_LEVELS.find((s) => s.level === curLevel);
-  if (!def) return { next: rpg, ok: false, reason: 'Invalid statue level.' };
-
-  if (rpg.apoShards < def.apoShardsRequired) {
-    return { next: rpg, ok: false, reason: `Need ${def.apoShardsRequired - rpg.apoShards} more Apo Shards to elevate Statue.` };
-  }
-  if (rpg.bankedExp < def.expRequired) {
-    return { next: rpg, ok: false, reason: `Need ${def.expRequired - rpg.bankedExp} more Combat EXP to elevate Statue.` };
+export function offerStatueShards(
+  rpg: RpgState,
+  amount: 1 | 'all',
+  activeZone: PlayZone = 'park_lobby'
+): { next: RpgState; result: FountainOfferResult } {
+  const result = offerFountainShards({
+    activeZone,
+    apoShards: rpg.apoShards,
+    statueLevel: rpg.fountainStatueLevel ?? 1,
+    offeringProgress: rpg.fountainOfferingProgress ?? 0,
+    amount,
+  });
+  if (!result.ok) {
+    return { next: rpg, result };
   }
 
   let next: RpgState = {
     ...rpg,
-    bankedExp: rpg.bankedExp - def.expRequired,
-    apoShards: rpg.apoShards - def.apoShardsRequired,
-    radiantShards: rpg.radiantShards + def.rewardRadiant,
-    fountainStatueLevel: curLevel + 1,
+    apoShards: result.nextApoShards,
+    radiantShards: rpg.radiantShards + result.rewardRadiant,
+    fountainStatueLevel: result.nextStatueLevel,
+    fountainOfferingProgress: result.nextOfferingProgress,
+    materials: {
+      ...rpg.materials,
+      reforgeCore: rpg.materials.reforgeCore + result.rewardReforgeCores,
+      awakeningShard: rpg.materials.awakeningShard + result.rewardAwakeningShards,
+    },
     updatedAtMs: Date.now(),
   };
-  next = addMasteryXp(next, def.rewardMastery);
-  return { next, ok: true };
+
+  if (result.rewardMasteryXp > 0) {
+    next = addMasteryXp(next, result.rewardMasteryXp);
+  }
+  const totalFountain =
+    getTotalFountainRanks(next.fountainRanks) + Math.max(0, next.fountainStatueLevel - 1) * 2;
+  next = updateAchievementProgress(next, 'fountainRanks', totalFountain, true);
+  next = recordQuestProgress(next, 'fountain', result.shardsSpent);
+
+  return { next, result };
 }
 
 export function loadSavedProfile(): SavedProfile {

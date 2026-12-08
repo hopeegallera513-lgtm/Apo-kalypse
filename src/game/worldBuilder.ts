@@ -8,6 +8,8 @@ import {
 } from './constants';
 import { applyAtmosphereGrading, colorizeGeometry, MaterialPalette, ResourceRegistry } from './materials';
 import {
+  createApocalypseAshShaderMaterial,
+  createFairyMistShaderMaterial,
   createFireflyShaderMaterial,
   createPlazaAuraShaderMaterial,
   createPortalFieldShaderMaterial,
@@ -689,7 +691,7 @@ export function buildKidapawanWorld(
   fountainGroup.add(fWater);
 
   // Shimmering animated water caustics & ripples surface shader over fountain pool
-  const waterShaderMat = registry.trackMat(createWaterShaderMaterial(0x0ea5e9, 0xe0f2fe));
+  const waterShaderMat = registry.trackMat(createWaterShaderMaterial(0x083b6e, 0x67e8f9));
   const fWaterSurface = new THREE.Mesh(
     registry.trackGeo(new THREE.CircleGeometry(8.45, 24).rotateX(-Math.PI / 2)),
     waterShaderMat
@@ -697,6 +699,11 @@ export function buildKidapawanWorld(
   fWaterSurface.position.y = 1.225;
   fWaterSurface.renderOrder = 2;
   fountainGroup.add(fWaterSurface);
+
+  // Bioluminescent fairy cyan glow radiating from the Sacred Fountain basin
+  const fountainGlowLight = new THREE.PointLight(0x38bdf8, 3.4, 29, 1.4);
+  fountainGlowLight.position.set(0, 4.4, 0);
+  fountainGroup.add(fountainGlowLight);
 
   // Concentric Chrome Jet Rings matching HTML map
   [5.8, 3.4, 1.4].forEach((rad) => {
@@ -763,6 +770,16 @@ export function buildKidapawanWorld(
   const plazaAuraMesh = new THREE.Mesh(plazaAuraGeo, plazaAuraMat);
   plazaAuraMesh.position.y = 0.22;
   fountainGroup.add(plazaAuraMesh);
+
+  // Ground-hugging dreamy fairy sanctuary mist around the plaza amphitheater & lawns
+  const fairyMistMat = registry.trackMat(createFairyMistShaderMaterial());
+  const fairyMistMesh = new THREE.Mesh(
+    registry.trackGeo(new THREE.PlaneGeometry(78, 78, 1, 1).rotateX(-Math.PI / 2)),
+    fairyMistMat
+  );
+  fairyMistMesh.position.set(0, 1.48, 0);
+  fairyMistMesh.renderOrder = 3;
+  plazaGroup.add(fairyMistMesh);
 
   plazaGroup.add(fountainGroup);
   lobbyColliders.push({ cx: 0, cz: 0, halfW: 10.6, halfD: 10.6, yawRad: 0 });
@@ -1789,6 +1806,7 @@ export function buildKidapawanWorld(
   if (combatLampMatrices.length > 0) {
     const lPoles = new THREE.InstancedMesh(lPoleGeo, palette.metal, combatLampMatrices.length);
     const lHeads = new THREE.InstancedMesh(lHeadGeo, palette.lanternGlow, combatLampHeadMatrices.length);
+    lPoles.castShadow = true;
     combatLampMatrices.forEach((m, i) => lPoles.setMatrixAt(i, m));
     combatLampHeadMatrices.forEach((m, i) => lHeads.setMatrixAt(i, m));
     lPoles.instanceMatrix.needsUpdate = true;
@@ -1800,6 +1818,7 @@ export function buildKidapawanWorld(
   if (parkLampMatrices.length > 0) {
     const pPoles = new THREE.InstancedMesh(lPoleGeo, palette.metal, parkLampMatrices.length);
     const pHeads = new THREE.InstancedMesh(lHeadGeo, palette.lanternGlow, parkLampHeadMatrices.length);
+    pPoles.castShadow = true;
     parkLampMatrices.forEach((m, i) => pPoles.setMatrixAt(i, m));
     parkLampHeadMatrices.forEach((m, i) => pHeads.setMatrixAt(i, m));
     pPoles.instanceMatrix.needsUpdate = true;
@@ -1820,6 +1839,8 @@ export function buildKidapawanWorld(
   ];
   const benchGeo = colorizeGeometry(new THREE.BoxGeometry(2.0, 0.55, 0.72), 0x8c4a1c, 0.04, registry);
   const benchInst = new THREE.InstancedMesh(benchGeo, palette.matte, benchSpecs.length);
+  benchInst.castShadow = true;
+  benchInst.receiveShadow = true;
   benchSpecs.forEach(([bx, bz, byaw], idx) => {
     dummy.position.set(bx, 1.32 + 0.28, bz);
     dummy.rotation.set(0, byaw, 0);
@@ -1882,20 +1903,33 @@ export function buildKidapawanWorld(
     [-22, 5.2, -22],
   ];
   plazaLampLightCoords.forEach(([lx, ly, lz]) => {
-    const pLight = new THREE.PointLight(0xf59e0b, 1.85, 22, 1.5);
+    const pLight = new THREE.PointLight(0xf59e0b, 2.25, 24, 1.45);
     pLight.position.set(lx, ly, lz);
     parkGroup.add(pLight);
   });
 
-  // Magical Park Sanctuary Fireflies (168 GPU-animated bioluminescent particles in 1 draw call)
-  const fireflyCount = 168;
+  // Sparse Stark Streetlamp & Hazard Pools across the Dark Zombie Apocalypse Streets
+  const combatLampLightSpecs: Array<[number, number, number, number]> = [
+    [-68, 5.6, 0, 0xf59e0b],
+    [76, 5.6, 36, 0xd97706],
+    [0, 5.6, 68, 0xea580c],
+    [0, 5.6, -66, 0xf59e0b],
+  ];
+  combatLampLightSpecs.forEach(([lx, ly, lz, hex]) => {
+    const cLight = new THREE.PointLight(hex, 2.75, 26, 1.45);
+    cLight.position.set(lx, ly, lz);
+    combatGroup.add(cLight);
+  });
+
+  // Dreamy Fairy-Sanctuary Fireflies & Bioluminescent Dust (216 GPU-animated particles in 1 draw call)
+  const fireflyCount = 216;
   const ffPos = new Float32Array(fireflyCount * 3);
   const ffColor = new Float32Array(fireflyCount * 3);
   const ffPhase = new Float32Array(fireflyCount);
   const ffDrift = new Float32Array(fireflyCount * 3);
   const ffSize = new Float32Array(fireflyCount);
   const ffTmpCol = new THREE.Color();
-  const ffPalette = [0xfde047, 0xbef264, 0xfdba74, 0x67e8f9, 0xfef08a];
+  const ffPalette = [0x67e8f9, 0x6ee7b7, 0xf0abfc, 0xfde047, 0xa5b4fc];
 
   for (let i = 0; i < fireflyCount; i++) {
     let fx = 0;
@@ -1903,31 +1937,31 @@ export function buildKidapawanWorld(
     let fz = 0;
     let hex = ffPalette[i % ffPalette.length];
 
-    if (i < 64) {
-      // Sacred Fountain & Star Deck ring
-      const ang = (i / 64) * Math.PI * 2 + rand() * 0.4;
-      const rad = 7.5 + rand() * 17.5;
+    if (i < 84) {
+      // Sacred Fountain & Star Deck Fairy Ring
+      const ang = (i / 84) * Math.PI * 2 + rand() * 0.4;
+      const rad = 6.5 + rand() * 19.0;
       fx = Math.cos(ang) * rad;
       fz = Math.sin(ang) * rad;
-      fy = 1.65 + rand() * 3.1;
-      hex = i % 3 === 0 ? 0x67e8f9 : i % 2 === 0 ? 0xfde047 : 0xbef264;
-    } else if (i < 104) {
+      fy = 1.65 + rand() * 3.4;
+      hex = i % 3 === 0 ? 0x67e8f9 : i % 3 === 1 ? 0xf0abfc : 0x6ee7b7;
+    } else if (i < 134) {
       // White-Rose Garden & Hedge Flowerbeds
-      if (i < 84) {
+      if (i < 108) {
         fx = 22 + (rand() - 0.5) * 20;
         fz = -20 + (rand() - 0.5) * 14;
       } else {
         fx = -42 + (rand() - 0.5) * 8;
         fz = (i % 2 === 0 ? 24 : -24) + (rand() - 0.5) * 18;
       }
-      fy = 1.15 + rand() * 2.8;
-      hex = i % 4 === 0 ? 0xfdba74 : 0xfef08a;
+      fy = 1.15 + rand() * 2.9;
+      hex = i % 3 === 0 ? 0xfde047 : i % 2 === 0 ? 0xa5b4fc : 0xf0abfc;
     } else {
       // Park Lawns & beneath Acacia Canopies
       fx = -46 + rand() * 94;
       fz = -44 + rand() * 88;
-      fy = 1.1 + rand() * 4.2;
-      hex = i % 5 === 0 ? 0xa7f3d0 : i % 2 === 0 ? 0xbef264 : 0xfde047;
+      fy = 1.1 + rand() * 4.4;
+      hex = ffPalette[i % ffPalette.length];
     }
 
     ffPos[i * 3] = fx;
@@ -1940,10 +1974,10 @@ export function buildKidapawanWorld(
     ffColor[i * 3 + 2] = ffTmpCol.b;
 
     ffPhase[i] = rand() * Math.PI * 2;
-    ffDrift[i * 3] = 0.45 + rand() * 0.85; // drift speed X/Z
-    ffDrift[i * 3 + 1] = 0.7 + rand() * 1.3; // bob & blink rate
-    ffDrift[i * 3 + 2] = 0.55 + rand() * 1.45; // wander radius
-    ffSize[i] = 7.0 + rand() * 6.5;
+    ffDrift[i * 3] = 0.42 + rand() * 0.82; // drift speed X/Z
+    ffDrift[i * 3 + 1] = 0.65 + rand() * 1.25; // bob & blink rate
+    ffDrift[i * 3 + 2] = 0.6 + rand() * 1.5; // wander radius
+    ffSize[i] = 7.5 + rand() * 7.0;
   }
 
   const fireflyGeo = registry.trackGeo(new THREE.BufferGeometry());
@@ -1958,6 +1992,64 @@ export function buildKidapawanWorld(
   parkFireflies.frustumCulled = false;
   parkFireflies.renderOrder = 4;
   parkGroup.add(parkFireflies);
+
+  // Dark Zombie Apocalypse Floating Ash & Dying Ember Motes (180 GPU particles in 1 draw call)
+  const ashCount = 180;
+  const ashPos = new Float32Array(ashCount * 3);
+  const ashColor = new Float32Array(ashCount * 3);
+  const ashPhase = new Float32Array(ashCount);
+  const ashDrift = new Float32Array(ashCount * 3);
+  const ashSize = new Float32Array(ashCount);
+  const ashPalette = [0x94a3b8, 0x64748b, 0x78716c, 0xef4444, 0xf97316];
+
+  for (let i = 0; i < ashCount; i++) {
+    // Distribute around perimeter streets outside plaza box
+    const ringSide = i % 4;
+    let ax = 0;
+    let az = 0;
+    if (ringSide === 0) {
+      ax = -110 + rand() * 54;
+      az = -105 + rand() * 210;
+    } else if (ringSide === 1) {
+      ax = 60 + rand() * 54;
+      az = -105 + rand() * 210;
+    } else if (ringSide === 2) {
+      ax = -105 + rand() * 210;
+      az = -110 + rand() * 56;
+    } else {
+      ax = -105 + rand() * 210;
+      az = 54 + rand() * 58;
+    }
+    ashPos[i * 3] = ax;
+    ashPos[i * 3 + 1] = 0.8 + rand() * 5.2;
+    ashPos[i * 3 + 2] = az;
+
+    // 80% cold dead ash flakes, 20% smoldering outbreak embers
+    const isEmber = i % 5 === 0;
+    ffTmpCol.setHex(isEmber ? (i % 10 === 0 ? 0xef4444 : 0xf97316) : ashPalette[i % 3]);
+    ashColor[i * 3] = ffTmpCol.r;
+    ashColor[i * 3 + 1] = ffTmpCol.g;
+    ashColor[i * 3 + 2] = ffTmpCol.b;
+
+    ashPhase[i] = rand() * Math.PI * 2;
+    ashDrift[i * 3] = 0.35 + rand() * 0.7;
+    ashDrift[i * 3 + 1] = 0.4 + rand() * 0.9;
+    ashDrift[i * 3 + 2] = 0.9 + rand() * 1.9;
+    ashSize[i] = isEmber ? 5.5 + rand() * 3.5 : 4.2 + rand() * 4.5;
+  }
+
+  const ashGeo = registry.trackGeo(new THREE.BufferGeometry());
+  ashGeo.setAttribute('position', new THREE.BufferAttribute(ashPos, 3));
+  ashGeo.setAttribute('aColor', new THREE.BufferAttribute(ashColor, 3));
+  ashGeo.setAttribute('aPhase', new THREE.BufferAttribute(ashPhase, 1));
+  ashGeo.setAttribute('aDrift', new THREE.BufferAttribute(ashDrift, 3));
+  ashGeo.setAttribute('aSize', new THREE.BufferAttribute(ashSize, 1));
+
+  const ashShaderMat = registry.trackMat(createApocalypseAshShaderMaterial(1));
+  const combatAsh = new THREE.Points(ashGeo, ashShaderMat);
+  combatAsh.frustumCulled = false;
+  combatAsh.renderOrder = 4;
+  combatGroup.add(combatAsh);
 
   function setActiveZone(zone: PlayZone): void {
     parkGroup.visible = zone === 'park_lobby';
@@ -2011,7 +2103,9 @@ export function buildKidapawanWorld(
   }
 
   function setPixelRatio(dpr: number): void {
-    fireflyShaderMat.uniforms.uPixelRatio.value = Math.min(2, Math.max(1, dpr));
+    const clamped = Math.min(2, Math.max(1, dpr));
+    fireflyShaderMat.uniforms.uPixelRatio.value = clamped;
+    ashShaderMat.uniforms.uPixelRatio.value = clamped;
   }
 
   function updateWorld(elapsed: number, dt = 0.016): void {
@@ -2045,6 +2139,7 @@ export function buildKidapawanWorld(
 
       exitPortalFloorRing.scale.setScalar(0.95 + Math.sin(elapsed * 3.2) * 0.08);
       plazaAuraMat.uniforms.uTime.value = elapsed;
+      fairyMistMat.uniforms.uTime.value = elapsed;
       waterShaderMat.uniforms.uTime.value = elapsed;
       exitPortalFieldMat.uniforms.uTime.value = elapsed;
       fireflyShaderMat.uniforms.uTime.value = elapsed;
@@ -2059,6 +2154,7 @@ export function buildKidapawanWorld(
       }
       returnPortalFloorRing.scale.setScalar(0.96 + Math.sin(elapsed * 3.0) * 0.1);
       returnPortalFieldMat.uniforms.uTime.value = elapsed;
+      ashShaderMat.uniforms.uTime.value = elapsed;
     }
   }
 
@@ -2082,6 +2178,7 @@ export function buildKidapawanWorld(
     exitPortalFloorRing,
     returnPortalFloorRing,
     parkFireflies,
+    combatAsh,
     bountyBeacon.group,
     bountyBeacon.ring,
     eventBeacon.group,

@@ -242,7 +242,11 @@ function buildUserProfilePayload(
     masteryXp: Math.max(0, Math.floor(rpg.masteryXp)),
     masteryRank: Math.max(1, Math.floor(rpg.masteryRank)),
     bountiesCompleted: Math.max(0, Math.floor(rpg.bountiesCompleted)),
-    fountainRanks: rpg.fountainRanks,
+    fountainRanks: {
+      ...rpg.fountainRanks,
+      __statueLevel: Math.max(1, Math.floor(rpg.fountainStatueLevel ?? 1)),
+      __offeringProgress: Math.max(0, Math.floor(rpg.fountainOfferingProgress ?? 0)),
+    },
     materials: rpg.materials,
     equippedWeapon: (rpg.equippedWeapon ?? '').slice(0, 64),
     equippedArtifacts: rpg.equippedArtifacts,

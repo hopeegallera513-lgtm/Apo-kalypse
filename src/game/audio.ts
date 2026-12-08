@@ -2,6 +2,8 @@
 
 export type MusicMode = 'title' | 'lobby' | 'combat' | 'paused' | 'gameover';
 
+import { ZombieKind } from './constants';
+
 // MIDI note -> Hz
 function midiToFreq(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
@@ -816,6 +818,102 @@ export class SoundEngine {
     chimeGain.connect(out);
     chime.start(now);
     chime.stop(now + 0.26);
+  }
+
+  public playMonsterSound(kind: ZombieKind): void {
+    const ready = this.ensureReady(`monster_${kind}`, 0.12);
+    if (!ready || !this.noiseBuffer) return;
+    const { ctx, out } = ready;
+    const now = ctx.currentTime;
+
+    if (kind === 'shambler') {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(118, now);
+      osc.frequency.exponentialRampToValueAtTime(52, now + 0.35);
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 350;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.18, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+      osc.connect(filter);
+      filter.connect(g);
+      g.connect(out);
+      osc.start(now);
+      osc.stop(now + 0.4);
+    } else if (kind === 'stalker') {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(2600, now);
+      filter.frequency.exponentialRampToValueAtTime(4200, now + 0.12);
+      filter.Q.value = 2.5;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.15, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      src.connect(filter);
+      filter.connect(g);
+      g.connect(out);
+      src.start(now);
+      src.stop(now + 0.15);
+    } else if (kind === 'bloat') {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(85, now);
+      osc.frequency.exponentialRampToValueAtTime(38, now + 0.28);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.24, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(now);
+      osc.stop(now + 0.32);
+    } else if (kind === 'husk') {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(650, now);
+      filter.Q.value = 3.0;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.2, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+      src.connect(filter);
+      filter.connect(g);
+      g.connect(out);
+      src.start(now);
+      src.stop(now + 0.16);
+    } else if (kind === 'shrieker') {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(880, now);
+      osc.frequency.linearRampToValueAtTime(1760, now + 0.22);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.14, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(now);
+      osc.stop(now + 0.26);
+    } else {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(75, now);
+      osc.frequency.exponentialRampToValueAtTime(28, now + 0.55);
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 450;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.35, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+      osc.connect(filter);
+      filter.connect(g);
+      g.connect(out);
+      osc.start(now);
+      osc.stop(now + 0.6);
+    }
   }
 
   public dispose(): void {

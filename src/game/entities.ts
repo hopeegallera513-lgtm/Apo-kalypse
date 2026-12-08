@@ -9,6 +9,7 @@ import {
   CLASS_RIG_PROPORTIONS,
   HumanoidBoneName,
 } from './characterRig';
+import { CharacterMatBucket, CharacterTopologyBuilder } from './characterTopology';
 import { ENEMY_TIER_MODS, EnemyTier, getGroundElevation, ZombieKind } from './constants';
 import { ElementType, ServantClass } from './loadout';
 import { colorizeGeometry, MaterialPalette, ResourceRegistry } from './materials';
@@ -23,6 +24,8 @@ export interface PlayerRig {
   battleAuraMat: THREE.MeshBasicMaterial;
   elementalAuraGroup: THREE.Group;
   bodyParts: Array<{ mesh: THREE.Mesh; defaultMat: THREE.Material }>;
+  triangleCount: number;
+  classTriangleCounts: Record<ServantClass, number>;
   setWeaponClass: (cls: ServantClass, elementHex: number, element?: ElementType) => void;
   playAttackClip: (clipName: string, durationSec?: number) => void;
   playSkillClip: (slot: 'skill1' | 'skill2') => void;
@@ -34,6 +37,7 @@ interface ClassModelBundle {
   rig: CharacterRig;
   animator: CharacterRigAnimator;
   parts: Array<{ mesh: THREE.Mesh; defaultMat: THREE.Material }>;
+  triangleCount: number;
 }
 
 type MatKey = 'matte' | 'cloth' | 'metal' | 'stone' | 'trim';
@@ -167,813 +171,676 @@ function gLimbLathe(rTop: number, rMid: number, rBot: number, height: number, ra
 }
 
 /**
- * Builds all 7 distinct high-detail Servant Class character models (>1,500 tris each)
- * rigged to the 33-bone humanoid skeleton and merged per bone/material for 60 FPS mobile efficiency:
- * - Saber: Blonde knight in silver plate cuirass, layered pauldrons & royal-blue battle skirt + broadsword
- * - Archer: Chestnut-haired ranger in forest-green hooded cloak, leather brigandine, quiver + recurve bow
- * - Lancer: Spiky blue-haired spearman in sleek segmented crimson armor + long barbed crimson lance
- * - Rider: Young brown-haired scout in cropped slate-blue cape, sage tunic, pouches + curved cutlass
- * - Caster: Long dark-haired mage in regal purple & gold bell-sleeved robes + levitating crystal staff
- * - Assassin: Hooded & masked shinobi in matte-black stealth tunic, shadow cloak + dual reverse daggers
- * - Berserker: Towering blonde barbarian with muscular sculpted chest, spiked iron pauldrons/bracers + battleaxe
+ * Builds all 7 distinct low-poly Servant Class character models (~1,800 - 2,200 tris target)
+ * bound as continuous SkinnedMeshes to the 33-bone humanoid skeleton:
+ * - 3-loop joints (elbows, knees, wrists, ankles, waist, shoulder sockets) with inner-bend compression
+ * - 6-to-8 sided anatomical limbs & simplified 3-block hands
+ * - ~25-30% triangle budget concentrated in chiseled Head/Face/Hair silhouette
+ * - Crisp PBR material separation across Skin, Hair, Cloth, Leather, Armor & Elemental Trim
  */
 export function createPlayerRig(palette: MaterialPalette, registry: ResourceRegistry): PlayerRig {
   const group = new THREE.Group();
   const bodyParts: Array<{ mesh: THREE.Mesh; defaultMat: THREE.Material }> = [];
 
-  const shadow = new THREE.Mesh(palette.shadowGeo, palette.contactShadow);
-  shadow.position.y = 0.03;
+  const shadow = new THREE.Mesh(palette.shadowGeo, palette.contactShadowHero);
+  shadow.position.y = 0.025;
   group.add(shadow);
 
   const elementalTrimMat = registry.trackMat(
-    new THREE.MeshBasicMaterial({ color: 0xff5a36 })
+    new THREE.MeshBasicMaterial({ color: 0xff5a36, toneMapped: false })
   );
 
   const WORLD_RIG_SCALE = 1.42;
 
+  const transformGeo = (
+    geo: THREE.BufferGeometry,
+    pos?: [number, number, number],
+    rot?: [number, number, number],
+    scale?: [number, number, number]
+  ): THREE.BufferGeometry => {
+    applyPartTransform(geo, pos, rot, scale);
+    return geo;
+  };
+
   const buildClassBundle = (cls: ServantClass): ClassModelBundle => {
     const rig = buildHumanoidRig(cls);
-    rig.root.scale.setScalar(WORLD_RIG_SCALE);
     const prof = CLASS_RIG_PROPORTIONS[cls];
     const h = prof.heightScale;
     const w = prof.shoulderWidthScale;
     const lr = prof.limbRadiusScale;
-    const parts: Array<{ mesh: THREE.Mesh; defaultMat: THREE.Material }> = [];
 
-    // Accumulate parts by (target Object3D, material key) and merge into 1 mesh per bucket
-    const buckets = new Map<THREE.Object3D, Partial<Record<MatKey, ColorPartSpec[]>>>();
+    const topo = new CharacterTopologyBuilder(rig);
 
-    const qObj = (
-      target: THREE.Object3D,
-      matKey: MatKey,
-      geo: THREE.BufferGeometry,
-      hex: number,
-      pos?: [number, number, number],
-      rot?: [number, number, number],
-      scale?: [number, number, number],
-      jitter = 0.03,
-      disp = 0
-    ) => {
-      let byMat = buckets.get(target);
-      if (!byMat) {
-        byMat = {};
-        buckets.set(target, byMat);
-      }
-      let list = byMat[matKey];
-      if (!list) {
-        list = [];
-        byMat[matKey] = list;
-      }
-      list.push({ geo, hex, pos, rot, scale, jitter, disp });
-    };
-
-    const qBone = (
+    const addPart = (
       boneName: HumanoidBoneName,
-      matKey: MatKey,
+      bucket: CharacterMatBucket,
       geo: THREE.BufferGeometry,
       hex: number,
       pos?: [number, number, number],
       rot?: [number, number, number],
       scale?: [number, number, number],
-      jitter = 0.03,
-      disp = 0
+      jitter = 0.028
     ) => {
-      const bone = rig.bones[boneName];
-      if (bone) qObj(bone, matKey, geo, hex, pos, rot, scale, jitter, disp);
+      transformGeo(geo, pos, rot, scale);
+      topo.addBoundGeometry(bucket, geo, hex, [{ bone: boneName, weight: 1 }], boneName, jitter);
     };
 
-    const matLookup: Record<Exclude<MatKey, 'trim'>, THREE.Material> = {
-      matte: palette.matte,
-      cloth: palette.cloth,
-      metal: palette.metal,
-      stone: palette.stone,
-    };
-
-    const flushBuckets = () => {
-      for (const [target, byMat] of buckets.entries()) {
-        for (const [keyStr, specs] of Object.entries(byMat)) {
-          if (!specs || specs.length === 0) continue;
-          const mKey = keyStr as MatKey;
-          if (mKey === 'trim') {
-            const geo = mergeTrimParts(specs, registry);
-            const mesh = new THREE.Mesh(geo, elementalTrimMat);
-            mesh.castShadow = false;
-            mesh.receiveShadow = false;
-            target.add(mesh);
-          } else {
-            const mat = matLookup[mKey];
-            const geo = mergeColorizedParts(specs, registry);
-            const mesh = new THREE.Mesh(geo, mat);
-            mesh.castShadow = true;
-            mesh.receiveShadow = true;
-            target.add(mesh);
-            parts.push({ mesh, defaultMat: mat });
-          }
-        }
-      }
-      buckets.clear();
-    };
-
-    const addSculptedHead = (
-      skinHex: number,
-      irisHex: number,
-      browHex: number,
-      opts?: { narrowEyes?: boolean; sternBrow?: boolean }
+    const addPivotPart = (
+      boneName: HumanoidBoneName,
+      pivotPos: [number, number, number],
+      pivotRot: [number, number, number],
+      bucket: CharacterMatBucket,
+      geo: THREE.BufferGeometry,
+      hex: number,
+      localPos?: [number, number, number],
+      localRot?: [number, number, number],
+      localScale?: [number, number, number],
+      jitter = 0.026
     ) => {
-      // Sculpted cranium + tapered jaw + nose bridge + ears + sclera + iris + brows
-      qBone('Head', 'matte', gSphere(0.152 * h, 14, 10), skinHex, [0, 0.088 * h, 0.008], undefined, [0.92, 1.04, 0.94], 0.016);
-      qBone('Head', 'matte', gCone(0.115 * h, 0.14 * h, 10, 1), skinHex, [0, -0.005 * h, 0.028 * h], [Math.PI, 0, 0], [0.95, 1, 0.85], 0.015);
-      // Neck cylinder
-      qBone('Neck', 'matte', gLimbLathe(0.056 * lr, 0.06 * lr, 0.068 * lr, 0.13 * h, 10), skinHex, [0, 0.045 * h, 0], undefined, undefined, 0.015);
-      // Nose bridge
-      qBone('Head', 'matte', gCone(0.022 * h, 0.058 * h, 6, 1), skinHex, [0, 0.068 * h, 0.148 * h], [0.42, 0, 0], undefined, 0.012);
-      // Ears
-      for (const s of [1, -1] as const) {
-        qBone('Head', 'matte', gSphere(0.032 * h, 8, 6), skinHex, [0.14 * h * s, 0.075 * h, -0.005 * h], undefined, [0.48, 1.08, 0.72], 0.015);
-      }
-      // Eyes & Brows
-      if (opts?.narrowEyes) {
-        for (const s of [1, -1] as const) {
-          qBone('Head', 'stone', gBox(0.048 * h, 0.018 * h, 0.025 * h), 0xe2e8f0, [0.05 * h * s, 0.088 * h, 0.136 * h], [0, 0.15 * s, -0.08 * s], undefined, 0.01);
-          qBone('Head', 'matte', gBox(0.02 * h, 0.016 * h, 0.028 * h), irisHex, [0.048 * h * s, 0.088 * h, 0.138 * h], undefined, undefined, 0.01);
-        }
-      } else {
-        for (const s of [1, -1] as const) {
-          // Sclera + Iris + Upper Eyelash/Lid + Brow
-          qBone('Head', 'stone', gSphere(0.025 * h, 8, 6), 0xf8fafc, [0.05 * h * s, 0.086 * h, 0.128 * h], undefined, [1.15, 0.85, 0.55], 0.008);
-          qBone('Head', 'matte', gSphere(0.017 * h, 8, 6), irisHex, [0.049 * h * s, 0.086 * h, 0.136 * h], undefined, [1.0, 1.05, 0.55], 0.01);
-          qBone('Head', 'matte', gBox(0.05 * h, 0.011 * h, 0.02 * h), 0x1e293b, [0.05 * h * s, 0.103 * h, 0.136 * h], [0, 0.12 * s, -0.06 * s], undefined, 0.01);
-          const browAngle = opts?.sternBrow ? -0.22 * s : 0.06 * s;
-          qBone('Head', 'matte', gBox(0.054 * h, 0.014 * h, 0.022 * h), browHex, [0.052 * h * s, 0.122 * h, 0.134 * h], [0, 0.1 * s, browAngle], undefined, 0.015);
-        }
-      }
-      // Subtle mouth line
-      qBone('Head', 'matte', gBox(0.042 * h, 0.009 * h, 0.018 * h), 0xc08474, [0, 0.03 * h, 0.135 * h], undefined, undefined, 0.01);
+      transformGeo(geo, localPos, localRot, localScale);
+      const m = new THREE.Matrix4().compose(
+        new THREE.Vector3(pivotPos[0], pivotPos[1], pivotPos[2]),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(pivotRot[0], pivotRot[1], pivotRot[2])),
+        new THREE.Vector3(1, 1, 1)
+      );
+      geo.applyMatrix4(m);
+      topo.addBoundGeometry(bucket, geo, hex, [{ bone: boneName, weight: 1 }], boneName, jitter);
     };
 
-    const addHairCrown = (hex: number, scaleVec: [number, number, number] = [1.04, 0.98, 1.06]) => {
-      qBone('Head', 'cloth', gSphere(0.164 * h, 14, 10), hex, [0, 0.112 * h, -0.016], undefined, scaleVec, 0.035, 0.006);
-    };
-
-    const addSculptedLimbs = (opts: {
-      upperHex: number;
-      upperMat: MatKey;
-      foreHex: number;
-      foreMat: MatKey;
-      handHex: number;
-      handMat?: MatKey;
-      thighHex: number;
-      thighMat: MatKey;
-      shinHex: number;
-      shinMat: MatKey;
-      footHex: number;
-      footMat: MatKey;
-      soleHex?: number;
-      bellSleeves?: boolean;
-      bootCuffHex?: number;
-      bootCuffMat?: MatKey;
-    }) => {
-      const hMat = opts.handMat ?? 'matte';
-      for (const side of ['L', 'R'] as const) {
-        const s = side === 'L' ? 1 : -1;
-        const uBone = side === 'L' ? 'UpperArm_L' : 'UpperArm_R';
-        const fBone = side === 'L' ? 'Forearm_L' : 'Forearm_R';
-        const handBone = side === 'L' ? 'Hand_L' : 'Hand_R';
-        const thBone = side === 'L' ? 'Thigh_L' : 'Thigh_R';
-        const shBone = side === 'L' ? 'Shin_L' : 'Shin_R';
-        const ftBone = side === 'L' ? 'Foot_L' : 'Foot_R';
-        const toeBone = side === 'L' ? 'Toe_L' : 'Toe_R';
-
-        // Sculpted Upper Arm + Elbow cap
-        qBone(uBone, opts.upperMat, gLimbLathe(0.066 * lr, 0.062 * lr, 0.052 * lr, 0.275 * h, 12), opts.upperHex, [0, -0.13 * h, 0]);
-        qBone(uBone, opts.upperMat, gSphere(0.052 * lr, 8, 6), opts.upperHex, [0, -0.255 * h, 0]);
-
-        // Sculpted Forearm (or flaring bell-sleeve)
-        if (opts.bellSleeves) {
-          qBone(
-            fBone,
-            opts.foreMat,
-            gLathe(
-              [
-                [0.055 * lr, 0.13 * h],
-                [0.068 * lr, 0.04 * h],
-                [0.105 * lr, -0.05 * h],
-                [0.145 * lr, -0.125 * h],
-                [0.12 * lr, -0.135 * h],
-                [0.06 * lr, -0.11 * h],
-              ],
-              14
-            ),
-            opts.foreHex,
-            [0, -0.125 * h, 0]
-          );
-        } else {
-          qBone(fBone, opts.foreMat, gLimbLathe(0.058 * lr, 0.062 * lr, 0.048 * lr, 0.255 * h, 12), opts.foreHex, [0, -0.125 * h, 0]);
-        }
-
-        // Articulated Sculpted Hand: Palm + Knuckle bevel + Thumb
-        qBone(handBone, hMat, gBox(0.068 * lr, 0.088 * h, 0.082 * lr, 2, 2, 2), opts.handHex, [0, -0.025 * h, 0.006]);
-        qBone(handBone, hMat, gSphere(0.046 * lr, 8, 6), opts.handHex, [0, -0.058 * h, 0.012], undefined, [0.95, 1.15, 0.88]);
-        qBone(handBone, hMat, gCyl(0.016 * lr, 0.02 * lr, 0.056 * h, 6, 1), opts.handHex, [-0.036 * lr * s, -0.025 * h, 0.032 * lr], [0.4, 0, -0.5 * s]);
-
-        // Sculpted Thigh + Knee joint
-        qBone(thBone, opts.thighMat, gLimbLathe(0.092 * lr, 0.086 * lr, 0.068 * lr, 0.425 * h, 12), opts.thighHex, [0, -0.2 * h, 0]);
-        qBone(thBone, opts.thighMat, gSphere(0.068 * lr, 8, 6), opts.thighHex, [0, -0.4 * h, 0]);
-
-        // Sculpted Shin with calf contour + optional folded boot cuff
-        qBone(
-          shBone,
-          opts.shinMat,
-          gLathe(
-            [
-              [0, -0.21 * h],
-              [0.054 * lr, -0.19 * h],
-              [0.058 * lr, -0.1 * h],
-              [0.078 * lr, 0.04 * h],
-              [0.074 * lr, 0.16 * h],
-              [0.066 * lr, 0.205 * h],
-              [0, 0.21 * h],
-            ],
-            12
-          ),
-          opts.shinHex,
-          [0, -0.2 * h, 0]
-        );
-        if (opts.bootCuffHex !== undefined) {
-          qBone(
-            shBone,
-            opts.bootCuffMat ?? opts.shinMat,
-            gLathe(
-              [
-                [0.074 * lr, -0.055 * h],
-                [0.092 * lr, -0.03 * h],
-                [0.096 * lr, 0.045 * h],
-                [0.076 * lr, 0.055 * h],
-              ],
-              12
-            ),
-            opts.bootCuffHex,
-            [0, -0.095 * h, 0]
-          );
-        }
-
-        // Sculpted Boot (Ankle collar + Heel + Instep + Toe Cap + Sole on Toe_L/R!)
-        qBone(ftBone, opts.footMat, gSphere(0.064 * lr, 10, 8), opts.footHex, [0, -0.02 * h, -0.015 * h], undefined, [0.92, 0.86, 1.25]);
-        qBone(ftBone, opts.footMat, gBox(0.116 * lr, 0.072 * h, 0.145 * h, 2, 1, 2), opts.footHex, [0, -0.045 * h, 0.015 * h]);
-        qBone(ftBone, 'matte', gBox(0.122 * lr, 0.026 * h, 0.155 * h, 2, 1, 2), opts.soleHex ?? 0x1e293b, [0, -0.078 * h, 0.012 * h]);
-        qBone(toeBone, opts.footMat, gSphere(0.062 * lr, 10, 7), opts.footHex, [0, 0.015 * h, -0.015 * h], undefined, [1.0, 0.72, 1.38]);
-        qBone(toeBone, 'matte', gBox(0.118 * lr, 0.024 * h, 0.1 * h, 2, 1, 2), opts.soleHex ?? 0x1e293b, [0, -0.018 * h, -0.01 * h]);
-      }
-    };
-
-    const addTorsoCore = (
-      hipsHex: number,
-      hipsMat: MatKey,
-      chestHex: number,
-      chestMat: MatKey,
-      collarHex?: number,
-      collarMat?: MatKey
-    ) => {
-      qBone(
-        'Hips',
-        hipsMat,
-        gLathe(
-          [
-            [0, -0.09 * h],
-            [0.165 * w, -0.07 * h],
-            [0.172 * w, 0.01 * h],
-            [0.148 * w, 0.09 * h],
-            [0, 0.1 * h],
-          ],
-          12
-        ),
-        hipsHex,
-        [0, 0.04 * h, 0],
-        undefined,
-        [1.06, 1, 0.82]
-      );
-      qBone(
-        'Spine',
-        chestMat,
-        gLathe(
-          [
-            [0, -0.09 * h],
-            [0.142 * w, -0.07 * h],
-            [0.152 * w, 0.03 * h],
-            [0.17 * w, 0.12 * h],
-            [0, 0.13 * h],
-          ],
-          12
-        ),
-        chestHex,
-        [0, 0.06 * h, 0],
-        undefined,
-        [1.04, 1, 0.78]
-      );
-      qBone(
-        'Chest',
-        chestMat,
-        gLathe(
-          [
-            [0, -0.14 * h],
-            [0.162 * w, -0.12 * h],
-            [0.205 * w, 0.04 * h],
-            [0.212 * w, 0.13 * h],
-            [0.135 * w, 0.18 * h],
-            [0, 0.19 * h],
-          ],
-          14
-        ),
-        chestHex,
-        [0, 0.07 * h, 0],
-        undefined,
-        [1.06, 1, 0.78]
-      );
-      if (collarHex !== undefined) {
-        qBone('Chest', collarMat ?? chestMat, gTorus(0.105 * w, 0.028 * h, 8, 14), collarHex, [0, 0.22 * h, 0.01], [Math.PI / 2, 0, 0]);
-      }
-      // Sculpted shoulder clavicle caps
-      for (const side of ['L', 'R'] as const) {
-        const cBone = side === 'L' ? 'Clavicle_L' : 'Clavicle_R';
-        qBone(cBone, chestMat, gSphere(0.068 * lr, 8, 6), chestHex, [0.06 * w * (side === 'L' ? 1 : -1), 0, 0], undefined, [1.2, 0.9, 0.95]);
-      }
+    const addHairCrown = (hex: number, scaleVec: [number, number, number] = [1.05, 0.94, 1.07]) => {
+      // Faceted low-poly hair cap covering back & top cranium cleanly without clipping forehead eyes
+      const cap = gSphere(0.156 * h, 8, 6);
+      cap.scale(scaleVec[0], scaleVec[1], scaleVec[2]);
+      cap.translate(0, 0.118 * h, -0.015 * h);
+      topo.addBoundGeometry('hair', cap, hex, [{ bone: 'Head', weight: 1 }], 'Head', 0.035);
     };
 
     if (cls === 'saber') {
-      addSculptedHead(0xfce1cc, 0x10b981, 0xd97706);
-      // Blonde hair crown, parted front bangs, cheek locks, back chignon bun & royal-blue ribbon
-      addHairCrown(0xfacc15, [1.05, 0.98, 1.07]);
-      qBone('Head', 'cloth', gCone(0.074 * h, 0.16 * h, 7, 2), 0xfde047, [0.032 * h, 0.155 * h, 0.128 * h], [2.72, 0, -0.18]);
-      qBone('Head', 'cloth', gCone(0.074 * h, 0.16 * h, 7, 2), 0xfde047, [-0.032 * h, 0.155 * h, 0.128 * h], [2.72, 0, 0.18]);
-      // Signature ahoge strand
-      qBone('Head', 'cloth', gTube([[0, 0.25 * h, 0.02], [0.03 * h, 0.34 * h, 0.04], [0.09 * h, 0.31 * h, 0.06]], 10, 0.015 * h, 6), 0xfde047);
+      topo.addSculptedHeadAndFace({ h, skinHex: 0xfce1cc, irisHex: 0x10b981, browHex: 0xd97706 });
+      addHairCrown(0xfacc15, [1.05, 0.96, 1.07]);
+      // Parted golden front bangs + tapered cheek locks + signature curved ahoge + braided chignon bun + royal ribbon
+      topo.addFacetedRibbonChain({
+        bucket: 'hair',
+        boneSpace: 'Head',
+        sides: 4,
+        hex: 0xfde047,
+        points: [
+          { pos: [0.018 * h, 0.21 * h, 0.06 * h], rx: 0.048 * h, rz: 0.03 * h, weights: [{ bone: 'Head', weight: 1 }] },
+          { pos: [0.055 * h, 0.16 * h, 0.135 * h], rx: 0.04 * h, rz: 0.022 * h, weights: [{ bone: 'Head', weight: 1 }] },
+          { pos: [0.062 * h, 0.095 * h, 0.142 * h], rx: 0.014 * h, rz: 0.01 * h, weights: [{ bone: 'Head', weight: 1 }] },
+        ],
+      });
+      topo.addFacetedRibbonChain({
+        bucket: 'hair',
+        boneSpace: 'Head',
+        sides: 4,
+        hex: 0xfde047,
+        points: [
+          { pos: [-0.018 * h, 0.21 * h, 0.06 * h], rx: 0.048 * h, rz: 0.03 * h, weights: [{ bone: 'Head', weight: 1 }] },
+          { pos: [-0.055 * h, 0.16 * h, 0.135 * h], rx: 0.04 * h, rz: 0.022 * h, weights: [{ bone: 'Head', weight: 1 }] },
+          { pos: [-0.062 * h, 0.095 * h, 0.142 * h], rx: 0.014 * h, rz: 0.01 * h, weights: [{ bone: 'Head', weight: 1 }] },
+        ],
+      });
+      topo.addFacetedRibbonChain({
+        bucket: 'hair',
+        boneSpace: 'Head',
+        sides: 4,
+        hex: 0xfde047,
+        points: [
+          { pos: [0, 0.23 * h, 0.02 * h], rx: 0.02 * h, rz: 0.016 * h, weights: [{ bone: 'Head', weight: 1 }] },
+          { pos: [0.032 * h, 0.32 * h, 0.038 * h], rx: 0.014 * h, rz: 0.012 * h, weights: [{ bone: 'Head', weight: 1 }] },
+          { pos: [0.088 * h, 0.295 * h, 0.055 * h], rx: 0.005 * h, rz: 0.005 * h, weights: [{ bone: 'Head', weight: 1 }] },
+        ],
+      });
       for (const s of [1, -1] as const) {
-        qBone('Head', 'cloth', gCone(0.052 * h, 0.23 * h, 7, 2), 0xfacc15, [0.128 * h * s, 0.035 * h, 0.078 * h], [2.95, 0, -0.18 * s]);
-        qBone('Head', 'cloth', gSphere(0.068 * h, 8, 6), 0xeab308, [0.065 * h * s, 0.02 * h, -0.11 * h], undefined, [0.9, 1.35, 0.85]);
-      }
-      // Chignon bun + royal-blue ribbon bow
-      qBone('Head', 'cloth', gSphere(0.084 * h, 10, 8), 0xeab308, [0, 0.09 * h, -0.18 * h]);
-      qBone('Head', 'cloth', gTorus(0.07 * h, 0.018 * h, 6, 12), 0x1d4ed8, [0, 0.09 * h, -0.15 * h]);
-      qBone('Head', 'cloth', gBox(0.14 * h, 0.048 * h, 0.028 * h, 2, 1, 1), 0x1d4ed8, [0, 0.08 * h, -0.15 * h]);
-
-      // Royal-blue bodice + silver knight cuirass + gold filigree chest emblem
-      addTorsoCore(0x1e3a8a, 'cloth', 0x1e3a8a, 'cloth', 0xf59e0b, 'metal');
-      qBone(
-        'Chest',
-        'metal',
-        gLathe(
-          [
-            [0.155 * w, -0.11 * h],
-            [0.215 * w, 0.02 * h],
-            [0.218 * w, 0.13 * h],
-            [0.14 * w, 0.17 * h],
+        topo.addFacetedRibbonChain({
+          bucket: 'hair',
+          boneSpace: 'Head',
+          sides: 4,
+          hex: 0xfacc15,
+          points: [
+            { pos: [0.11 * h * s, 0.14 * h, 0.06 * h], rx: 0.038 * h, rz: 0.028 * h, weights: [{ bone: 'Head', weight: 1 }] },
+            { pos: [0.125 * h * s, 0.05 * h, 0.082 * h], rx: 0.032 * h, rz: 0.024 * h, weights: [{ bone: 'Head', weight: 1 }] },
+            { pos: [0.105 * h * s, -0.055 * h, 0.086 * h], rx: 0.01 * h, rz: 0.008 * h, weights: [{ bone: 'Head', weight: 1 }] },
           ],
-          14
-        ),
-        0xe2e8f0,
-        [0, 0.07 * h, 0.015],
-        undefined,
-        [1.06, 1, 0.78]
-      );
-      qBone('Chest', 'metal', gBox(0.14 * w, 0.21 * h, 0.06 * w, 2, 2, 1), 0xf59e0b, [0, 0.075 * h, 0.145 * w]);
-      qBone('Spine', 'metal', gBox(0.28 * w, 0.06 * h, 0.21 * w, 2, 1, 2), 0xcbd5e1, [0, 0.02 * h, 0]);
-      qBone('Hips', 'metal', gTorus(0.17 * w, 0.022 * h, 6, 14), 0xf59e0b, [0, 0.09 * h, 0], [Math.PI / 2, 0, 0], [1.06, 0.84, 1]);
+        });
+      }
+      addPart('Head', 'hair', gSphere(0.082 * h, 7, 5), 0xeab308, [0, 0.095 * h, -0.17 * h]);
+      addPart('Head', 'cloth', gTorus(0.068 * h, 0.017 * h, 5, 8), 0x1d4ed8, [0, 0.095 * h, -0.142 * h]);
+      addPart('Head', 'cloth', gBox(0.135 * h, 0.044 * h, 0.024 * h), 0x1d4ed8, [0, 0.082 * h, -0.145 * h]);
 
-      // Layered silver & blue pauldrons + gauntlets
+      topo.addContouredTorsoAndNeck({
+        h,
+        w,
+        lr,
+        skinHex: 0xfce1cc,
+        hipsHex: 0x1e3a8a,
+        hipsBucket: 'cloth',
+        chestHex: 0x1e3a8a,
+        chestBucket: 'cloth',
+        collarHex: 0xf59e0b,
+        collarBucket: 'armor',
+      });
+
+      // Sculpted Silver Knight Cuirass + Gold Filigree Emblem + Belt Buckle
+      addPart('Chest', 'armor', gCyl(0.19 * w, 0.155 * w, 0.24 * h, 8, 2), 0xe2e8f0, [0, 0.075 * h, 0.015], undefined, [1.08, 1, 0.78]);
+      addPart('Chest', 'armor', gBox(0.12 * w, 0.19 * h, 0.045 * w), 0xf59e0b, [0, 0.08 * h, 0.14 * w]);
+      addPart('Spine', 'armor', gBox(0.27 * w, 0.055 * h, 0.21 * w), 0xcbd5e1, [0, 0.02 * h, 0]);
+      addPart('Hips', 'armor', gTorus(0.165 * w, 0.02 * h, 5, 10), 0xf59e0b, [0, 0.085 * h, 0], [Math.PI / 2, 0, 0], [1.06, 0.84, 1]);
+
       for (const s of [1, -1] as const) {
         const uBone = s === 1 ? 'UpperArm_L' : 'UpperArm_R';
-        const fBone = s === 1 ? 'Forearm_L' : 'Forearm_R';
-        qBone(uBone, 'metal', gSphere(0.105 * w, 10, 8, ), 0xe2e8f0, [0.03 * w * s, 0.015 * h, 0], [0, 0, -0.28 * s], [1.15, 0.78, 1.08]);
-        qBone(uBone, 'cloth', gBox(0.16 * w, 0.026 * h, 0.17 * w, 2, 1, 2), 0x1d4ed8, [0.04 * w * s, -0.045 * h, 0], [0, 0, -0.25 * s]);
-        qBone(fBone, 'metal', gLathe([[0.065 * lr, -0.09 * h], [0.08 * lr, 0.02 * h], [0.078 * lr, 0.09 * h]], 10), 0xcbd5e1, [0, -0.14 * h, 0]);
+        addPart(uBone, 'armor', gSphere(0.098 * w, 7, 5), 0xe2e8f0, [0.026 * w * s, 0.015 * h, 0], [0, 0, -0.26 * s], [1.14, 0.78, 1.06]);
+        addPart(uBone, 'cloth', gBox(0.145 * w, 0.024 * h, 0.16 * w), 0x1d4ed8, [0.036 * w * s, -0.04 * h, 0], [0, 0, -0.24 * s]);
       }
 
-      addSculptedLimbs({
+      topo.addAnatomicalLimbs({
+        h,
+        lr,
         upperHex: 0x1e3a8a,
-        upperMat: 'cloth',
+        upperBucket: 'cloth',
         foreHex: 0xe2e8f0,
-        foreMat: 'metal',
+        foreBucket: 'armor',
         handHex: 0xcbd5e1,
-        handMat: 'metal',
+        handBucket: 'armor',
         thighHex: 0x1e293b,
-        thighMat: 'cloth',
+        thighBucket: 'cloth',
         shinHex: 0xdbe4ee,
-        shinMat: 'metal',
+        shinBucket: 'armor',
         footHex: 0xcbd5e1,
-        footMat: 'metal',
+        footBucket: 'armor',
         soleHex: 0x334155,
       });
 
-      // Multi-pleated flared royal-blue battle skirt + white under-skirt + armored silver hip tassets
-      qBone('Hips', 'cloth', gCyl(0.175 * w, 0.39 * w, 0.62 * h, 14, 3, true), 0x1d4ed8, [0, -0.3 * h, 0], undefined, [1.06, 1, 0.9]);
-      qBone('Hips', 'cloth', gCyl(0.37 * w, 0.43 * w, 0.13 * h, 14, 2, true), 0xf8fafc, [0, -0.62 * h, 0], undefined, [1.06, 1, 0.9], 0.018);
-      qBone('Hips', 'cloth', gBox(0.15 * w, 0.56 * h, 0.032, 2, 4, 1), 0xf8fafc, [0, -0.3 * h, 0.22 * w], [-0.14, 0, 0]);
+      // Continuous Pleated Royal-Blue Battle Skirt + Armored Silver Hip Tassets
+      topo.addSkinnedBattleSkirt({ h, w, hex: 0x1d4ed8, hemHex: 0xf8fafc, lengthScale: 1.05, sides: 10 });
+      addPart('Hips', 'cloth', gBox(0.14 * w, 0.52 * h, 0.026), 0xf8fafc, [0, -0.28 * h, 0.21 * w], [-0.14, 0, 0]);
       for (const s of [1, -1] as const) {
         const skBone = s === 1 ? 'Skirt_L' : 'Skirt_R';
-        qBone(skBone, 'metal', gBox(0.085 * w, 0.39 * h, 0.24 * w, 1, 3, 2), 0xe2e8f0, [0.06 * w * s, -0.19 * h, 0], [0, 0, -0.18 * s]);
-        qBone(skBone, 'metal', gBox(0.092 * w, 0.05 * h, 0.25 * w, 1, 1, 2), 0xf59e0b, [0.065 * w * s, -0.37 * h, 0], [0, 0, -0.18 * s]);
+        addPart(skBone, 'armor', gBox(0.075 * w, 0.36 * h, 0.22 * w), 0xe2e8f0, [0.058 * w * s, -0.18 * h, 0], [0, 0, -0.18 * s]);
+        addPart(skBone, 'armor', gBox(0.082 * w, 0.045 * h, 0.23 * w), 0xf59e0b, [0.062 * w * s, -0.35 * h, 0], [0, 0, -0.18 * s]);
       }
-      qBone('Skirt_B', 'cloth', gBox(0.32 * w, 0.45 * h, 0.065 * w, 3, 3, 1), 0x1e3a8a, [0, -0.23 * h, -0.05 * w], [0.16, 0, 0]);
 
-      // Excalibur-inspired silver & gold broadsword with beveled fuller blade
-      const swordPivot = new THREE.Group();
-      swordPivot.rotation.x = Math.PI * 0.34;
-      attachPartToBone(rig, 'Weapon_R', swordPivot);
-      qObj(swordPivot, 'cloth', gLimbLathe(0.024, 0.021, 0.025, 0.22, 8), 0x1e3a8a, [0, 0, 0], [Math.PI / 2, 0, 0]);
-      qObj(swordPivot, 'metal', gSphere(0.04, 8, 6), 0xf59e0b, [0, 0, -0.125]);
-      qObj(swordPivot, 'metal', gBox(0.26, 0.048, 0.062, 3, 1, 1), 0xf59e0b, [0, 0, 0.11]);
-      qObj(swordPivot, 'trim', new THREE.OctahedronGeometry(0.044, 1), 0xffffff, [0, 0, 0.11]);
+      // Excalibur Broadsword in Weapon_R
+      const spRot: [number, number, number] = [Math.PI * 0.34, 0, 0];
+      addPivotPart('Weapon_R', [0, 0, 0], spRot, 'leather', gCyl(0.022, 0.024, 0.22, 6, 1), 0x1e3a8a, [0, 0, 0], [Math.PI / 2, 0, 0]);
+      addPivotPart('Weapon_R', [0, 0, 0], spRot, 'armor', gSphere(0.038, 6, 4), 0xf59e0b, [0, 0, -0.125]);
+      addPivotPart('Weapon_R', [0, 0, 0], spRot, 'armor', gBox(0.25, 0.046, 0.058), 0xf59e0b, [0, 0, 0.11]);
+      addPivotPart('Weapon_R', [0, 0, 0], spRot, 'trim', new THREE.OctahedronGeometry(0.042, 0), 0xffffff, [0, 0, 0.11]);
       const bladeShape = new THREE.Shape();
-      bladeShape.moveTo(0, -0.044);
-      bladeShape.lineTo(0.86, -0.032);
+      bladeShape.moveTo(0, -0.042);
+      bladeShape.lineTo(0.86, -0.03);
       bladeShape.lineTo(1.06, 0);
-      bladeShape.lineTo(0.86, 0.032);
-      bladeShape.lineTo(0, 0.044);
+      bladeShape.lineTo(0.86, 0.03);
+      bladeShape.lineTo(0, 0.042);
       bladeShape.closePath();
-      const sBladeGeo = new THREE.ExtrudeGeometry(bladeShape, {
-        depth: 0.018,
-        bevelEnabled: true,
-        bevelThickness: 0.008,
-        bevelSize: 0.008,
-        bevelSegments: 2,
-      });
-      sBladeGeo.rotateY(-Math.PI / 2);
-      qObj(swordPivot, 'metal', sBladeGeo, 0xf8fafc, [0.009, 0, 0.13], undefined, undefined, 0.02);
+      const sBladeGeo = new THREE.ExtrudeGeometry(bladeShape, { depth: 0.016, bevelEnabled: true, bevelThickness: 0.007, bevelSize: 0.007, bevelSegments: 1 });
+      addPivotPart('Weapon_R', [0, 0, 0], spRot, 'armor', sBladeGeo, 0xf8fafc, [0.008, 0, 0.13], [0, -Math.PI / 2, 0]);
     } else if (cls === 'archer') {
-      addSculptedHead(0xf3cbb0, 0x65a30d, 0x5c3a21);
-      // Side-parted chestnut hair + cheek/back locks
-      addHairCrown(0x6b4423, [1.04, 0.99, 1.07]);
-      qBone('Head', 'cloth', gCone(0.095 * h, 0.17 * h, 7, 2), 0x5c3a21, [-0.045 * h, 0.135 * h, 0.125 * h], [2.65, 0.22, 0.3]);
-      qBone('Head', 'cloth', gCone(0.068 * h, 0.25 * h, 7, 2), 0x6b4423, [-0.128 * h, 0.02 * h, 0.055 * h], [3.0, 0, 0.16]);
-      qBone('Head', 'cloth', gCone(0.058 * h, 0.23 * h, 7, 2), 0x6b4423, [0.124 * h, 0.03 * h, 0.045 * h], [3.0, 0, -0.16]);
-
-      // Leather brigandine vest over forest-olive tunic + sculpted hood cowl
-      addTorsoCore(0x3f6212, 'cloth', 0x5c3a21, 'matte', 0x2d4a2b, 'cloth');
-      qBone('Chest', 'cloth', gLathe([[0.27 * w, -0.06 * h], [0.24 * w, 0.04 * h], [0.18 * w, 0.11 * h]], 14), 0x2d4a2b, [0, 0.17 * h, -0.01], undefined, [1.08, 1, 0.95]);
-      qBone('Chest', 'matte', gBox(0.32 * w, 0.05 * h, 0.22 * w, 2, 1, 2), 0x3e2723, [0, -0.07 * h, 0.005]);
-      qBone('Chest', 'matte', gBox(0.065 * w, 0.28 * h, 0.22 * w, 1, 2, 2), 0x4a2c18, [0.04 * w, 0.06 * h, 0.01], [0, 0, 0.42]);
-      qBone('Chest', 'trim', new THREE.OctahedronGeometry(0.042, 1), 0xffffff, [0, 0.185 * h, 0.168 * w]);
-
-      // Flowing 3-panel forest-green ranger cloak (subdivided for sculpted folds)
-      qBone('Cloak_B', 'cloth', gBox(0.44 * w, 0.96 * h, 0.048, 4, 5, 1), 0x2d4a2b, [0, -0.46 * h, -0.04], undefined, undefined, 0.045);
-      qBone('Cloak_L', 'cloth', gBox(0.19 * w, 0.88 * h, 0.15 * w, 2, 5, 2), 0x365314, [0.05 * w, -0.42 * h, 0.02], undefined, undefined, 0.045);
-      qBone('Cloak_R', 'cloth', gBox(0.19 * w, 0.88 * h, 0.15 * w, 2, 5, 2), 0x365314, [-0.05 * w, -0.42 * h, 0.02], undefined, undefined, 0.045);
-
-      // Back quiver with 5 fletched arrows
-      const quiverPivot = new THREE.Group();
-      quiverPivot.position.set(-0.08 * w, 0.04 * h, -0.05);
-      quiverPivot.rotation.set(0.15, 0, -0.42);
-      attachPartToBone(rig, 'Back_Mount', quiverPivot);
-      qObj(quiverPivot, 'matte', gLathe([[0, -0.24], [0.054, -0.23], [0.066, 0.2], [0.072, 0.24], [0.054, 0.24]], 10), 0x4a2c18);
-      for (const [ax, az] of [[-0.024, 0.01], [0, -0.018], [0.024, 0.012], [-0.014, -0.018], [0.014, 0.02]]) {
-        qObj(quiverPivot, 'matte', gCyl(0.009, 0.009, 0.24, 6, 1), 0xd97706, [ax, 0.28, az]);
-        qObj(quiverPivot, 'trim', gBox(0.014, 0.07, 0.044), 0xffffff, [ax, 0.37, az]);
+      topo.addSculptedHeadAndFace({ h, skinHex: 0xf3cbb0, irisHex: 0x65a30d, browHex: 0x5c3a21 });
+      addHairCrown(0x6b4423, [1.04, 0.96, 1.06]);
+      topo.addFacetedRibbonChain({
+        bucket: 'hair',
+        boneSpace: 'Head',
+        sides: 4,
+        hex: 0x5c3a21,
+        points: [
+          { pos: [-0.03 * h, 0.21 * h, 0.07 * h], rx: 0.05 * h, rz: 0.03 * h, weights: [{ bone: 'Head', weight: 1 }] },
+          { pos: [-0.055 * h, 0.15 * h, 0.132 * h], rx: 0.04 * h, rz: 0.022 * h, weights: [{ bone: 'Head', weight: 1 }] },
+          { pos: [-0.035 * h, 0.095 * h, 0.138 * h], rx: 0.012 * h, rz: 0.008 * h, weights: [{ bone: 'Head', weight: 1 }] },
+        ],
+      });
+      for (const s of [1, -1] as const) {
+        topo.addFacetedRibbonChain({
+          bucket: 'hair',
+          boneSpace: 'Head',
+          sides: 4,
+          hex: 0x6b4423,
+          points: [
+            { pos: [0.115 * h * s, 0.13 * h, 0.05 * h], rx: 0.038 * h, rz: 0.026 * h, weights: [{ bone: 'Head', weight: 1 }] },
+            { pos: [0.125 * h * s, 0.04 * h, 0.068 * h], rx: 0.028 * h, rz: 0.02 * h, weights: [{ bone: 'Head', weight: 1 }] },
+            { pos: [0.105 * h * s, -0.05 * h, 0.065 * h], rx: 0.01 * h, rz: 0.008 * h, weights: [{ bone: 'Head', weight: 1 }] },
+          ],
+        });
       }
 
-      addSculptedLimbs({
+      topo.addContouredTorsoAndNeck({
+        h,
+        w,
+        lr,
+        skinHex: 0xf3cbb0,
+        hipsHex: 0x3f6212,
+        hipsBucket: 'cloth',
+        chestHex: 0x5c3a21,
+        chestBucket: 'leather',
+        collarHex: 0x2d4a2b,
+        collarBucket: 'cloth',
+      });
+
+      // Forest Cowl Hood + Leather Brigandine Chest Strap + Elemental Clasp
+      addPart('Chest', 'cloth', gCyl(0.18 * w, 0.25 * w, 0.16 * h, 8, 1), 0x2d4a2b, [0, 0.16 * h, -0.01], undefined, [1.06, 1, 0.94]);
+      addPart('Chest', 'leather', gBox(0.31 * w, 0.048 * h, 0.21 * w), 0x3e2723, [0, -0.07 * h, 0.005]);
+      addPart('Chest', 'leather', gBox(0.062 * w, 0.26 * h, 0.21 * w), 0x4a2c18, [0.035 * w, 0.06 * h, 0.01], [0, 0, 0.42]);
+      addPart('Chest', 'trim', new THREE.OctahedronGeometry(0.04, 0), 0xffffff, [0, 0.18 * h, 0.16 * w]);
+
+      topo.addSkinnedCloak({ h, w, hex: 0x2d4a2b, trimHex: 0x365314, lengthScale: 1.02 });
+
+      // Quiver & Arrows on Back_Mount
+      const qRot: [number, number, number] = [0.15, 0, -0.42];
+      const qPos: [number, number, number] = [-0.08 * w, 0.04 * h, -0.05];
+      addPivotPart('Back_Mount', qPos, qRot, 'leather', gCyl(0.068, 0.048, 0.46, 7, 1), 0x4a2c18);
+      for (const [ax, az] of [[-0.022, 0.01], [0, -0.016], [0.022, 0.012], [-0.012, -0.016]]) {
+        addPivotPart('Back_Mount', qPos, qRot, 'leather', gCyl(0.008, 0.008, 0.22, 5, 1), 0xd97706, [ax, 0.27, az]);
+        addPivotPart('Back_Mount', qPos, qRot, 'trim', gBox(0.013, 0.065, 0.04), 0xffffff, [ax, 0.36, az]);
+      }
+
+      topo.addAnatomicalLimbs({
+        h,
+        lr,
         upperHex: 0x3f6212,
-        upperMat: 'cloth',
+        upperBucket: 'cloth',
         foreHex: 0x4a2c18,
-        foreMat: 'matte',
+        foreBucket: 'leather',
         handHex: 0xf3cbb0,
         thighHex: 0x365314,
-        thighMat: 'cloth',
+        thighBucket: 'cloth',
         shinHex: 0x4a2c18,
-        shinMat: 'matte',
+        shinBucket: 'leather',
         footHex: 0x3e2723,
-        footMat: 'matte',
+        footBucket: 'leather',
         bootCuffHex: 0x5c3a21,
-        bootCuffMat: 'matte',
+        bootCuffBucket: 'leather',
       });
 
-      // Curved Recurve Bow in Left Hand + Arrow in Right Hand
+      // Recurve Bow in Weapon_L + Nocked Arrow in Weapon_R
       const bowCurve = gTube(
-        [
-          [0, -0.46, -0.18],
-          [0, -0.34, -0.02],
-          [0, -0.14, 0.16],
-          [0, 0, 0.22],
-          [0, 0.14, 0.16],
-          [0, 0.34, -0.02],
-          [0, 0.46, -0.18],
-        ],
-        20,
-        0.026,
-        8,
+        [[0, -0.46, -0.18], [0, -0.34, -0.02], [0, -0.14, 0.16], [0, 0, 0.22], [0, 0.14, 0.16], [0, 0.34, -0.02], [0, 0.46, -0.18]],
+        12,
+        0.024,
+        6,
         false
       );
-      qBone('Weapon_L', 'matte', bowCurve, 0x6b4423);
-      qBone('Weapon_L', 'metal', gCyl(0.032, 0.032, 0.16, 8, 1), 0x92400e, [0, 0, 0.22]);
-      qBone('Weapon_L', 'cloth', gCyl(0.007, 0.007, 0.92, 6, 1), 0xe2e8f0, [0, 0, -0.175]);
-      qBone('Weapon_L', 'trim', new THREE.OctahedronGeometry(0.038, 1), 0xffffff, [0, 0, 0.255]);
+      addPart('Weapon_L', 'leather', bowCurve, 0x6b4423);
+      addPart('Weapon_L', 'armor', gCyl(0.03, 0.03, 0.15, 6, 1), 0x92400e, [0, 0, 0.22]);
+      addPart('Weapon_L', 'cloth', gCyl(0.006, 0.006, 0.9, 5, 1), 0xe2e8f0, [0, 0, -0.175]);
+      addPart('Weapon_L', 'trim', new THREE.OctahedronGeometry(0.036, 0), 0xffffff, [0, 0, 0.255]);
 
-      const arrowPivot = new THREE.Group();
-      arrowPivot.rotation.x = Math.PI * 0.25;
-      attachPartToBone(rig, 'Weapon_R', arrowPivot);
-      qObj(arrowPivot, 'matte', gCyl(0.011, 0.011, 0.68, 6, 1), 0xa16207, [0, 0, 0.22], [Math.PI / 2, 0, 0]);
-      qObj(arrowPivot, 'metal', gCone(0.038, 0.13, 6, 1), 0xe2e8f0, [0, 0, 0.58], [Math.PI / 2, 0, 0]);
-      qObj(arrowPivot, 'trim', gBox(0.015, 0.068, 0.095), 0xffffff, [0, 0, -0.08]);
+      const arRot: [number, number, number] = [Math.PI * 0.25, 0, 0];
+      addPivotPart('Weapon_R', [0, 0, 0], arRot, 'leather', gCyl(0.01, 0.01, 0.66, 5, 1), 0xa16207, [0, 0, 0.22], [Math.PI / 2, 0, 0]);
+      addPivotPart('Weapon_R', [0, 0, 0], arRot, 'armor', gCone(0.036, 0.12, 5, 1), 0xe2e8f0, [0, 0, 0.57], [Math.PI / 2, 0, 0]);
+      addPivotPart('Weapon_R', [0, 0, 0], arRot, 'trim', gBox(0.014, 0.062, 0.09), 0xffffff, [0, 0, -0.08]);
     } else if (cls === 'lancer') {
-      addSculptedHead(0xf3cbb0, 0xdc2626, 0x1d4ed8);
-      // Spiky swept-back cobalt-blue hair + nape tail
-      addHairCrown(0x1d4ed8, [1.02, 0.98, 1.05]);
+      topo.addSculptedHeadAndFace({ h, skinHex: 0xf3cbb0, irisHex: 0xdc2626, browHex: 0x1d4ed8, sternBrow: true });
+      addHairCrown(0x1d4ed8, [1.02, 0.96, 1.05]);
+      // Spiky swept-back cobalt hair spikes + nape tail
       for (const [sx, sy, sz, rx, rz] of [
         [0, 0.23 * h, 0.02, -0.45, 0],
         [0.08 * h, 0.21 * h, -0.02, -0.5, -0.45],
         [-0.08 * h, 0.21 * h, -0.02, -0.5, 0.45],
-        [0.11 * h, 0.14 * h, -0.06 * h, -0.85, -0.55],
-        [-0.11 * h, 0.14 * h, -0.06 * h, -0.85, 0.55],
+        [0.108 * h, 0.14 * h, -0.06 * h, -0.85, -0.55],
+        [-0.108 * h, 0.14 * h, -0.06 * h, -0.85, 0.55],
         [0, 0.18 * h, -0.12 * h, -1.1, 0],
-        [0, -0.02 * h, -0.16 * h, 2.75, 0],
+        [0, -0.02 * h, -0.155 * h, 2.75, 0],
       ]) {
-        qBone('Head', 'cloth', gCone(0.056 * h, 0.19 * h, 6, 2), 0x2563eb, [sx, sy, sz], [rx, 0, rz]);
+        addPart('Head', 'hair', gCone(0.052 * h, 0.185 * h, 5, 1), 0x2563eb, [sx, sy, sz], [rx, 0, rz]);
       }
 
-      // Segmented crimson-maroon battle suit + slate ribbing
-      addTorsoCore(0x4c0519, 'metal', 0x881337, 'metal', 0x334155, 'matte');
-      qBone('Chest', 'metal', gBox(0.3 * w, 0.17 * h, 0.21 * w, 3, 2, 2), 0x9f1239, [0, 0.115 * h, 0.02]);
-      qBone('Spine', 'matte', gBox(0.24 * w, 0.15 * h, 0.19 * w, 2, 2, 2), 0x334155, [0, 0.03 * h, 0.01]);
-      qBone('Chest', 'trim', new THREE.OctahedronGeometry(0.036, 1), 0xffffff, [0, 0.13 * h, 0.14 * w]);
+      topo.addContouredTorsoAndNeck({
+        h,
+        w,
+        lr,
+        skinHex: 0xf3cbb0,
+        hipsHex: 0x4c0519,
+        hipsBucket: 'armor',
+        chestHex: 0x881337,
+        chestBucket: 'armor',
+        collarHex: 0x334155,
+        collarBucket: 'leather',
+      });
+      addPart('Chest', 'armor', gBox(0.29 * w, 0.16 * h, 0.2 * w), 0x9f1239, [0, 0.115 * h, 0.02]);
+      addPart('Spine', 'leather', gBox(0.24 * w, 0.14 * h, 0.18 * w), 0x334155, [0, 0.03 * h, 0.01]);
+      addPart('Chest', 'trim', new THREE.OctahedronGeometry(0.036, 0), 0xffffff, [0, 0.13 * h, 0.14 * w]);
 
       for (const s of [1, -1] as const) {
         const uBone = s === 1 ? 'UpperArm_L' : 'UpperArm_R';
         const skBone = s === 1 ? 'Skirt_L' : 'Skirt_R';
         const shBone = s === 1 ? 'Shin_L' : 'Shin_R';
-        qBone(uBone, 'metal', gBox(0.15 * w, 0.11 * h, 0.17 * w, 2, 2, 2), 0x9f1239, [0.03 * w * s, 0.02 * h, 0], [0, 0, -0.32 * s]);
-        qBone(uBone, 'metal', gCone(0.045 * w, 0.11 * h, 6, 1), 0xbe123c, [0.08 * w * s, 0.09 * h, 0], [0, 0, -0.55 * s]);
-        qBone(skBone, 'metal', gBox(0.092 * w, 0.29 * h, 0.21 * w, 1, 2, 2), 0x9f1239, [0.04 * w * s, -0.14 * h, 0], [0, 0, -0.16 * s]);
-        qBone(shBone, 'metal', gCone(0.068 * lr, 0.15 * h, 6, 2), 0xbe123c, [0, -0.02 * h, 0.062 * lr], [0.25, 0, 0]);
+        addPart(uBone, 'armor', gBox(0.145 * w, 0.1 * h, 0.16 * w), 0x9f1239, [0.028 * w * s, 0.02 * h, 0], [0, 0, -0.32 * s]);
+        addPart(uBone, 'armor', gCone(0.042 * w, 0.105 * h, 5, 1), 0xbe123c, [0.075 * w * s, 0.085 * h, 0], [0, 0, -0.55 * s]);
+        addPart(skBone, 'armor', gBox(0.088 * w, 0.28 * h, 0.2 * w), 0x9f1239, [0.04 * w * s, -0.14 * h, 0], [0, 0, -0.16 * s]);
+        addPart(shBone, 'armor', gCone(0.062 * lr, 0.14 * h, 5, 1), 0xbe123c, [0, -0.02 * h, 0.058 * lr], [0.25, 0, 0]);
       }
 
-      addSculptedLimbs({
+      topo.addAnatomicalLimbs({
+        h,
+        lr,
         upperHex: 0x881337,
-        upperMat: 'metal',
+        upperBucket: 'armor',
         foreHex: 0x9f1239,
-        foreMat: 'metal',
+        foreBucket: 'armor',
         handHex: 0x4c0519,
-        handMat: 'metal',
+        handBucket: 'armor',
         thighHex: 0x881337,
-        thighMat: 'metal',
+        thighBucket: 'armor',
         shinHex: 0x9f1239,
-        shinMat: 'metal',
+        shinBucket: 'armor',
         footHex: 0x475569,
-        footMat: 'metal',
+        footBucket: 'armor',
         soleHex: 0x1e293b,
       });
 
-      // Long barbed crimson lance (Gae Bolg silhouette)
-      const lancePivot = new THREE.Group();
-      lancePivot.rotation.x = Math.PI * 0.11;
-      attachPartToBone(rig, 'Weapon_R', lancePivot);
-      qObj(lancePivot, 'metal', gCyl(0.026, 0.024, 1.96, 10, 3), 0x9f1239, [0, 0, 0.25], [Math.PI / 2, 0, 0]);
-      qObj(lancePivot, 'metal', gCone(0.096, 0.26, 8, 2), 0xbe123c, [0, 0, 0.86], [Math.PI / 2, 0, 0]);
-      qObj(lancePivot, 'metal', gCone(0.078, 0.2, 8, 2), 0xbe123c, [0, 0, 0.68], [Math.PI / 2, 0, 0]);
-      qObj(lancePivot, 'metal', gCone(0.088, 0.58, 6, 3), 0xe11d48, [0, 0, 1.25], [Math.PI / 2, 0, 0]);
-      qObj(lancePivot, 'trim', gCone(0.045, 0.22, 6, 2), 0xffffff, [0, 0, -0.78], [-Math.PI / 2, 0, 0]);
+      const lRot: [number, number, number] = [Math.PI * 0.11, 0, 0];
+      addPivotPart('Weapon_R', [0, 0, 0], lRot, 'armor', gCyl(0.024, 0.022, 1.94, 6, 2), 0x9f1239, [0, 0, 0.25], [Math.PI / 2, 0, 0]);
+      addPivotPart('Weapon_R', [0, 0, 0], lRot, 'armor', gCone(0.092, 0.25, 6, 1), 0xbe123c, [0, 0, 0.86], [Math.PI / 2, 0, 0]);
+      addPivotPart('Weapon_R', [0, 0, 0], lRot, 'armor', gCone(0.074, 0.19, 6, 1), 0xbe123c, [0, 0, 0.68], [Math.PI / 2, 0, 0]);
+      addPivotPart('Weapon_R', [0, 0, 0], lRot, 'armor', gCone(0.084, 0.56, 5, 2), 0xe11d48, [0, 0, 1.25], [Math.PI / 2, 0, 0]);
+      addPivotPart('Weapon_R', [0, 0, 0], lRot, 'trim', gCone(0.042, 0.2, 5, 1), 0xffffff, [0, 0, -0.78], [-Math.PI / 2, 0, 0]);
     } else if (cls === 'rider') {
-      addSculptedHead(0xf5d0b5, 0x92400e, 0x7c4324);
-      // Tousled warm-brown scout hair
-      addHairCrown(0x7c4324, [1.05, 0.98, 1.05]);
-      qBone('Head', 'cloth', gCone(0.07 * h, 0.16 * h, 6, 2), 0x8b4c28, [0.05 * h, 0.15 * h, 0.13 * h], [2.75, 0, -0.22]);
-      qBone('Head', 'cloth', gCone(0.07 * h, 0.16 * h, 6, 2), 0x7c4324, [-0.07 * h, 0.15 * h, 0.12 * h], [2.75, 0, 0.25]);
-      qBone('Head', 'cloth', gCone(0.06 * h, 0.18 * h, 6, 2), 0x7c4324, [0.12 * h, 0.05 * h, 0.03 * h], [2.9, 0, -0.22]);
-      qBone('Head', 'cloth', gCone(0.06 * h, 0.18 * h, 6, 2), 0x7c4324, [-0.12 * h, 0.05 * h, 0.03 * h], [2.9, 0, 0.22]);
+      topo.addSculptedHeadAndFace({ h, skinHex: 0xf5d0b5, irisHex: 0x92400e, browHex: 0x7c4324 });
+      addHairCrown(0x7c4324, [1.05, 0.96, 1.05]);
+      topo.addFacetedRibbonChain({
+        bucket: 'hair',
+        boneSpace: 'Head',
+        sides: 4,
+        hex: 0x8b4c28,
+        points: [
+          { pos: [0.02 * h, 0.21 * h, 0.06 * h], rx: 0.05 * h, rz: 0.03 * h, weights: [{ bone: 'Head', weight: 1 }] },
+          { pos: [0.045 * h, 0.15 * h, 0.13 * h], rx: 0.035 * h, rz: 0.022 * h, weights: [{ bone: 'Head', weight: 1 }] },
+          { pos: [0.065 * h, 0.105 * h, 0.135 * h], rx: 0.012 * h, rz: 0.008 * h, weights: [{ bone: 'Head', weight: 1 }] },
+        ],
+      });
+      topo.addFacetedRibbonChain({
+        bucket: 'hair',
+        boneSpace: 'Head',
+        sides: 4,
+        hex: 0x7c4324,
+        points: [
+          { pos: [-0.03 * h, 0.21 * h, 0.06 * h], rx: 0.048 * h, rz: 0.03 * h, weights: [{ bone: 'Head', weight: 1 }] },
+          { pos: [-0.068 * h, 0.15 * h, 0.125 * h], rx: 0.032 * h, rz: 0.02 * h, weights: [{ bone: 'Head', weight: 1 }] },
+          { pos: [-0.08 * h, 0.095 * h, 0.12 * h], rx: 0.012 * h, rz: 0.008 * h, weights: [{ bone: 'Head', weight: 1 }] },
+        ],
+      });
 
-      // Pale sage-cream tunic + leather belt & dual explorer pouches
-      addTorsoCore(0xcbd5c0, 'cloth', 0xcbd5c0, 'cloth', 0x3b5978, 'cloth');
-      qBone('Hips', 'matte', gBox(0.32 * w, 0.058 * h, 0.24 * w, 2, 1, 2), 0x5c3a21, [0, 0.04 * h, 0]);
-      qBone('Hips', 'metal', gBox(0.07 * w, 0.07 * h, 0.04 * w, 1, 1, 1), 0xf59e0b, [0, 0.04 * h, 0.12 * w]);
+      topo.addContouredTorsoAndNeck({
+        h,
+        w,
+        lr,
+        skinHex: 0xf5d0b5,
+        hipsHex: 0xcbd5c0,
+        hipsBucket: 'cloth',
+        chestHex: 0xcbd5c0,
+        chestBucket: 'cloth',
+        collarHex: 0x3b5978,
+        collarBucket: 'cloth',
+      });
+
+      addPart('Hips', 'leather', gBox(0.31 * w, 0.056 * h, 0.23 * w), 0x5c3a21, [0, 0.04 * h, 0]);
+      addPart('Hips', 'armor', gBox(0.068 * w, 0.068 * h, 0.038 * w), 0xf59e0b, [0, 0.04 * h, 0.118 * w]);
       for (const s of [1, -1] as const) {
-        qBone('Hips', 'matte', gBox(0.082 * w, 0.12 * h, 0.115 * w, 2, 2, 2), 0x78350f, [0.175 * w * s, 0, 0.03]);
+        addPart('Hips', 'leather', gBox(0.078 * w, 0.115 * h, 0.11 * w), 0x78350f, [0.172 * w * s, 0, 0.03]);
       }
 
-      // Cropped slate-blue hooded traveler cape + scout backpack & bedroll
-      qBone('Chest', 'cloth', gLathe([[0.31 * w, -0.07 * h], [0.25 * w, 0.05 * h], [0.19 * w, 0.11 * h]], 14), 0x3b5978, [0, 0.16 * h, 0], undefined, [1.08, 1, 0.94]);
-      qBone('Chest', 'trim', new THREE.OctahedronGeometry(0.038, 1), 0xffffff, [0, 0.18 * h, 0.16 * w]);
-      qBone('Cloak_B', 'cloth', gBox(0.42 * w, 0.68 * h, 0.048, 4, 4, 1), 0x3b5978, [0, -0.32 * h, -0.03], undefined, undefined, 0.04);
-      qBone('Cloak_L', 'cloth', gBox(0.18 * w, 0.62 * h, 0.14 * w, 2, 4, 2), 0x476b8f, [0.05 * w, -0.29 * h, 0.02], undefined, undefined, 0.04);
-      qBone('Cloak_R', 'cloth', gBox(0.18 * w, 0.62 * h, 0.14 * w, 2, 4, 2), 0x476b8f, [-0.05 * w, -0.29 * h, 0.02], undefined, undefined, 0.04);
-      qBone('Back_Mount', 'matte', gBox(0.26 * w, 0.28 * h, 0.14 * w, 2, 2, 2), 0x5c4033, [0, 0.03 * h, -0.05]);
-      qBone('Back_Mount', 'cloth', gCyl(0.055 * w, 0.055 * w, 0.3 * w, 10, 2), 0x94a3b8, [0, 0.19 * h, -0.05], [0, 0, Math.PI / 2]);
+      addPart('Chest', 'cloth', gCyl(0.18 * w, 0.29 * w, 0.15 * h, 8, 1), 0x3b5978, [0, 0.16 * h, 0], undefined, [1.06, 1, 0.92]);
+      addPart('Chest', 'trim', new THREE.OctahedronGeometry(0.036, 0), 0xffffff, [0, 0.18 * h, 0.158 * w]);
+      topo.addSkinnedCloak({ h, w, hex: 0x3b5978, trimHex: 0x476b8f, lengthScale: 0.72 });
+      addPart('Back_Mount', 'leather', gBox(0.25 * w, 0.27 * h, 0.135 * w), 0x5c4033, [0, 0.03 * h, -0.05]);
+      addPart('Back_Mount', 'cloth', gCyl(0.052 * w, 0.052 * w, 0.29 * w, 7, 1), 0x94a3b8, [0, 0.185 * h, -0.05], [0, 0, Math.PI / 2]);
 
-      addSculptedLimbs({
+      topo.addAnatomicalLimbs({
+        h,
+        lr,
         upperHex: 0x3b5978,
-        upperMat: 'cloth',
+        upperBucket: 'cloth',
         foreHex: 0xcbd5c0,
-        foreMat: 'cloth',
+        foreBucket: 'cloth',
         handHex: 0x5c3a21,
-        handMat: 'matte',
+        handBucket: 'leather',
         thighHex: 0x5c4033,
-        thighMat: 'cloth',
+        thighBucket: 'cloth',
         shinHex: 0x4a2c18,
-        shinMat: 'matte',
+        shinBucket: 'leather',
         footHex: 0x3e2723,
-        footMat: 'matte',
+        footBucket: 'leather',
         bootCuffHex: 0x78350f,
-        bootCuffMat: 'matte',
+        bootCuffBucket: 'leather',
       });
 
-      // Curved scout cutlass with beveled blade & brass knuckle-bow
-      const cutlassPivot = new THREE.Group();
-      cutlassPivot.rotation.x = Math.PI * 0.34;
-      attachPartToBone(rig, 'Weapon_R', cutlassPivot);
-      qObj(cutlassPivot, 'matte', gLimbLathe(0.022, 0.02, 0.024, 0.2, 8), 0x5c3a21, [0, 0, 0], [Math.PI / 2, 0, 0]);
-      qObj(cutlassPivot, 'metal', gTorus(0.088, 0.018, 6, 12, Math.PI), 0xf59e0b, [0, 0, 0.06], [0, Math.PI / 2, 0]);
-      qObj(cutlassPivot, 'trim', new THREE.OctahedronGeometry(0.038, 1), 0xffffff, [0, 0, -0.11]);
+      const cRot: [number, number, number] = [Math.PI * 0.34, 0, 0];
+      addPivotPart('Weapon_R', [0, 0, 0], cRot, 'leather', gCyl(0.02, 0.022, 0.2, 6, 1), 0x5c3a21, [0, 0, 0], [Math.PI / 2, 0, 0]);
+      addPivotPart('Weapon_R', [0, 0, 0], cRot, 'armor', gTorus(0.085, 0.016, 5, 8, Math.PI), 0xf59e0b, [0, 0, 0.06], [0, Math.PI / 2, 0]);
+      addPivotPart('Weapon_R', [0, 0, 0], cRot, 'trim', new THREE.OctahedronGeometry(0.036, 0), 0xffffff, [0, 0, -0.11]);
       const cShape = new THREE.Shape();
-      cShape.moveTo(0, -0.034);
-      cShape.quadraticCurveTo(0.45, -0.052, 0.78, 0.092);
-      cShape.quadraticCurveTo(0.42, 0.025, 0, 0.034);
+      cShape.moveTo(0, -0.032);
+      cShape.quadraticCurveTo(0.45, -0.05, 0.78, 0.09);
+      cShape.quadraticCurveTo(0.42, 0.024, 0, 0.032);
       cShape.closePath();
-      const cGeo = new THREE.ExtrudeGeometry(cShape, {
-        depth: 0.016,
-        bevelEnabled: true,
-        bevelThickness: 0.006,
-        bevelSize: 0.006,
-        bevelSegments: 2,
-      });
-      cGeo.rotateY(-Math.PI / 2);
-      qObj(cutlassPivot, 'metal', cGeo, 0xe2e8f0, [0.008, 0, 0.1], undefined, undefined, 0.02);
+      const cGeo = new THREE.ExtrudeGeometry(cShape, { depth: 0.015, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.006, bevelSegments: 1 });
+      addPivotPart('Weapon_R', [0, 0, 0], cRot, 'armor', cGeo, 0xe2e8f0, [0.008, 0, 0.1], [0, -Math.PI / 2, 0]);
     } else if (cls === 'caster') {
-      addSculptedHead(0xf8dfd0, 0x7c3aed, 0x2e1065);
-      // Long straight midnight-indigo hair cascading down back & shoulders
-      addHairCrown(0x2e1065, [1.03, 1.0, 1.06]);
-      qBone('Head', 'cloth', gBox(0.28 * h, 0.56 * h, 0.09 * h, 3, 4, 1), 0x2e1065, [0, -0.12 * h, -0.11 * h], [0.08, 0, 0]);
+      topo.addSculptedHeadAndFace({ h, skinHex: 0xf8dfd0, irisHex: 0x7c3aed, browHex: 0x2e1065 });
+      addHairCrown(0x2e1065, [1.03, 0.98, 1.06]);
+      // Long cascading dark-indigo locks weighted across Head -> Chest -> Spine
+      topo.addSkinnedLoft({
+        bucket: 'hair',
+        radialSegs: 6,
+        hex: 0x2e1065,
+        jitter: 0.024,
+        rings: [
+          { center: [0, 1.7 * h, -0.09 * h], rx: 0.14 * h, rz: 0.065 * h, weights: [{ bone: 'Head', weight: 1 }] },
+          { center: [0, 1.54 * h, -0.11 * h], rx: 0.145 * h, rz: 0.055 * h, weights: [{ bone: 'Head', weight: 0.7 }, { bone: 'Neck', weight: 0.3 }] },
+          { center: [0, 1.32 * h, -0.13 * h], rx: 0.155 * h, rz: 0.048 * h, weights: [{ bone: 'Chest', weight: 0.85 }, { bone: 'Head', weight: 0.15 }] },
+          { center: [0, 1.1 * h, -0.145 * h], rx: 0.12 * h, rz: 0.035 * h, weights: [{ bone: 'Spine', weight: 0.65 }, { bone: 'Chest', weight: 0.35 }] },
+        ],
+      });
       for (const s of [1, -1] as const) {
-        qBone('Head', 'cloth', gCone(0.048 * h, 0.36 * h, 6, 3), 0x3b0764, [0.125 * h * s, -0.04 * h, 0.06 * h], [Math.PI, 0, -0.08 * s]);
+        topo.addFacetedRibbonChain({
+          bucket: 'hair',
+          boneSpace: 'Head',
+          sides: 4,
+          hex: 0x3b0764,
+          points: [
+            { pos: [0.115 * h * s, 0.14 * h, 0.05 * h], rx: 0.036 * h, rz: 0.026 * h, weights: [{ bone: 'Head', weight: 1 }] },
+            { pos: [0.122 * h * s, 0.01 * h, 0.065 * h], rx: 0.028 * h, rz: 0.02 * h, weights: [{ bone: 'Head', weight: 0.8 }, { bone: 'Chest', weight: 0.2 }] },
+            { pos: [0.11 * h * s, -0.16 * h, 0.068 * h], rx: 0.01 * h, rz: 0.008 * h, weights: [{ bone: 'Chest', weight: 0.7 }, { bone: 'Head', weight: 0.3 }] },
+          ],
+        });
       }
 
-      // Regal purple & gold-trimmed mage robes + inner lavender gown
-      addTorsoCore(0xe9d5ff, 'cloth', 0x6b21a8, 'cloth', 0xfbbf24, 'metal');
-      qBone('Hips', 'cloth', gCyl(0.15 * w, 0.38 * w, 0.78 * h, 14, 4, true), 0xe9d5ff, [0, -0.38 * h, 0], undefined, [1.0, 1, 0.88]);
-      qBone('Chest', 'cloth', gLathe([[0.31 * w, -0.07 * h], [0.25 * w, 0.04 * h], [0.18 * w, 0.1 * h]], 14), 0x7e22ce, [0, 0.17 * h, 0], undefined, [1.1, 1, 0.9]);
-      qBone('Chest', 'metal', gBox(0.14 * w, 0.24 * h, 0.21 * w, 2, 2, 2), 0xfbbf24, [0, 0.1 * h, 0.02]);
-      qBone('Chest', 'trim', new THREE.OctahedronGeometry(0.046, 1), 0xffffff, [0, 0.16 * h, 0.16 * w]);
+      topo.addContouredTorsoAndNeck({
+        h,
+        w,
+        lr,
+        skinHex: 0xf8dfd0,
+        hipsHex: 0xe9d5ff,
+        hipsBucket: 'cloth',
+        chestHex: 0x6b21a8,
+        chestBucket: 'cloth',
+        collarHex: 0xfbbf24,
+        collarBucket: 'armor',
+      });
+      addPart('Chest', 'cloth', gCyl(0.18 * w, 0.3 * w, 0.15 * h, 8, 1), 0x7e22ce, [0, 0.165 * h, 0], undefined, [1.08, 1, 0.9]);
+      addPart('Chest', 'armor', gBox(0.135 * w, 0.22 * h, 0.2 * w), 0xfbbf24, [0, 0.1 * h, 0.02]);
+      addPart('Chest', 'trim', new THREE.OctahedronGeometry(0.044, 0), 0xffffff, [0, 0.16 * h, 0.158 * w]);
 
-      // Gold-bordered purple robe outer panels on Skirt_L/R/B
+      topo.addSkinnedBattleSkirt({ h, w, hex: 0x6b21a8, hemHex: 0xfbbf24, lengthScale: 1.32, sides: 10 });
       for (const s of [1, -1] as const) {
-        const skBone = s === 1 ? 'Skirt_L' : 'Skirt_R';
-        qBone(skBone, 'cloth', gBox(0.16 * w, 0.72 * h, 0.24 * w, 2, 4, 2), 0x6b21a8, [0.06 * w * s, -0.36 * h, 0.01], [0, 0, -0.14 * s]);
-        qBone(skBone, 'metal', gBox(0.04 * w, 0.72 * h, 0.25 * w, 1, 4, 2), 0xfbbf24, [0.13 * w * s, -0.36 * h, 0.02], [0, 0, -0.14 * s]);
-        qBone(s === 1 ? 'Forearm_L' : 'Forearm_R', 'metal', gTorus(0.138 * lr, 0.02 * h, 6, 14), 0xfbbf24, [0, -0.245 * h, 0], [Math.PI / 2, 0, 0]);
+        addPart(s === 1 ? 'Forearm_L' : 'Forearm_R', 'armor', gTorus(0.125 * lr, 0.018 * h, 5, 10), 0xfbbf24, [0, -0.235 * h, 0], [Math.PI / 2, 0, 0]);
       }
-      qBone('Skirt_B', 'cloth', gBox(0.32 * w, 0.74 * h, 0.08 * w, 3, 4, 1), 0x581c87, [0, -0.37 * h, -0.04], [0.12, 0, 0]);
 
-      addSculptedLimbs({
+      topo.addAnatomicalLimbs({
+        h,
+        lr,
         upperHex: 0x6b21a8,
-        upperMat: 'cloth',
+        upperBucket: 'cloth',
         foreHex: 0x7e22ce,
-        foreMat: 'cloth',
+        foreBucket: 'cloth',
         handHex: 0xf8dfd0,
         thighHex: 0xe9d5ff,
-        thighMat: 'cloth',
+        thighBucket: 'cloth',
         shinHex: 0xf8dfd0,
-        shinMat: 'matte',
+        shinBucket: 'skin',
         footHex: 0x78350f,
-        footMat: 'matte',
+        footBucket: 'leather',
         soleHex: 0x451a03,
         bellSleeves: true,
       });
 
-      // Tall carved staff aligned along +Z so Staff_Crystal [0, 0, 0.98*h] floats inside the golden crescent crown!
-      qBone('Weapon_R', 'matte', gCyl(0.024, 0.018, 1.78 * h, 10, 3), 0x3b2314, [0, 0, 0.02 * h], [Math.PI / 2, 0, 0]);
-      qBone('Weapon_R', 'metal', gTorus(0.155 * h, 0.026 * h, 8, 16, Math.PI * 1.48), 0xfbbf24, [0, 0, 0.96 * h], [0, Math.PI / 2, Math.PI * 0.28]);
-      qBone('Weapon_R', 'metal', gCone(0.032, 0.14, 6, 2), 0xfbbf24, [0, 0, -0.9 * h], [-Math.PI / 2, 0, 0]);
-      qBone('Staff_Crystal', 'trim', new THREE.OctahedronGeometry(0.115 * h, 1), 0xffffff, undefined, undefined, [0.75, 1.35, 0.75]);
+      // Carved Mage Staff + Levitating Staff_Crystal
+      addPart('Weapon_R', 'leather', gCyl(0.022, 0.017, 1.76 * h, 6, 2), 0x3b2314, [0, 0, 0.02 * h], [Math.PI / 2, 0, 0]);
+      addPart('Weapon_R', 'armor', gTorus(0.15 * h, 0.024 * h, 6, 12, Math.PI * 1.48), 0xfbbf24, [0, 0, 0.96 * h], [0, Math.PI / 2, Math.PI * 0.28]);
+      addPart('Weapon_R', 'armor', gCone(0.03, 0.13, 5, 1), 0xfbbf24, [0, 0, -0.88 * h], [-Math.PI / 2, 0, 0]);
+      addPart('Staff_Crystal', 'trim', new THREE.OctahedronGeometry(0.115 * h, 0), 0xffffff, undefined, undefined, [0.75, 1.35, 0.75]);
     } else if (cls === 'assassin') {
-      addSculptedHead(0xd6b89c, 0x94a3b8, 0x18181b, { narrowEyes: true });
-      // Sculpted pointed charcoal shinobi hood + cowl + lower face mask
-      qBone('Head', 'cloth', gCone(0.2 * h, 0.34 * h, 10, 3), 0x18181b, [0, 0.15 * h, -0.02], [-0.14, 0, 0]);
-      qBone('Head', 'cloth', gCyl(0.165 * h, 0.188 * h, 0.21 * h, 12, 2, true, Math.PI * 0.35, Math.PI * 1.3), 0x18181b, [0, 0.07 * h, -0.02]);
-      qBone('Head', 'cloth', gBox(0.22 * h, 0.13 * h, 0.21 * h, 2, 2, 2), 0x0f172a, [0, 0.03 * h, 0.065 * h]);
+      topo.addSculptedHeadAndFace({ h, skinHex: 0xd6b89c, irisHex: 0x94a3b8, browHex: 0x18181b, narrowEyes: true });
+      // Pointed angular shinobi hood + cowl + lower stealth mask
+      addPart('Head', 'cloth', gCone(0.195 * h, 0.33 * h, 8, 2), 0x18181b, [0, 0.155 * h, -0.02], [-0.14, 0, 0]);
+      addPart('Head', 'cloth', gCyl(0.16 * h, 0.182 * h, 0.19 * h, 8, 1, true, Math.PI * 0.35, Math.PI * 1.3), 0x18181b, [0, 0.07 * h, -0.02]);
+      addPart('Head', 'cloth', gBox(0.21 * h, 0.12 * h, 0.2 * h), 0x0f172a, [0, 0.03 * h, 0.06 * h]);
 
-      // Fitted matte-black shinobi tunic + sash + shoulder shawl
-      addTorsoCore(0x18181b, 'cloth', 0x18181b, 'cloth', 0x27272a, 'cloth');
-      qBone('Hips', 'matte', gBox(0.31 * w, 0.065 * h, 0.23 * w, 2, 1, 2), 0x0f172a, [0, 0.05 * h, 0]);
-      qBone('Chest', 'cloth', gLathe([[0.31 * w, -0.09 * h], [0.25 * w, 0.02 * h], [0.19 * w, 0.11 * h]], 14), 0x27272a, [0, 0.16 * h, 0], [0.06, 0, -0.05], [1.08, 1, 0.92]);
-      qBone('Chest', 'trim', new THREE.OctahedronGeometry(0.036, 1), 0xffffff, [0.08 * w, 0.17 * h, 0.15 * w]);
+      topo.addContouredTorsoAndNeck({
+        h,
+        w,
+        lr,
+        skinHex: 0xd6b89c,
+        hipsHex: 0x18181b,
+        hipsBucket: 'cloth',
+        chestHex: 0x18181b,
+        chestBucket: 'cloth',
+        collarHex: 0x27272a,
+        collarBucket: 'cloth',
+      });
+      addPart('Hips', 'leather', gBox(0.3 * w, 0.062 * h, 0.22 * w), 0x0f172a, [0, 0.05 * h, 0]);
+      addPart('Chest', 'cloth', gCyl(0.18 * w, 0.29 * w, 0.16 * h, 8, 1), 0x27272a, [0, 0.155 * h, 0], [0.06, 0, -0.05], [1.06, 1, 0.9]);
+      addPart('Chest', 'trim', new THREE.OctahedronGeometry(0.035, 0), 0xffffff, [0.08 * w, 0.165 * h, 0.145 * w]);
 
-      qBone('Cloak_B', 'cloth', gBox(0.42 * w, 0.88 * h, 0.045, 4, 5, 1), 0x18181b, [0, -0.42 * h, -0.03], undefined, undefined, 0.035);
-      qBone('Cloak_L', 'cloth', gBox(0.17 * w, 0.82 * h, 0.13 * w, 2, 5, 2), 0x27272a, [0.05 * w, -0.39 * h, 0.02], undefined, undefined, 0.035);
-      qBone('Cloak_R', 'cloth', gBox(0.17 * w, 0.82 * h, 0.13 * w, 2, 5, 2), 0x27272a, [-0.05 * w, -0.39 * h, 0.02], undefined, undefined, 0.035);
+      topo.addSkinnedCloak({ h, w, hex: 0x18181b, trimHex: 0x27272a, lengthScale: 0.94 });
 
-      addSculptedLimbs({
+      topo.addAnatomicalLimbs({
+        h,
+        lr,
         upperHex: 0x18181b,
-        upperMat: 'cloth',
+        upperBucket: 'cloth',
         foreHex: 0x0f172a,
-        foreMat: 'matte',
+        foreBucket: 'leather',
         handHex: 0x0f172a,
+        handBucket: 'leather',
         thighHex: 0x18181b,
-        thighMat: 'cloth',
+        thighBucket: 'cloth',
         shinHex: 0x0f172a,
-        shinMat: 'cloth',
+        shinBucket: 'cloth',
         footHex: 0x090d16,
-        footMat: 'matte',
+        footBucket: 'leather',
         soleHex: 0x090d16,
       });
 
-      // Dual curved beveled reverse-grip shinobi daggers
       for (const boneName of ['Weapon_R', 'Weapon_L'] as const) {
-        const dgPivot = new THREE.Group();
-        dgPivot.rotation.x = -Math.PI * 0.12;
-        attachPartToBone(rig, boneName, dgPivot);
-        qObj(dgPivot, 'matte', gCyl(0.018, 0.018, 0.17, 8, 1), 0x0f172a, undefined, [Math.PI / 2, 0, 0]);
-        qObj(dgPivot, 'trim', gTorus(0.032, 0.008, 6, 12), 0xffffff, [0, 0, 0.09]);
+        const dRot: [number, number, number] = [-Math.PI * 0.12, 0, 0];
+        addPivotPart(boneName, [0, 0, 0], dRot, 'leather', gCyl(0.017, 0.017, 0.165, 6, 1), 0x0f172a, undefined, [Math.PI / 2, 0, 0]);
+        addPivotPart(boneName, [0, 0, 0], dRot, 'trim', gTorus(0.03, 0.007, 5, 8), 0xffffff, [0, 0, 0.09]);
         const dShape = new THREE.Shape();
-        dShape.moveTo(0, -0.026);
-        dShape.quadraticCurveTo(-0.26, -0.04, -0.49, 0.058);
-        dShape.quadraticCurveTo(-0.22, 0.015, 0, 0.026);
+        dShape.moveTo(0, -0.025);
+        dShape.quadraticCurveTo(-0.26, -0.038, -0.48, 0.056);
+        dShape.quadraticCurveTo(-0.22, 0.014, 0, 0.025);
         dShape.closePath();
-        const dGeo = new THREE.ExtrudeGeometry(dShape, {
-          depth: 0.014,
-          bevelEnabled: true,
-          bevelThickness: 0.005,
-          bevelSize: 0.005,
-          bevelSegments: 2,
-        });
-        dGeo.rotateY(-Math.PI / 2);
-        qObj(dgPivot, 'metal', dGeo, 0xcbd5e1, [0.007, 0, -0.07], undefined, undefined, 0.02);
+        const dGeo = new THREE.ExtrudeGeometry(dShape, { depth: 0.013, bevelEnabled: true, bevelThickness: 0.005, bevelSize: 0.005, bevelSegments: 1 });
+        addPivotPart(boneName, [0, 0, 0], dRot, 'armor', dGeo, 0xcbd5e1, [0.006, 0, -0.07], [0, -Math.PI / 2, 0]);
       }
     } else {
-      // BERSERKER: Towering muscular blonde barbarian with multi-spiked iron pauldrons/bracers, tattered kilt & colossal battleaxe
-      addSculptedHead(0xd4a373, 0xd97706, 0x78350f, { sternBrow: true });
-      addHairCrown(0xb48a3e, [1.08, 0.99, 1.07]);
-      qBone('Head', 'cloth', gBox(0.32 * h, 0.36 * h, 0.12 * h, 3, 4, 1), 0xa37a32, [0, -0.02 * h, -0.1 * h], undefined, undefined, 0.045);
+      // BERSERKER
+      topo.addSculptedHeadAndFace({ h, skinHex: 0xd4a373, irisHex: 0xd97706, browHex: 0x78350f, sternBrow: true });
+      addHairCrown(0xb48a3e, [1.07, 0.96, 1.07]);
+      topo.addSkinnedLoft({
+        bucket: 'hair',
+        radialSegs: 6,
+        hex: 0xa37a32,
+        jitter: 0.04,
+        rings: [
+          { center: [0, 1.72 * h, -0.09 * h], rx: 0.16 * h, rz: 0.07 * h, weights: [{ bone: 'Head', weight: 1 }] },
+          { center: [0, 1.54 * h, -0.12 * h], rx: 0.175 * h, rz: 0.065 * h, weights: [{ bone: 'Head', weight: 0.7 }, { bone: 'Chest', weight: 0.3 }] },
+          { center: [0, 1.32 * h, -0.14 * h], rx: 0.15 * h, rz: 0.045 * h, weights: [{ bone: 'Chest', weight: 0.85 }, { bone: 'Head', weight: 0.15 }] },
+        ],
+      });
       for (const s of [1, -1] as const) {
-        qBone('Head', 'cloth', gCone(0.075 * h, 0.28 * h, 6, 2), 0xb48a3e, [0.14 * h * s, 0, 0.04 * h], [3.0, 0, -0.2 * s]);
+        topo.addFacetedRibbonChain({
+          bucket: 'hair',
+          boneSpace: 'Head',
+          sides: 4,
+          hex: 0xb48a3e,
+          points: [
+            { pos: [0.125 * h * s, 0.13 * h, 0.03 * h], rx: 0.042 * h, rz: 0.03 * h, weights: [{ bone: 'Head', weight: 1 }] },
+            { pos: [0.145 * h * s, 0.01 * h, 0.045 * h], rx: 0.032 * h, rz: 0.024 * h, weights: [{ bone: 'Head', weight: 0.8 }, { bone: 'Chest', weight: 0.2 }] },
+            { pos: [0.13 * h * s, -0.12 * h, 0.04 * h], rx: 0.012 * h, rz: 0.01 * h, weights: [{ bone: 'Chest', weight: 0.6 }, { bone: 'Head', weight: 0.4 }] },
+          ],
+        });
       }
 
-      // Broad bare muscular chest, abs & crossed dark-leather chest harness
-      addTorsoCore(0x5c3a21, 'matte', 0xd4a373, 'matte');
-      qBone('Chest', 'matte', gBox(0.31 * w, 0.15 * h, 0.22 * w, 2, 2, 2), 0xd9aa7b, [0, 0.12 * h, 0.03]);
-      qBone('Chest', 'matte', gBox(0.38 * w, 0.055 * h, 0.25 * w, 2, 1, 2), 0x5c3a21, [0, 0.08 * h, 0.02], [0, 0, 0.52]);
-      qBone('Chest', 'matte', gBox(0.38 * w, 0.055 * h, 0.25 * w, 2, 1, 2), 0x5c3a21, [0, 0.08 * h, 0.02], [0, 0, -0.52]);
-      qBone('Chest', 'trim', new THREE.OctahedronGeometry(0.048, 1), 0xffffff, [0, 0.08 * h, 0.16 * w]);
+      topo.addContouredTorsoAndNeck({
+        h,
+        w,
+        lr,
+        skinHex: 0xd4a373,
+        hipsHex: 0x5c3a21,
+        hipsBucket: 'leather',
+        chestHex: 0xd4a373,
+        chestBucket: 'skin',
+      });
+      addPart('Chest', 'skin', gBox(0.3 * w, 0.14 * h, 0.21 * w), 0xd9aa7b, [0, 0.12 * h, 0.025]);
+      addPart('Chest', 'leather', gBox(0.37 * w, 0.052 * h, 0.24 * w), 0x5c3a21, [0, 0.08 * h, 0.018], [0, 0, 0.52]);
+      addPart('Chest', 'leather', gBox(0.37 * w, 0.052 * h, 0.24 * w), 0x5c3a21, [0, 0.08 * h, 0.018], [0, 0, -0.52]);
+      addPart('Chest', 'trim', new THREE.OctahedronGeometry(0.045, 0), 0xffffff, [0, 0.08 * h, 0.155 * w]);
 
-      // Massive multi-spiked dark-iron pauldrons & spiked bracers
       for (const s of [1, -1] as const) {
         const uBone = s === 1 ? 'UpperArm_L' : 'UpperArm_R';
         const fBone = s === 1 ? 'Forearm_L' : 'Forearm_R';
-        qBone(uBone, 'metal', gSphere(0.135 * w, 10, 8), 0x57534e, [0.04 * w * s, 0.02 * h, 0], undefined, [1.15, 0.85, 1.1]);
-        qBone(uBone, 'metal', gCone(0.038 * w, 0.16 * h, 6, 1), 0xa8a29e, [0.13 * w * s, 0.1 * h, 0], [0, 0, -0.75 * s]);
-        qBone(uBone, 'metal', gCone(0.038 * w, 0.16 * h, 6, 1), 0xa8a29e, [0.06 * w * s, 0.14 * h, 0.05], [0.35, 0, -0.35 * s]);
-        qBone(uBone, 'metal', gCone(0.038 * w, 0.16 * h, 6, 1), 0xa8a29e, [0.06 * w * s, 0.14 * h, -0.05], [-0.35, 0, -0.35 * s]);
-        qBone(fBone, 'metal', gCyl(0.074 * lr, 0.066 * lr, 0.22 * h, 8, 2), 0x57534e, [0, -0.13 * h, 0]);
-        qBone(fBone, 'metal', gCone(0.028 * w, 0.11 * h, 5, 1), 0xa8a29e, [0.07 * lr * s, -0.1 * h, 0], [0, 0, -1.2 * s]);
-        qBone(fBone, 'metal', gCone(0.028 * w, 0.11 * h, 5, 1), 0xa8a29e, [0.07 * lr * s, -0.18 * h, 0], [0, 0, -1.2 * s]);
+        addPart(uBone, 'armor', gSphere(0.125 * w, 7, 5), 0x57534e, [0.038 * w * s, 0.02 * h, 0], undefined, [1.14, 0.85, 1.08]);
+        addPart(uBone, 'armor', gCone(0.036 * w, 0.15 * h, 5, 1), 0xa8a29e, [0.12 * w * s, 0.095 * h, 0], [0, 0, -0.75 * s]);
+        addPart(uBone, 'armor', gCone(0.036 * w, 0.15 * h, 5, 1), 0xa8a29e, [0.055 * w * s, 0.135 * h, 0.048], [0.35, 0, -0.35 * s]);
+        addPart(uBone, 'armor', gCone(0.036 * w, 0.15 * h, 5, 1), 0xa8a29e, [0.055 * w * s, 0.135 * h, -0.048], [-0.35, 0, -0.35 * s]);
+        addPart(fBone, 'armor', gCone(0.026 * w, 0.105 * h, 5, 1), 0xa8a29e, [0.068 * lr * s, -0.1 * h, 0], [0, 0, -1.2 * s]);
+        addPart(fBone, 'armor', gCone(0.026 * w, 0.105 * h, 5, 1), 0xa8a29e, [0.068 * lr * s, -0.175 * h, 0], [0, 0, -1.2 * s]);
       }
 
-      // Tattered leather & fur battle kilt
-      qBone('Skirt_L', 'matte', gBox(0.13 * w, 0.38 * h, 0.24 * w, 2, 3, 2), 0x6b4423, [0.05 * w, -0.18 * h, 0], [0, 0, -0.16], undefined, 0.05);
-      qBone('Skirt_R', 'matte', gBox(0.13 * w, 0.38 * h, 0.24 * w, 2, 3, 2), 0x6b4423, [-0.05 * w, -0.18 * h, 0], [0, 0, 0.16], undefined, 0.05);
-      qBone('Skirt_B', 'cloth', gBox(0.32 * w, 0.4 * h, 0.09 * w, 3, 3, 1), 0x44403c, [0, -0.19 * h, -0.04], [0.15, 0, 0], undefined, 0.05);
-      qBone('Hips', 'matte', gBox(0.16 * w, 0.38 * h, 0.06, 2, 3, 1), 0x5c3a21, [0, -0.2 * h, 0.15 * w], [-0.1, 0, 0], undefined, 0.05);
+      topo.addSkinnedBattleSkirt({ h, w, hex: 0x6b4423, hemHex: 0x44403c, lengthScale: 0.68, sides: 8 });
+      addPart('Hips', 'leather', gBox(0.15 * w, 0.36 * h, 0.055), 0x5c3a21, [0, -0.19 * h, 0.145 * w], [-0.1, 0, 0]);
 
-      addSculptedLimbs({
+      topo.addAnatomicalLimbs({
+        h,
+        lr,
         upperHex: 0xd4a373,
-        upperMat: 'matte',
+        upperBucket: 'skin',
         foreHex: 0x57534e,
-        foreMat: 'metal',
+        foreBucket: 'armor',
         handHex: 0xd4a373,
         thighHex: 0x44403c,
-        thighMat: 'cloth',
+        thighBucket: 'cloth',
         shinHex: 0x57534e,
-        shinMat: 'metal',
+        shinBucket: 'armor',
         footHex: 0x4a2c18,
-        footMat: 'matte',
+        footBucket: 'leather',
         soleHex: 0x292524,
       });
 
-      // Colossal beveled dark-iron battleaxe
-      const axePivot = new THREE.Group();
-      axePivot.rotation.set(Math.PI * 0.28, 0.22, 0);
-      attachPartToBone(rig, 'Weapon_R', axePivot);
-      qObj(axePivot, 'matte', gCyl(0.036, 0.032, 1.38, 10, 3), 0x4a2c18, [0, 0, 0.26], [Math.PI / 2, 0, 0]);
+      const aRot: [number, number, number] = [Math.PI * 0.28, 0.22, 0];
+      addPivotPart('Weapon_R', [0, 0, 0], aRot, 'leather', gCyl(0.034, 0.03, 1.36, 7, 2), 0x4a2c18, [0, 0, 0.26], [Math.PI / 2, 0, 0]);
       const axeShape = new THREE.Shape();
       axeShape.moveTo(0, -0.14);
-      axeShape.lineTo(0.46, -0.36);
-      axeShape.lineTo(0.62, 0);
-      axeShape.lineTo(0.44, 0.38);
+      axeShape.lineTo(0.45, -0.35);
+      axeShape.lineTo(0.6, 0);
+      axeShape.lineTo(0.43, 0.37);
       axeShape.lineTo(0, 0.14);
       axeShape.closePath();
-      const axeGeo = new THREE.ExtrudeGeometry(axeShape, {
-        depth: 0.042,
-        bevelEnabled: true,
-        bevelThickness: 0.012,
-        bevelSize: 0.012,
-        bevelSegments: 2,
-      });
-      axeGeo.rotateY(-Math.PI / 2);
-      qObj(axePivot, 'metal', axeGeo, 0x64748b, [0.021, 0, 0.68], undefined, undefined, 0.035);
-      qObj(axePivot, 'metal', gCone(0.065, 0.26, 6, 2), 0x475569, [0, 0.16, 0.68]);
-      qObj(axePivot, 'trim', new THREE.OctahedronGeometry(0.068, 1), 0xffffff, [0, 0, 0.68]);
+      const axeGeo = new THREE.ExtrudeGeometry(axeShape, { depth: 0.04, bevelEnabled: true, bevelThickness: 0.011, bevelSize: 0.011, bevelSegments: 1 });
+      addPivotPart('Weapon_R', [0, 0, 0], aRot, 'armor', axeGeo, 0x64748b, [0.02, 0, 0.68], [0, -Math.PI / 2, 0]);
+      addPivotPart('Weapon_R', [0, 0, 0], aRot, 'armor', gCone(0.062, 0.24, 5, 1), 0x475569, [0, 0.15, 0.68]);
+      addPivotPart('Weapon_R', [0, 0, 0], aRot, 'trim', new THREE.OctahedronGeometry(0.064, 0), 0xffffff, [0, 0, 0.68]);
     }
 
-    flushBuckets();
+    const { parts, totalTriangles } = topo.finalizeToRig(palette, registry, elementalTrimMat);
+    rig.root.scale.setScalar(WORLD_RIG_SCALE);
 
     const animator = new CharacterRigAnimator(rig);
     group.add(rig.root);
-    return { rig, animator, parts };
+    return { rig, animator, parts, triangleCount: totalTriangles };
   };
 
   const classBundles: Record<ServantClass, ClassModelBundle> = {
@@ -984,6 +851,16 @@ export function createPlayerRig(palette: MaterialPalette, registry: ResourceRegi
     caster: buildClassBundle('caster'),
     assassin: buildClassBundle('assassin'),
     berserker: buildClassBundle('berserker'),
+  };
+
+  const classTriangleCounts: Record<ServantClass, number> = {
+    saber: classBundles.saber.triangleCount,
+    archer: classBundles.archer.triangleCount,
+    lancer: classBundles.lancer.triangleCount,
+    rider: classBundles.rider.triangleCount,
+    caster: classBundles.caster.triangleCount,
+    assassin: classBundles.assassin.triangleCount,
+    berserker: classBundles.berserker.triangleCount,
   };
 
   const elementalAuraGroup = new THREE.Group();
@@ -999,55 +876,66 @@ export function createPlayerRig(palette: MaterialPalette, registry: ResourceRegi
 
   let activeClass: ServantClass = 'saber';
 
-  const setWeaponClass = (cls: ServantClass, elementHex: number, element?: ElementType) => {
-    activeClass = cls;
-    elementalTrimMat.color.setHex(elementHex);
+  const result: PlayerRig = {
+    group,
+    slashMesh: null as unknown as THREE.Mesh,
+    slashMat: null as unknown as THREE.MeshBasicMaterial,
+    slashCoreMat: null as unknown as THREE.MeshBasicMaterial,
+    battleAuraMesh: null as unknown as THREE.Mesh,
+    battleAuraMat: null as unknown as THREE.MeshBasicMaterial,
+    elementalAuraGroup,
+    bodyParts,
+    triangleCount: classBundles.saber.triangleCount,
+    classTriangleCounts,
+    setWeaponClass: (cls: ServantClass, elementHex: number, element?: ElementType) => {
+      activeClass = cls;
+      elementalTrimMat.color.setHex(elementHex);
+      palette.characterUniforms.uRimColor.value.setHex(elementHex);
+      result.triangleCount = classTriangleCounts[cls];
 
-    for (const [key, bundle] of Object.entries(classBundles)) {
-      const isActive = key === cls;
-      bundle.rig.root.visible = isActive;
-      if (isActive) {
-        bodyParts.length = 0;
-        bodyParts.push(...bundle.parts);
+      for (const [key, bundle] of Object.entries(classBundles)) {
+        const isActive = key === cls;
+        bundle.rig.root.visible = isActive;
+        if (isActive) {
+          bodyParts.length = 0;
+          bodyParts.push(...bundle.parts);
+        }
       }
-    }
 
-    shadow.scale.setScalar(cls === 'berserker' ? 1.32 : cls === 'rider' ? 0.88 : 1.04);
+      shadow.scale.setScalar(cls === 'berserker' ? 1.32 : cls === 'rider' ? 0.88 : 1.04);
 
-    if (element) {
-      const scaleMap: Record<ElementType, [number, number, number]> = {
-        pyro: [1.1, 1.5, 1.1],
-        hydro: [1.2, 0.85, 1.2],
-        anemo: [0.7, 1.6, 0.7],
-        electro: [0.85, 1.8, 0.85],
-        dendro: [1.15, 1.15, 1.15],
-        cryo: [0.9, 1.45, 0.9],
-        geo: [1.35, 1.35, 1.35],
-      };
-      const s = scaleMap[element];
-      for (const orb of elementOrbMeshes) {
-        orb.scale.set(s[0], s[1], s[2]);
+      if (element) {
+        const scaleMap: Record<ElementType, [number, number, number]> = {
+          pyro: [1.1, 1.5, 1.1],
+          hydro: [1.2, 0.85, 1.2],
+          anemo: [0.7, 1.6, 0.7],
+          electro: [0.85, 1.8, 0.85],
+          dendro: [1.15, 1.15, 1.15],
+          cryo: [0.9, 1.45, 0.9],
+          geo: [1.35, 1.35, 1.35],
+        };
+        const s = scaleMap[element];
+        for (const orb of elementOrbMeshes) {
+          orb.scale.set(s[0], s[1], s[2]);
+        }
       }
-    }
+    },
+    playAttackClip: (clipName: string, durationSec?: number) => {
+      classBundles[activeClass].animator.playOneShot(clipName, durationSec);
+    },
+    playSkillClip: (slot: 'skill1' | 'skill2') => {
+      const clipName = CHARACTER_MOVESETS[activeClass].skills[slot].animClip;
+      classBundles[activeClass].animator.playOneShot(clipName, slot === 'skill2' ? 0.46 : 0.34);
+    },
+    playHitReact: () => {
+      classBundles[activeClass].animator.playOneShot('HitReact', 0.22);
+    },
+    updateAnimation: (dt: number, planarSpeed: number, isDashing: boolean) => {
+      classBundles[activeClass].animator.update(dt, planarSpeed, isDashing);
+    },
   };
-  setWeaponClass('saber', 0xff5a36, 'pyro');
 
-  const playAttackClip = (clipName: string, durationSec?: number) => {
-    classBundles[activeClass].animator.playOneShot(clipName, durationSec);
-  };
-
-  const playSkillClip = (slot: 'skill1' | 'skill2') => {
-    const clipName = CHARACTER_MOVESETS[activeClass].skills[slot].animClip;
-    classBundles[activeClass].animator.playOneShot(clipName, slot === 'skill2' ? 0.46 : 0.34);
-  };
-
-  const playHitReact = () => {
-    classBundles[activeClass].animator.playOneShot('HitReact', 0.22);
-  };
-
-  const updateAnimation = (dt: number, planarSpeed: number, isDashing: boolean) => {
-    classBundles[activeClass].animator.update(dt, planarSpeed, isDashing);
-  };
+  result.setWeaponClass('saber', 0xff5a36, 'pyro');
 
   const slashGeo = registry.trackGeo(
     new THREE.RingGeometry(1.5, 5.2, 20, 1, -Math.PI * 0.48, Math.PI * 0.96).rotateX(-Math.PI / 2)
@@ -1106,19 +994,12 @@ export function createPlayerRig(palette: MaterialPalette, registry: ResourceRegi
   group.add(slashMesh, battleAuraMesh, elementalAuraGroup);
 
   return {
-    group,
+    ...result,
     slashMesh,
     slashMat,
     slashCoreMat,
     battleAuraMesh,
     battleAuraMat,
-    elementalAuraGroup,
-    bodyParts,
-    setWeaponClass,
-    playAttackClip,
-    playSkillClip,
-    playHitReact,
-    updateAnimation,
   };
 }
 
@@ -1147,58 +1028,59 @@ export function createZombieTemplates(registry: ResourceRegistry): ZombieTemplat
   const wailRing = registry.trackGeo(new THREE.RingGeometry(4.8, 5.5, 32).rotateX(-Math.PI / 2));
   const bossRing = registry.trackGeo(new THREE.RingGeometry(4.8, 5.8, 36).rotateX(-Math.PI / 2));
 
-  // 1. SHAMBLER: Hunched, torn olive-brown jacket, exposed bloody ribs/flesh, slack jaw
+  // 1. SHAMBLER: Faceted hunched coat + 3-loop limbs + chiseled skull jawline & slack jaw
   const shambler: ZombieMeshParts = {
     torso: mergeColorizedParts(
       [
-        { geo: new THREE.CylinderGeometry(0.38, 0.3, 0.96, 7), hex: 0x8e9b85, pos: [0, 0, 0], scale: [1, 1, 0.78] },
-        { geo: new THREE.BoxGeometry(0.36, 0.44, 0.12), hex: 0x7f1d1d, pos: [0, 0.08, 0.24] },
-        { geo: new THREE.BoxGeometry(0.24, 0.92, 0.46), hex: 0x4b533e, pos: [-0.26, -0.02, -0.04], rot: [0, 0, 0.08] },
-        { geo: new THREE.BoxGeometry(0.24, 0.92, 0.46), hex: 0x434a38, pos: [0.26, -0.02, -0.04], rot: [0, 0, -0.08] },
-        { geo: new THREE.BoxGeometry(0.52, 0.88, 0.2), hex: 0x3f4634, pos: [0, 0, -0.2] },
+        { geo: gLimbLathe(0.39, 0.34, 0.28, 0.96, 8), hex: 0x7e8c76, pos: [0, 0, 0], scale: [1.05, 1, 0.78] },
+        { geo: new THREE.BoxGeometry(0.34, 0.42, 0.14), hex: 0x7f1d1d, pos: [0, 0.08, 0.22] },
+        { geo: new THREE.BoxGeometry(0.22, 0.88, 0.44), hex: 0x4b533e, pos: [-0.25, -0.02, -0.04], rot: [0, 0, 0.08] },
+        { geo: new THREE.BoxGeometry(0.22, 0.88, 0.44), hex: 0x434a38, pos: [0.25, -0.02, -0.04], rot: [0, 0, -0.08] },
+        { geo: new THREE.BoxGeometry(0.48, 0.84, 0.18), hex: 0x3f4634, pos: [0, 0, -0.19] },
       ],
       registry
     ),
     head: mergeColorizedParts(
       [
-        { geo: new THREE.IcosahedronGeometry(0.34, 1), hex: 0x9ca892, disp: 0.02 },
-        { geo: new THREE.BoxGeometry(0.11, 0.08, 0.08), hex: 0x1e293b, pos: [-0.11, 0.05, 0.28] },
-        { geo: new THREE.BoxGeometry(0.11, 0.08, 0.08), hex: 0x1e293b, pos: [0.11, 0.05, 0.28] },
-        { geo: new THREE.BoxGeometry(0.22, 0.16, 0.18), hex: 0x7c2d2d, pos: [0, -0.2, 0.18], rot: [0.25, 0, 0] },
+        { geo: gLimbLathe(0.24, 0.33, 0.21, 0.56, 8), hex: 0x94a38b, scale: [0.95, 1, 1.05] },
+        { geo: new THREE.BoxGeometry(0.11, 0.07, 0.09), hex: 0x0f172a, pos: [-0.11, 0.06, 0.25] },
+        { geo: new THREE.BoxGeometry(0.11, 0.07, 0.09), hex: 0x0f172a, pos: [0.11, 0.06, 0.25] },
+        { geo: new THREE.BoxGeometry(0.34, 0.06, 0.14), hex: 0x82917a, pos: [0, 0.14, 0.22] },
+        { geo: new THREE.BoxGeometry(0.21, 0.15, 0.18), hex: 0x7c2d2d, pos: [0, -0.22, 0.15], rot: [0.28, 0, 0] },
       ],
       registry
     ),
     arm: mergeColorizedParts(
       [
-        { geo: new THREE.CylinderGeometry(0.13, 0.11, 0.44, 6), hex: 0x4b533e, pos: [0, -0.2, 0] },
-        { geo: new THREE.CylinderGeometry(0.1, 0.08, 0.46, 6), hex: 0x9aa68f, pos: [0, -0.58, 0] },
-        { geo: new THREE.ConeGeometry(0.05, 0.2, 4), hex: 0x6b7263, pos: [-0.04, -0.84, 0.02], rot: [Math.PI, 0, 0.15] },
-        { geo: new THREE.ConeGeometry(0.05, 0.2, 4), hex: 0x6b7263, pos: [0.04, -0.84, 0.02], rot: [Math.PI, 0, -0.15] },
+        { geo: gLimbLathe(0.13, 0.115, 0.1, 0.42, 6), hex: 0x4b533e, pos: [0, -0.2, 0] },
+        { geo: gLimbLathe(0.105, 0.095, 0.078, 0.44, 6), hex: 0x9aa68f, pos: [0, -0.58, 0] },
+        { geo: new THREE.ConeGeometry(0.045, 0.19, 4), hex: 0x6b7263, pos: [-0.04, -0.84, 0.02], rot: [Math.PI, 0, 0.15] },
+        { geo: new THREE.ConeGeometry(0.045, 0.19, 4), hex: 0x6b7263, pos: [0.04, -0.84, 0.02], rot: [Math.PI, 0, -0.15] },
       ],
       registry
     ),
     leg: mergeColorizedParts(
       [
-        { geo: new THREE.CylinderGeometry(0.15, 0.11, 0.72, 6), hex: 0x334155 },
-        { geo: new THREE.BoxGeometry(0.18, 0.14, 0.18), hex: 0x7f1d1d, pos: [0, -0.1, 0.08] },
+        { geo: gLimbLathe(0.15, 0.13, 0.105, 0.72, 6), hex: 0x334155 },
+        { geo: new THREE.BoxGeometry(0.17, 0.14, 0.17), hex: 0x7f1d1d, pos: [0, -0.1, 0.07] },
       ],
       registry
     ),
     boot: mergeColorizedParts(
-      [{ geo: new THREE.BoxGeometry(0.24, 0.15, 0.36), hex: 0x7e8a75 }],
+      [{ geo: new THREE.BoxGeometry(0.23, 0.14, 0.34), hex: 0x7e8a75 }],
       registry
     ),
     accent: mergeColorizedParts(
-      [{ geo: new THREE.TorusGeometry(0.3, 0.08, 5, 7), hex: 0x3f4634, rot: [Math.PI / 2, 0, 0] }],
+      [{ geo: new THREE.TorusGeometry(0.29, 0.075, 5, 7), hex: 0x3f4634, rot: [Math.PI / 2, 0, 0] }],
       registry
     ),
   };
 
-  // 2. FERAL STALKER: Lean sinewy dark runner, spiky mane crest, tattered loincloth, long talon claws
+  // 2. FERAL STALKER: Lean sinewy dark runner, 3-loop limbs, spiky mane crest, tattered loincloth, talon claws
   const stalker: ZombieMeshParts = {
     torso: mergeColorizedParts(
       [
-        { geo: new THREE.CylinderGeometry(0.36, 0.24, 0.94, 7), hex: 0x524841, scale: [1, 1, 0.72] },
+        { geo: gLimbLathe(0.35, 0.31, 0.24, 0.94, 7), hex: 0x524841, scale: [1, 1, 0.72] },
         { geo: new THREE.BoxGeometry(0.46, 0.34, 0.34), hex: 0x6b533b, pos: [0, -0.42, 0] },
         { geo: new THREE.ConeGeometry(0.16, 0.38, 4), hex: 0x594430, pos: [-0.14, -0.56, 0.14], rot: [Math.PI, 0, 0.18] },
         { geo: new THREE.ConeGeometry(0.16, 0.38, 4), hex: 0x594430, pos: [0.14, -0.56, -0.14], rot: [Math.PI, 0, -0.18] },
@@ -1207,9 +1089,9 @@ export function createZombieTemplates(registry: ResourceRegistry): ZombieTemplat
     ),
     head: mergeColorizedParts(
       [
-        { geo: new THREE.IcosahedronGeometry(0.31, 1), hex: 0x5d5249, disp: 0.02 },
-        { geo: new THREE.BoxGeometry(0.09, 0.06, 0.07), hex: 0xfbbf24, pos: [-0.1, 0.05, 0.26] },
-        { geo: new THREE.BoxGeometry(0.09, 0.06, 0.07), hex: 0xfbbf24, pos: [0.1, 0.05, 0.26] },
+        { geo: gLimbLathe(0.22, 0.30, 0.19, 0.54, 7), hex: 0x5d5249, scale: [0.95, 1, 1.06] },
+        { geo: new THREE.BoxGeometry(0.09, 0.06, 0.07), hex: 0xfbbf24, pos: [-0.1, 0.05, 0.25] },
+        { geo: new THREE.BoxGeometry(0.09, 0.06, 0.07), hex: 0xfbbf24, pos: [0.1, 0.05, 0.25] },
         { geo: new THREE.ConeGeometry(0.14, 0.45, 5), hex: 0x26211e, pos: [0, 0.22, -0.12], rot: [-0.75, 0, 0] },
         { geo: new THREE.ConeGeometry(0.11, 0.38, 4), hex: 0x1c1917, pos: [-0.12, 0.18, -0.16], rot: [-0.85, 0, 0.25] },
         { geo: new THREE.ConeGeometry(0.11, 0.38, 4), hex: 0x1c1917, pos: [0.12, 0.18, -0.16], rot: [-0.85, 0, -0.25] },
@@ -1218,7 +1100,7 @@ export function createZombieTemplates(registry: ResourceRegistry): ZombieTemplat
     ),
     arm: mergeColorizedParts(
       [
-        { geo: new THREE.CylinderGeometry(0.1, 0.08, 0.84, 6), hex: 0x524841, pos: [0, -0.38, 0] },
+        { geo: gLimbLathe(0.105, 0.09, 0.075, 0.84, 6), hex: 0x524841, pos: [0, -0.38, 0] },
         { geo: new THREE.ConeGeometry(0.05, 0.34, 4), hex: 0x1c1917, pos: [-0.06, -0.92, 0.04], rot: [Math.PI + 0.15, 0, 0.18] },
         { geo: new THREE.ConeGeometry(0.05, 0.38, 4), hex: 0x1c1917, pos: [0, -0.95, 0.05], rot: [Math.PI + 0.15, 0, 0] },
         { geo: new THREE.ConeGeometry(0.05, 0.34, 4), hex: 0x1c1917, pos: [0.06, -0.92, 0.04], rot: [Math.PI + 0.15, 0, -0.18] },
@@ -1226,7 +1108,7 @@ export function createZombieTemplates(registry: ResourceRegistry): ZombieTemplat
       registry
     ),
     leg: mergeColorizedParts(
-      [{ geo: new THREE.CylinderGeometry(0.13, 0.09, 0.8, 6), hex: 0x453c36 }],
+      [{ geo: gLimbLathe(0.13, 0.11, 0.088, 0.8, 6), hex: 0x453c36 }],
       registry
     ),
     boot: mergeColorizedParts(
@@ -1320,8 +1202,8 @@ export function createZombieTemplates(registry: ResourceRegistry): ZombieTemplat
 
   const huskArmGeo = mergeColorizedParts(
     [
-      { geo: new THREE.CylinderGeometry(0.22, 0.19, 0.54, 7), hex: 0x5c4f44, pos: [0, -0.22, 0] },
-      { geo: new THREE.CylinderGeometry(0.24, 0.22, 0.52, 6), hex: 0x475569, pos: [0, -0.7, 0] },
+      { geo: gLimbLathe(0.22, 0.20, 0.18, 0.54, 7), hex: 0x5c4f44, pos: [0, -0.22, 0] },
+      { geo: gLimbLathe(0.24, 0.23, 0.21, 0.52, 6), hex: 0x475569, pos: [0, -0.7, 0] },
       { geo: new THREE.IcosahedronGeometry(0.26, 0), hex: 0xbcae8a, pos: [0, -1.04, 0] },
     ],
     registry
@@ -1329,7 +1211,7 @@ export function createZombieTemplates(registry: ResourceRegistry): ZombieTemplat
 
   const huskLegGeo = mergeColorizedParts(
     [
-      { geo: new THREE.CylinderGeometry(0.24, 0.2, 0.48, 7), hex: 0x4c4038, pos: [0, 0.16, 0] },
+      { geo: gLimbLathe(0.24, 0.22, 0.2, 0.48, 7), hex: 0x4c4038, pos: [0, 0.16, 0] },
       { geo: new THREE.BoxGeometry(0.36, 0.48, 0.38), hex: 0xc8b894, pos: [0, -0.18, 0.04] },
     ],
     registry
@@ -1690,10 +1572,10 @@ export function createZombieEntity(
   const makeZLeg = (ox: number) => {
     const lg = new THREE.Group();
     lg.position.set(ox, legTopY + hoverOffset, 0);
-    const lMesh = new THREE.Mesh(tpl.leg, isShrieker ? palette.cloth : palette.cloth);
+    const lMesh = new THREE.Mesh(tpl.leg, palette.zombieCloth);
     lMesh.position.y = -legTopY * 0.5;
     lMesh.castShadow = !isShrieker;
-    const bMesh = new THREE.Mesh(tpl.boot, isShrieker ? cache.wailEmissiveMat : palette.matte);
+    const bMesh = new THREE.Mesh(tpl.boot, isShrieker ? cache.wailEmissiveMat : palette.zombieFlesh);
     bMesh.position.set(0, -legTopY + 0.08, isShrieker ? 0 : 0.06);
     bMesh.castShadow = !isShrieker;
     lg.add(lMesh, bMesh);
@@ -1703,23 +1585,23 @@ export function createZombieEntity(
   const { lg: leftLeg, lMesh: lLegMesh } = makeZLeg(-legSpread);
   const { lg: rightLeg, lMesh: rLegMesh } = makeZLeg(legSpread);
 
-  const torso = new THREE.Mesh(tpl.torso, isHusk ? palette.stone : palette.cloth);
+  const torso = new THREE.Mesh(tpl.torso, isHusk ? palette.zombieBone : palette.zombieCloth);
   torso.position.set(0, torsoY, 0);
   if (isStalker) torso.rotation.x = 0.28;
   else if (kind === 'shambler') torso.rotation.x = 0.16;
   torso.castShadow = true;
 
-  const leftArm = new THREE.Mesh(tpl.arm, isHusk ? palette.metal : palette.matte);
+  const leftArm = new THREE.Mesh(tpl.arm, isHusk ? palette.zombieBone : palette.zombieFlesh);
   leftArm.rotation.x = isStalker ? -1.1 : isShrieker ? -0.95 : -1.35;
   leftArm.position.set(-armSpread, armY, 0.1);
   leftArm.castShadow = true;
 
-  const rightArm = new THREE.Mesh(tpl.arm, isHusk ? palette.metal : palette.matte);
+  const rightArm = new THREE.Mesh(tpl.arm, isHusk ? palette.zombieBone : palette.zombieFlesh);
   rightArm.rotation.x = isStalker ? -1.1 : isShrieker ? -0.95 : -1.35;
   rightArm.position.set(armSpread, armY, 0.1);
   rightArm.castShadow = true;
 
-  const head = new THREE.Mesh(tpl.head, isHusk ? palette.stone : isShrieker ? palette.cloth : palette.matte);
+  const head = new THREE.Mesh(tpl.head, isHusk ? palette.zombieBone : isShrieker ? palette.zombieCloth : palette.zombieFlesh);
   head.position.set(0, headY, isStalker ? 0.22 : isBloat ? 0.16 : 0.08);
   head.castShadow = true;
 
@@ -1730,8 +1612,8 @@ export function createZombieEntity(
     : isBoss
     ? cache.goldCrownMat
     : isHusk
-    ? palette.stone
-    : palette.cloth;
+    ? palette.zombieBone
+    : palette.zombieCloth;
   const accent = new THREE.Mesh(tpl.accent, accentMat);
   if (isBloat) {
     accent.position.set(0, torsoY, 0);
@@ -1841,12 +1723,12 @@ export function createZombieEntity(
     telegraphRing,
     staggerHalo,
     flashMeshes: [
-      { mesh: torso, defaultMat: isHusk ? palette.stone : palette.cloth },
-      { mesh: head, defaultMat: isHusk ? palette.stone : isShrieker ? palette.cloth : palette.matte },
-      { mesh: leftArm, defaultMat: isHusk ? palette.metal : palette.matte },
-      { mesh: rightArm, defaultMat: isHusk ? palette.metal : palette.matte },
-      { mesh: lLegMesh, defaultMat: palette.cloth },
-      { mesh: rLegMesh, defaultMat: palette.cloth },
+      { mesh: torso, defaultMat: isHusk ? palette.zombieBone : palette.zombieCloth },
+      { mesh: head, defaultMat: isHusk ? palette.zombieBone : isShrieker ? palette.zombieCloth : palette.zombieFlesh },
+      { mesh: leftArm, defaultMat: isHusk ? palette.zombieBone : palette.zombieFlesh },
+      { mesh: rightArm, defaultMat: isHusk ? palette.zombieBone : palette.zombieFlesh },
+      { mesh: lLegMesh, defaultMat: palette.zombieCloth },
+      { mesh: rLegMesh, defaultMat: palette.zombieCloth },
     ],
     hp: maxHp,
     maxHp,

@@ -96,15 +96,13 @@ function createParkSkyTexture(): THREE.CanvasTexture {
   canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
   const grad = ctx.createLinearGradient(0, 0, 0, 512);
-  // Magical twilight sanctuary sky: luminous amethyst zenith -> vibrant rose-lavender -> warm amber sunset
-  grad.addColorStop(0.0, '#1b164e');
-  grad.addColorStop(0.30, '#3b1578');
-  grad.addColorStop(0.55, '#6b21a8');
-  grad.addColorStop(0.72, '#9d174d');
-  grad.addColorStop(0.85, '#d9480f');
-  grad.addColorStop(0.93, '#f59e0b');
-  grad.addColorStop(0.98, '#fbbf24');
-  grad.addColorStop(1.0, '#fef08a');
+  // Dark dreamy fairy twilight: velvety midnight zenith -> enchanted indigo-violet -> misty aqua horizon
+  grad.addColorStop(0.0, '#040510');
+  grad.addColorStop(0.28, '#0c0924');
+  grad.addColorStop(0.54, '#1d1448');
+  grad.addColorStop(0.76, '#381b6c');
+  grad.addColorStop(0.90, '#362b6b');
+  grad.addColorStop(1.0, '#1e3a5f');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 128, 512);
   const tex = new THREE.CanvasTexture(canvas);
@@ -118,14 +116,13 @@ function createBattleSkyTexture(): THREE.CanvasTexture {
   canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
   const grad = ctx.createLinearGradient(0, 0, 0, 512);
-  // Darkened nocturnal outbreak sky: deep obsidian zenith -> brooding indigo -> smoldering crimson horizon
-  grad.addColorStop(0.0, '#070812');
-  grad.addColorStop(0.35, '#130b24');
-  grad.addColorStop(0.60, '#241038');
-  grad.addColorStop(0.78, '#3b1124');
-  grad.addColorStop(0.90, '#5c1d16');
-  grad.addColorStop(0.97, '#7c2d12');
-  grad.addColorStop(1.0, '#9a3412');
+  // Bleak zombie apocalypse sky: obsidian storm zenith -> bruised night -> smoldering ash-crimson horizon
+  grad.addColorStop(0.0, '#020306');
+  grad.addColorStop(0.32, '#07080f');
+  grad.addColorStop(0.58, '#110b14');
+  grad.addColorStop(0.78, '#1f0e14');
+  grad.addColorStop(0.91, '#331112');
+  grad.addColorStop(1.0, '#471812');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 128, 512);
   const tex = new THREE.CanvasTexture(canvas);
@@ -191,17 +188,17 @@ const _projVec = new THREE.Vector3();
 const _dirVec = new THREE.Vector3();
 const _tangentVec = new THREE.Vector3();
 
-// Pre-allocated Zone Atmosphere Color Presets (Park Sanctuary vs. Darkened Battle Streets)
-const _parkFogColor = new THREE.Color(0x644582);
-const _battleFogColor = new THREE.Color(0x141022);
-const _parkHemiSky = new THREE.Color(0xa5b4fc);
-const _battleHemiSky = new THREE.Color(0x433878);
-const _parkHemiGround = new THREE.Color(0x273549);
-const _battleHemiGround = new THREE.Color(0x0b0e17);
-const _parkKeyColor = new THREE.Color(0xffb86c);
-const _battleKeyColor = new THREE.Color(0xcf6f3e);
-const _parkRimColor = new THREE.Color(0x818cf8);
-const _battleRimColor = new THREE.Color(0x37417a);
+// Pre-allocated Zone Atmosphere Color Presets (Dark Dreamy Fairy Plaza vs. Dark Zombie Apocalypse Streets)
+const _parkFogColor = new THREE.Color(0x181332);
+const _battleFogColor = new THREE.Color(0x0a0c12);
+const _parkHemiSky = new THREE.Color(0x818cf8);
+const _battleHemiSky = new THREE.Color(0x334155);
+const _parkHemiGround = new THREE.Color(0x1c153a);
+const _battleHemiGround = new THREE.Color(0x080a10);
+const _parkKeyColor = new THREE.Color(0xffe8d6);
+const _battleKeyColor = new THREE.Color(0x9fb3cc);
+const _parkRimColor = new THREE.Color(0x38bdf8);
+const _battleRimColor = new THREE.Color(0xb94a5a);
 
 import { ATTACK_CHAINS, ATTACK_CHAIN_WINDOW, AttackStep } from './combat';
 import {
@@ -280,10 +277,14 @@ export class KidapawanGameEngine {
   private envRenderTarget: THREE.WebGLRenderTarget | null = null;
   private scene!: THREE.Scene;
   private camera!: THREE.OrthographicCamera;
+  private fountainCamera!: THREE.PerspectiveCamera;
   private keyLight!: THREE.DirectionalLight;
+  private heroKeyLight!: THREE.DirectionalLight;
+  private heroKeySpot!: THREE.SpotLight;
   private hemiLight!: THREE.HemisphereLight;
   private rimLight!: THREE.DirectionalLight;
   private playerLanternLight!: THREE.PointLight;
+  private baseLanternIntensity = 2.6;
   private sceneFog!: THREE.Fog;
   private parkSkyTex!: THREE.CanvasTexture;
   private battleSkyTex!: THREE.CanvasTexture;
@@ -334,7 +335,8 @@ export class KidapawanGameEngine {
 
   // Fountain, Runes, Bounties & World Events (synced from React RPG state)
   private fountainRanks: Record<string, number> = {};
-  private fountainBonuses: FountainBonusBlock = computeFountainBonuses({});
+  private fountainStatueLevel = 1;
+  private fountainBonuses: FountainBonusBlock = computeFountainBonuses({}, 1);
   private equippedRunes: Record<RuneSocket, string | null> = {
     skill: 'rune_sk_haste',
     charge: 'rune_ch_heavy',
@@ -413,8 +415,15 @@ export class KidapawanGameEngine {
 
   private titleViewMode: 'hero' | 'map' = 'hero';
   private characterFocus = false;
+  private fountainFocus = false;
+  private fountainCamPos = new THREE.Vector3(9.2, 6.8, 22.0);
+  private fountainCamLook = new THREE.Vector3(3.6, 2.5, 1.5);
+  private preFountainPos = new THREE.Vector3();
+  private preFountainYaw = 0;
+  private hasPreFountainPose = false;
   private menuOrbitAngle = 0;
   private menuOrbitBlend = 0;
+  private titleHeroCamBlend = 1;
   private titleHeroYawOffset = 0;
   private titleMapPan = { x: 4, z: 12 };
   private summonStageGroup!: THREE.Group;
@@ -628,7 +637,7 @@ export class KidapawanGameEngine {
       this.parkSkyTex = this.registry.trackTex(createParkSkyTexture());
       this.battleSkyTex = this.registry.trackTex(createBattleSkyTexture());
       this.scene.background = this.parkSkyTex;
-      this.sceneFog = new THREE.Fog(0x644582, 108, 340);
+      this.sceneFog = new THREE.Fog(0x181332, 72, 245);
       this.scene.fog = this.sceneFog;
 
       this.renderer = new THREE.WebGLRenderer({
@@ -641,14 +650,14 @@ export class KidapawanGameEngine {
       });
       this.renderer.outputColorSpace = THREE.SRGBColorSpace;
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      this.renderer.toneMappingExposure = 1.22;
+      this.renderer.toneMappingExposure = 1.06;
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.getMaxDpr()));
       this.renderer.setSize(
         this.container.clientWidth || window.innerWidth,
         this.container.clientHeight || window.innerHeight
       );
       this.renderer.shadowMap.enabled = useShadows;
-      this.renderer.shadowMap.type = THREE.PCFShadowMap;
+      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       this.renderer.domElement.style.display = 'block';
       this.renderer.domElement.style.width = '100%';
       this.renderer.domElement.style.height = '100%';
@@ -685,41 +694,63 @@ export class KidapawanGameEngine {
       this.camera.zoom = 3.35;
       _camTarget.set(
         PLAZA_SPAWN_X,
-        getGroundElevation(PLAZA_SPAWN_X, PLAZA_SPAWN_Z) + 1.28,
+        getGroundElevation(PLAZA_SPAWN_X, PLAZA_SPAWN_Z) + 1.22,
         PLAZA_SPAWN_Z
       );
-      this.camera.position.copy(_camTarget).add(_isoOffset);
+      this.camera.position.set(
+        _camTarget.x + _isoOffset.x,
+        _camTarget.y + _isoOffset.y * 0.56,
+        _camTarget.z + _isoOffset.z
+      );
       this.camera.lookAt(_camTarget);
       this.camera.updateProjectionMatrix();
 
+      // Cinematic Low-Angle Perspective Camera for Statue / Fountain Worship View
+      this.fountainCamera = new THREE.PerspectiveCamera(42, aspect, 0.1, 460);
+      this.fountainCamera.position.set(5.8, 2.75, 16.8);
+      this.fountainCamera.lookAt(5.2, 3.2, 0.0);
+      this.fountainCamera.updateProjectionMatrix();
 
-      // Magical Twilight Sanctuary Hemisphere Fill (interpolates smoothly when entering Battle Mode)
-      this.hemiLight = new THREE.HemisphereLight(0xa5b4fc, 0x273549, 1.3);
+
+      // Dark Dreamy Fairy Sanctuary Hemisphere Fill (interpolates smoothly when entering Battle Mode)
+      this.hemiLight = new THREE.HemisphereLight(0x818cf8, 0x1c153a, 0.76);
       this.scene.add(this.hemiLight);
 
-      // Warm Golden Hour Dusk Key Light (low angle casting warm amber glow)
-      this.keyLight = new THREE.DirectionalLight(0xffb86c, 1.72);
-      this.keyLight.position.set(38, 32, 24);
+      // High-Contrast Moonlight / Dusk Key Light with Tight Soft Shadow Frustum
+      this.keyLight = new THREE.DirectionalLight(0xffe8d6, 1.34);
+      this.keyLight.position.set(32, 30, 20);
       this.keyLight.castShadow = useShadows;
       const shadowSize = isTouchDevice ? 1024 : 2048;
       this.keyLight.shadow.mapSize.width = shadowSize;
       this.keyLight.shadow.mapSize.height = shadowSize;
-      const d = 32;
+      const d = 26;
       this.keyLight.shadow.camera.left = -d;
       this.keyLight.shadow.camera.right = d;
       this.keyLight.shadow.camera.top = d;
       this.keyLight.shadow.camera.bottom = -d;
-      this.keyLight.shadow.camera.near = 5;
-      this.keyLight.shadow.camera.far = 165;
-      this.keyLight.shadow.bias = -0.0005;
-      this.keyLight.shadow.normalBias = 0.025;
+      this.keyLight.shadow.camera.near = 8;
+      this.keyLight.shadow.camera.far = 125;
+      this.keyLight.shadow.radius = 2.6;
+      this.keyLight.shadow.bias = -0.00035;
+      this.keyLight.shadow.normalBias = 0.018;
       this.scene.add(this.keyLight);
       this.scene.add(this.keyLight.target);
 
-      // Cool Periwinkle Twilight Rim Light
-      this.rimLight = new THREE.DirectionalLight(0x818cf8, 0.86);
+      // Enchanted Fairy Aqua Rim Light
+      this.rimLight = new THREE.DirectionalLight(0x38bdf8, 1.05);
       this.rimLight.position.set(-36, 26, -30);
       this.scene.add(this.rimLight);
+
+      // Subtle Showcase Directional Fill + Tight-Cone Hero Studio Spotlight (isolates hero sheen from enemies)
+      this.heroKeyLight = new THREE.DirectionalLight(0xfff1e6, 0.42);
+      this.heroKeyLight.position.set(PLAZA_SPAWN_X - 18, 13, PLAZA_SPAWN_Z + 12);
+      this.scene.add(this.heroKeyLight);
+      this.scene.add(this.heroKeyLight.target);
+
+      this.heroKeySpot = new THREE.SpotLight(0xfff5ea, 2.5, 15, Math.PI / 8, 0.85, 1.4);
+      this.heroKeySpot.position.set(PLAZA_SPAWN_X - 5, 7, PLAZA_SPAWN_Z + 5);
+      this.scene.add(this.heroKeySpot);
+      this.scene.add(this.heroKeySpot.target);
 
       // Build Shared Materials, Calibrated Kidapawan World, Player, Zombies, Particles
       this.palette = createMaterialPalette(this.registry);
@@ -937,13 +968,18 @@ export class KidapawanGameEngine {
     this.camera.top = ORTHO_SIZE;
     this.camera.bottom = -ORTHO_SIZE;
     this.camera.updateProjectionMatrix();
+    if (this.fountainCamera) {
+      this.fountainCamera.aspect = aspect;
+      this.fountainCamera.updateProjectionMatrix();
+    }
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.getMaxDpr()));
     this.renderer.setSize(width, height);
     this.worldCtrl?.setPixelRatio(this.renderer.getPixelRatio());
     if (this.scene && this.camera && !this.contextLost) {
       const gl = this.renderer.getContext();
       if (!gl.isContextLost()) {
-        this.renderer.render(this.scene, this.camera);
+        const activeCam = this.fountainFocus && this.fountainCamera ? this.fountainCamera : this.camera;
+        this.renderer.render(this.scene, activeCam);
       }
     }
   }
@@ -1091,6 +1127,44 @@ export class KidapawanGameEngine {
     }
   }
 
+  public setFountainFocus(focused: boolean): void {
+    if (this.fountainFocus === focused) return;
+    this.fountainFocus = focused;
+    this.attackHeld = false;
+    this.attackBuffered = false;
+    this.dashBuffered = false;
+    this.joyVec.x = 0;
+    this.joyVec.y = 0;
+
+    if (focused && this.playerRig) {
+      this.preFountainPos.copy(this.playerRig.group.position);
+      this.preFountainYaw = this.playerRig.group.rotation.y;
+      this.hasPreFountainPose = true;
+
+      // Position player on unobstructed South-East Fountain Star Deck facing the central pedestal
+      const px = 5.6;
+      const pz = 11.2;
+      const py = getGroundElevation(px, pz);
+      this.playerRig.group.position.set(px, py, pz);
+      const faceYaw = Math.atan2(-px, -pz);
+      this.playerRig.group.rotation.y = faceYaw;
+      this.playerState.facing.set(-px, 0, -pz).normalize();
+
+      if (this.reducedMotion) {
+        this.fountainCamPos.set(5.8, 2.75, 16.8);
+        this.fountainCamLook.set(5.2, 3.2, 0.0);
+      } else {
+        // Start slightly higher/further back for a smooth Genshin-style zoom-in sweep
+        this.fountainCamPos.set(8.6, 6.4, 21.6);
+        this.fountainCamLook.set(3.4, 2.2, 2.4);
+      }
+    } else if (!focused && this.hasPreFountainPose && this.playerRig) {
+      this.playerRig.group.position.copy(this.preFountainPos);
+      this.playerRig.group.rotation.y = this.preFountainYaw;
+      this.hasPreFountainPose = false;
+    }
+  }
+
   public rotateCharacterMenu(dx: number): void {
     if (!this.characterFocus) return;
     this.menuOrbitAngle -= dx * 0.008;
@@ -1108,6 +1182,8 @@ export class KidapawanGameEngine {
       isSoftwareGl: this.isSoftwareGl,
       safeMode: this.safeMode,
       wasmKernelsActive: wasmKernels.isWasmActive,
+      characterTriangles: this.playerRig?.triangleCount,
+      classTriangleCounts: this.playerRig?.classTriangleCounts,
     });
   }
 
@@ -1117,6 +1193,10 @@ export class KidapawanGameEngine {
     const elemHex = ELEMENTS[this.loadout.element]?.hex ?? 0xfbbf24;
     this.particles.burst(pos.x, pos.y + 1.1, pos.z, 0xfbbf24, 24, 5.5);
     this.particles.burst(pos.x, pos.y + 0.8, pos.z, elemHex, 16, 4.2);
+    if (this.fountainFocus) {
+      this.particles.burst(0, 4.2, 0, 0x38bdf8, 34, 8.5);
+      this.particles.burst(0, 3.6, 0, 0xfef08a, 22, 6.2);
+    }
     this.playerRig.group.scale.set(1.22, 0.84, 1.22);
     if (this.upgradeScaleTimer !== null) {
       clearTimeout(this.upgradeScaleTimer);
@@ -1159,13 +1239,16 @@ export class KidapawanGameEngine {
     this.applyLoadout();
   }
 
-  public setFountainRanks(ranks: Record<string, number>, triggerPulse = false): void {
+  public setFountainRanks(ranks: Record<string, number>, triggerPulse = false, statueLevel?: number): void {
     this.fountainRanks = ranks;
-    this.fountainBonuses = computeFountainBonuses(ranks);
+    if (typeof statueLevel === 'number') {
+      this.fountainStatueLevel = Math.max(1, Math.floor(statueLevel));
+    }
+    this.fountainBonuses = computeFountainBonuses(ranks, this.fountainStatueLevel);
     if (this.worldCtrl) {
       this.worldCtrl.setFountainVisualTier(this.fountainBonuses.visualTier);
       if (triggerPulse) {
-        this.worldCtrl.triggerFountainPulse(ELEMENTS[this.loadout.element].hex);
+        this.worldCtrl.triggerFountainPulse(this.fountainFocus ? 0x38bdf8 : ELEMENTS[this.loadout.element].hex);
         this.triggerUpgradeEffect();
       }
     }
@@ -1352,35 +1435,35 @@ export class KidapawanGameEngine {
 
     this.palette.atmosphereUniforms.uBattleMix.value = m;
     if (this.renderer) {
-      this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.22, 0.88, m);
+      this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.06, 0.94, m);
     }
 
     this.sceneFog.color.lerpColors(_parkFogColor, _battleFogColor, m);
-    this.sceneFog.near = THREE.MathUtils.lerp(108, 56, m);
-    this.sceneFog.far = THREE.MathUtils.lerp(340, 210, m);
+    this.sceneFog.near = THREE.MathUtils.lerp(72, 34, m);
+    this.sceneFog.far = THREE.MathUtils.lerp(245, 148, m);
 
     this.hemiLight.color.lerpColors(_parkHemiSky, _battleHemiSky, m);
     this.hemiLight.groundColor.lerpColors(_parkHemiGround, _battleHemiGround, m);
-    this.hemiLight.intensity = THREE.MathUtils.lerp(1.30, 0.62, m);
+    this.hemiLight.intensity = THREE.MathUtils.lerp(0.76, 0.42, m);
 
     this.keyLight.color.lerpColors(_parkKeyColor, _battleKeyColor, m);
-    this.keyLight.intensity = THREE.MathUtils.lerp(1.72, 0.90, m);
+    this.keyLight.intensity = THREE.MathUtils.lerp(1.34, 1.08, m);
 
     this.rimLight.color.lerpColors(_parkRimColor, _battleRimColor, m);
-    this.rimLight.intensity = THREE.MathUtils.lerp(0.86, 0.46, m);
+    this.rimLight.intensity = THREE.MathUtils.lerp(1.05, 0.78, m);
 
-    this.playerLanternLight.intensity = THREE.MathUtils.lerp(2.2, 3.5, m);
-    this.playerLanternLight.distance = THREE.MathUtils.lerp(15, 19, m);
+    this.baseLanternIntensity = THREE.MathUtils.lerp(2.6, 4.2, m);
+    this.playerLanternLight.distance = THREE.MathUtils.lerp(17, 21, m);
 
-    this.palette.lanternGlow.emissiveIntensity = THREE.MathUtils.lerp(1.55, 2.05, m);
-    this.palette.windowGlow.emissiveIntensity = THREE.MathUtils.lerp(1.45, 1.90, m);
+    this.palette.lanternGlow.emissiveIntensity = THREE.MathUtils.lerp(1.75, 2.35, m);
+    this.palette.windowGlow.emissiveIntensity = THREE.MathUtils.lerp(1.45, 0.82, m);
   }
 
   private applyZoneSwitch(zone: PlayZone): void {
     this.activeZone = zone;
     this.worldCtrl.setActiveZone(zone);
     this.scene.background = zone === 'park_lobby' ? this.parkSkyTex : this.battleSkyTex;
-    this.battleAtmosphereMix = 1;
+    this.battleAtmosphereMix = zone === 'combat_zone' ? 1 : 0;
     this.applyAtmosphereVisuals(this.battleAtmosphereMix);
     this.activeColliderGrid = zone === 'park_lobby' ? this.lobbyColliderGrid : this.combatColliderGrid;
     const spawnX = zone === 'park_lobby' ? PLAZA_SPAWN_X : COMBAT_SPAWN_POS.x;
@@ -1470,6 +1553,7 @@ export class KidapawanGameEngine {
     this.resetRun();
     this.titleViewMode = 'hero';
     this.characterFocus = false;
+    this.titleHeroCamBlend = 1;
     this.startBurstTimer = 0;
     this.startCameraPullTimer = 0;
     if (this.summonStageGroup) {
@@ -1837,10 +1921,36 @@ export class KidapawanGameEngine {
       spawnX = _projVec.x;
       spawnZ = _projVec.z;
     } else {
-      const pos = this.pickPlazaPerimeterStreetPos(18);
-      spawnX = pos.x;
-      spawnZ = pos.z;
+      let anomalyX = 0;
+      let anomalyZ = 0;
+      let hasAnomaly = false;
+      if (this.activeWorldEvent && !this.activeWorldEvent.completed) {
+        anomalyX = this.activeWorldEvent.def.x;
+        anomalyZ = this.activeWorldEvent.def.z;
+        hasAnomaly = true;
+      } else if (this.activeBounty && !this.activeBounty.completed) {
+        anomalyX = this.activeBounty.def.targetX;
+        anomalyZ = this.activeBounty.def.targetZ;
+        hasAnomaly = true;
+      }
+
+      if (hasAnomaly) {
+        const ang = Math.random() * Math.PI * 2;
+        const rad = 6 + Math.random() * 22;
+        spawnX = anomalyX + Math.cos(ang) * rad;
+        spawnZ = anomalyZ + Math.sin(ang) * rad;
+        _projVec.set(spawnX, 0, spawnZ);
+        this.resolveCollisions(_projVec, 1.2, true);
+        spawnX = _projVec.x;
+        spawnZ = _projVec.z;
+      } else {
+        const pos = this.pickPlazaPerimeterStreetPos(18);
+        spawnX = pos.x;
+        spawnZ = pos.z;
+      }
     }
+
+    this.sound.playMonsterSound(spec.kind);
 
     let eliteEl: ElementType | undefined;
     let eliteHex: number | undefined;
@@ -1989,9 +2099,7 @@ export class KidapawanGameEngine {
   }
 
   private setPlayerFlash(active: boolean): void {
-    for (const part of this.playerRig.bodyParts) {
-      part.mesh.material = active ? this.palette.playerFlash : part.defaultMat;
-    }
+    this.palette.characterUniforms.uHitFlash.value = active ? 1.0 : 0.0;
   }
 
   private emitFloatText(worldX: number, worldY: number, worldZ: number, text: string, color: string, scale = 1): void {
@@ -4126,8 +4234,9 @@ export class KidapawanGameEngine {
       this.particles.update(dt);
     }
 
-    const targetAtmoMix = 1;
+    const targetAtmoMix = this.activeZone === 'combat_zone' ? 1 : 0;
     this.battleAtmosphereMix = THREE.MathUtils.damp(this.battleAtmosphereMix, targetAtmoMix, 6.0, dt);
+    this.palette.atmosphereUniforms.uTime.value = this.elapsed;
     this.applyAtmosphereVisuals(this.battleAtmosphereMix);
 
     // Smooth Twilight Teleport Transition Fade (Park Lobby <-> Combat Zone)
@@ -4149,7 +4258,7 @@ export class KidapawanGameEngine {
     }
 
     let physicsElapsedMs = 0;
-    if (this.phase === 'playing' && !this.characterFocus) {
+    if (this.phase === 'playing' && !this.characterFocus && !this.fountainFocus) {
       if (this.hitstopTimer > 0) {
         this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
       } else {
@@ -4168,11 +4277,11 @@ export class KidapawanGameEngine {
       }
     }
 
-    if (this.characterFocus && this.phase !== 'title') {
+    if ((this.characterFocus || this.fountainFocus) && this.phase !== 'title') {
       this.playerRig.updateAnimation(dt, 0, false);
       this.playerRig.elementalAuraGroup.rotation.y += dt * 1.6;
       this.playerRig.elementalAuraGroup.position.y = 1.42 + Math.sin(this.elapsed * 3.0) * 0.08;
-      if (!this.reducedMotion) {
+      if (this.characterFocus && !this.reducedMotion) {
         this.menuOrbitAngle += dt * 0.22;
       }
     }
@@ -4184,12 +4293,34 @@ export class KidapawanGameEngine {
       dt
     );
 
+    const isHeroShowcase = (this.phase === 'title' && this.titleViewMode === 'hero') || this.characterFocus;
+    this.titleHeroCamBlend = THREE.MathUtils.damp(
+      this.titleHeroCamBlend,
+      this.phase === 'title' && this.titleViewMode === 'hero' ? 1 : 0,
+      7.5,
+      dt
+    );
+    this.palette.characterUniforms.uRimStrength.value = THREE.MathUtils.damp(
+      this.palette.characterUniforms.uRimStrength.value,
+      isHeroShowcase ? 0.84 : 0.62,
+      7.5,
+      dt
+    );
+    this.palette.characterUniforms.uHitFlash.value =
+      this.playerState.hitFlash > 0 ? THREE.MathUtils.clamp(this.playerState.hitFlash / 0.18, 0, 1) : 0;
+    this.playerLanternLight.intensity = THREE.MathUtils.damp(
+      this.playerLanternLight.intensity,
+      isHeroShowcase ? 1.15 : this.baseLanternIntensity,
+      7.5,
+      dt
+    );
+
     if (this.summonSphereMat) {
       this.summonSphereMat.uniforms.uTime.value = this.elapsed;
     }
 
     if (this.staminaCurveMesh) {
-      const showStaminaCurve = this.phase === 'playing' && !this.characterFocus;
+      const showStaminaCurve = this.phase === 'playing' && !this.characterFocus && !this.fountainFocus;
       this.staminaCurveMesh.visible = showStaminaCurve;
       if (showStaminaCurve) {
         const px = this.playerRig.group.position.x;
@@ -4331,7 +4462,12 @@ export class KidapawanGameEngine {
       void baseAngle;
       this.camera.position.set(_camTarget.x + ox, _camTarget.y + oy, _camTarget.z + oz);
     } else {
-      this.camera.position.copy(_camTarget).add(_isoOffset);
+      const camY = THREE.MathUtils.lerp(_isoOffset.y, _isoOffset.y * 0.56, this.titleHeroCamBlend);
+      this.camera.position.set(
+        _camTarget.x + _isoOffset.x,
+        _camTarget.y + camY,
+        _camTarget.z + _isoOffset.z
+      );
     }
 
     // Decaying trauma^2 multi-sine shake in real dt (game-feel Pattern 1)
@@ -4346,16 +4482,75 @@ export class KidapawanGameEngine {
       this.trauma = 0;
     }
 
-    const activeCam = this.camera;
-    this.camera.lookAt(_camTarget);
-    this.camera.updateMatrixWorld();
+    // Track hero with a subtle showcase fill + tight-cone three-quarter studio spotlight (zero GC)
+    if (this.heroKeyLight && this.playerRig) {
+      const heroPos = this.playerRig.group.position;
+      _dirVec.set(
+        this.camera.position.x - _camTarget.x,
+        0,
+        this.camera.position.z - _camTarget.z
+      );
+      if (_dirVec.lengthSq() > 0.0001) {
+        _dirVec.normalize();
+      } else {
+        _dirVec.set(-0.707, 0, 0.707);
+      }
+      _tangentVec.set(-_dirVec.z, 0, _dirVec.x);
+      this.heroKeyLight.position.set(
+        heroPos.x + _dirVec.x * 16 + _tangentVec.x * 10,
+        heroPos.y + 11.5,
+        heroPos.z + _dirVec.z * 16 + _tangentVec.z * 10
+      );
+      this.heroKeyLight.target.position.set(heroPos.x, heroPos.y + 1.25, heroPos.z);
+      this.heroKeyLight.intensity = THREE.MathUtils.damp(
+        this.heroKeyLight.intensity,
+        isHeroShowcase ? 0.42 : 0.08,
+        7.5,
+        dt
+      );
+
+      if (this.heroKeySpot) {
+        this.heroKeySpot.position.set(
+          heroPos.x + _dirVec.x * 6.2 + _tangentVec.x * 3.8,
+          heroPos.y + 5.8,
+          heroPos.z + _dirVec.z * 6.2 + _tangentVec.z * 3.8
+        );
+        this.heroKeySpot.target.position.set(heroPos.x, heroPos.y + 1.25, heroPos.z);
+        this.heroKeySpot.intensity = THREE.MathUtils.damp(
+          this.heroKeySpot.intensity,
+          isHeroShowcase ? 2.6 : 1.35,
+          7.5,
+          dt
+        );
+      }
+    }
+
+    let activeCam: THREE.Camera = this.camera;
+    if (this.fountainFocus && this.phase === 'playing' && this.fountainCamera) {
+      const swayX = this.reducedMotion ? 0 : Math.sin(this.elapsed * 0.55) * 0.14;
+      const swayY = this.reducedMotion ? 0 : Math.cos(this.elapsed * 0.42) * 0.06;
+      const camLerp = 1 - Math.exp(-6.5 * dt);
+      _projVec.set(5.8 + swayX, 2.75 + swayY, 16.8);
+      this.fountainCamPos.lerp(_projVec, camLerp);
+      _projVec.set(5.2, 3.2, 0.0);
+      this.fountainCamLook.lerp(_projVec, camLerp);
+      this.fountainCamera.position.copy(this.fountainCamPos);
+      this.fountainCamera.lookAt(this.fountainCamLook);
+      this.fountainCamera.updateMatrixWorld();
+      activeCam = this.fountainCamera;
+
+      this.keyLight.position.set(32, 30, 20);
+      this.keyLight.target.position.set(2, 2, 4);
+    } else {
+      this.camera.lookAt(_camTarget);
+      this.camera.updateMatrixWorld();
+      this.keyLight.position.set(_camTarget.x + 32, 30, _camTarget.z + 20);
+      this.keyLight.target.position.copy(_camTarget);
+    }
 
     for (let i = 0; i < this.lods.length; i++) {
       this.lods[i].update(activeCam);
     }
-
-    this.keyLight.position.set(_camTarget.x + 38, 34, _camTarget.z + 24);
-    this.keyLight.target.position.copy(_camTarget);
 
     this.frames++;
     this.fpsTimer += dt;

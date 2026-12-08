@@ -133,7 +133,7 @@ export const CharacterMenu: React.FC<Props> = ({
   const dragXRef = useRef<number | null>(null);
 
   const inLobby = activeZone === 'park_lobby';
-  const fountain = computeFountainBonuses(rpg.fountainRanks);
+  const fountain = computeFountainBonuses(rpg.fountainRanks, rpg.fountainStatueLevel);
   const cls = CLASSES[loadout.servantClass];
   const el = ELEMENTS[loadout.element];
   const skill = SKILLS[loadout.servantClass];
@@ -318,15 +318,15 @@ export const CharacterMenu: React.FC<Props> = ({
                 <div className="mt-3 rounded-xl border border-sky-500/35 bg-stone-900 p-2.5 text-xs">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-sky-300">
-                      {FOUNTAIN_TIER_LABELS[fountain.visualTier]}
+                      Statue Lv. {fountain.statueLevel} · {FOUNTAIN_TIER_LABELS[fountain.visualTier]}
                     </span>
                     <span className="font-mono-num font-bold text-amber-300">
                       MR {rpg.masteryRank}
                     </span>
                   </div>
                   <div className="mt-1 flex items-center justify-between text-[11px] text-stone-400">
-                    <span>Total Fountain Ranks: {fountain.totalRanks}</span>
-                    <span>Upgrade at Kidapawan Park Fountain</span>
+                    <span>Blessing Ranks: {fountain.totalRanks} (+{fountain.harmonyPct}% Harmony)</span>
+                    <span>Worship at Park Fountain</span>
                   </div>
                 </div>
 

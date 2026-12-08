@@ -196,7 +196,7 @@ function GameViewport() {
   const [menu, setMenu] = useState<MenuTab | null>(null);
   const [fountainOpen, setFountainOpen] = useState(false);
   const [bountyOpen, setBountyOpen] = useState(false);
-  const [hudDetailsOpen, setHudDetailsOpen] = useState(false);
+
 
   const [waveCommissions, setWaveCommissions] = useState<DistrictBountyDef[]>(() =>
     generateWaveCommissions(1, 0)
@@ -676,10 +676,10 @@ function GameViewport() {
   }, [activeLoadout, stats]);
 
   useEffect(() => {
-    engineRef.current?.setFountainRanks(rpg.fountainRanks, false);
+    engineRef.current?.setFountainRanks(rpg.fountainRanks, false, rpg.fountainStatueLevel);
     engineRef.current?.setEquippedRunes(rpg.equippedRunes);
     engineRef.current?.setSavedResources(rpg.bankedExp, rpg.apoShards, rpg.radiantShards);
-  }, [rpg.fountainRanks, rpg.equippedRunes, rpg.bankedExp, rpg.apoShards, rpg.radiantShards]);
+  }, [rpg.fountainRanks, rpg.fountainStatueLevel, rpg.equippedRunes, rpg.bankedExp, rpg.apoShards, rpg.radiantShards]);
 
   useEffect(() => {
     engineRef.current?.setBountyAndEvent(activeBounty, activeWorldEvent);
@@ -697,6 +697,10 @@ function GameViewport() {
     engineRef.current?.setCharacterFocus(Boolean(menu));
   }, [menu]);
 
+  useEffect(() => {
+    engineRef.current?.setFountainFocus(Boolean(fountainOpen && hud.activeZone === 'park_lobby' && phase === 'playing'));
+  }, [fountainOpen, hud.activeZone, phase]);
+
   const handleSelectClass = (id: ServantClass) => {
     setServantClass(id);
     if (titleViewMode !== 'hero') {
@@ -713,7 +717,7 @@ function GameViewport() {
 
   const startWithLoadout = () => {
     engineRef.current?.setStats(stats);
-    engineRef.current?.setFountainRanks(rpg.fountainRanks, false);
+    engineRef.current?.setFountainRanks(rpg.fountainRanks, false, rpg.fountainStatueLevel);
     engineRef.current?.setEquippedRunes(rpg.equippedRunes);
     engineRef.current?.setSavedResources(rpg.bankedExp, rpg.apoShards, rpg.radiantShards);
     engineRef.current?.setAccessibility(accessibility);
@@ -1170,13 +1174,13 @@ function GameViewport() {
       {phase !== 'title' && (
         <div
           className={`pointer-events-none fixed inset-0 z-10 flex flex-col justify-between hud-safe-inset transition-opacity duration-150 ${
-            anyModalOpen ? 'opacity-15' : 'opacity-100'
+            fountainOpen ? 'opacity-0' : anyModalOpen ? 'opacity-15' : 'opacity-100'
           }`}
         >
           <div className="flex items-start justify-between gap-2">
-            {/* Top-Left Compact Status Cluster (Wave + Collapsible Resource Drawer) */}
+            {/* Top-Left Compact Status Cluster (Wave + Always-Expanded Metrics & Enemy Counts) */}
             <div className="pointer-events-auto w-44 rounded-xl border border-stone-700/75 bg-stone-950/92 px-2.5 py-1.5 text-stone-100 shadow-lg sm:w-52">
-              {/* Row 1: Class, Wave, Remaining Count & Collapsible Drawer Toggle */}
+              {/* Row 1: Class, Wave, Remaining Count */}
               <div className="flex items-center justify-between gap-1">
                 <div className="flex min-w-0 items-center gap-1.5">
                   <span style={{ color: el.color }}>
@@ -1191,51 +1195,29 @@ function GameViewport() {
                     </span>
                   )}
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => setHudDetailsOpen((v) => !v)}
-                  aria-label={hudDetailsOpen ? 'Collapse Resource Details' : 'Expand Resource Details'}
-                  aria-expanded={hudDetailsOpen}
-                  className="-mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-stone-400 hover:bg-stone-800 hover:text-stone-200 active:scale-95"
-                >
-                  {hudDetailsOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                </button>
               </div>
 
-              {/* Collapsible Drawer: Secondary Metrics (EXP, Shards, Rad, Tier, Score, Kills, Target) */}
-              {hudDetailsOpen && (
-                <div className="mt-1.5 space-y-1 border-t border-stone-800/80 pt-1.5 text-[10px]">
-                  <div className="flex items-center justify-between font-mono-num">
-                    <span className="text-sky-300">
-                      EXP <b>{rpg.bankedExp.toLocaleString()}</b>
-                    </span>
-                    <span className="text-cyan-300">
-                      Shards <b>{rpg.apoShards}</b>
-                    </span>
-                    <span className="text-amber-300">
-                      Rad <b>{rpg.radiantShards}</b>
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between text-stone-400">
-                    <span className="truncate font-semibold text-emerald-300">
-                      MR {rpg.masteryRank} · {FOUNTAIN_TIER_LABELS[hud.fountainVisualTier].split('·')[1]?.trim() ?? 'Font'}
-                    </span>
-                    <span className="font-mono-num text-amber-200">{hud.score.toLocaleString()}</span>
-                  </div>
-                  {!inLobby && (
-                    <div className="flex items-center justify-between font-mono-num text-stone-300">
-                      <span>Kills {hud.kills}</span>
-                      {hud.lockedTargetName && (
-                        <span className="inline-flex max-w-[100px] items-center gap-1 truncate text-cyan-200 capitalize">
-                          <Crosshair className="h-2.5 w-2.5 shrink-0" />
-                          <span className="truncate">{hud.lockedTargetName}</span>
-                        </span>
-                      )}
-                    </div>
-                  )}
+              {/* Secondary Metrics (EXP, Shards, Rad, Tier, Score, Kills, Target) — Always Expanded */}
+              <div className="mt-1.5 space-y-1 border-t border-stone-800/80 pt-1.5 text-[10px]">
+
+                <div className="flex items-center justify-between text-stone-400">
+                  <span className="truncate font-semibold text-emerald-300">
+                    MR {rpg.masteryRank} · {FOUNTAIN_TIER_LABELS[hud.fountainVisualTier].split('·')[1]?.trim() ?? 'Font'}
+                  </span>
+                  <span className="font-mono-num text-amber-200">{hud.score.toLocaleString()}</span>
                 </div>
-              )}
+                {!inLobby && (
+                  <div className="flex items-center justify-between font-mono-num text-stone-300">
+                    <span>Kills {hud.kills}</span>
+                    {hud.lockedTargetName && (
+                      <span className="inline-flex max-w-[100px] items-center gap-1 truncate text-cyan-200 capitalize">
+                        <Crosshair className="h-2.5 w-2.5 shrink-0" />
+                        <span className="truncate">{hud.lockedTargetName}</span>
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Top-Center Zone Pill + Compass Strip + Compact Boss HP & Poise Break Bar */}
@@ -1518,7 +1500,11 @@ function GameViewport() {
           onRpgChange={(nextRpg, triggerPulse) => {
             setRpg(nextRpg);
             if (triggerPulse) {
-              engineRef.current?.setFountainRanks(nextRpg.fountainRanks, true);
+              engineRef.current?.setFountainRanks(
+                nextRpg.fountainRanks,
+                true,
+                nextRpg.fountainStatueLevel
+              );
             }
           }}
           onClose={() => setFountainOpen(false)}
