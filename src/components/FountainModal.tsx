@@ -152,7 +152,7 @@ export const FountainModal: React.FC<FountainModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Statue of the Seven · Kidapawan Sanctuary"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/75 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/88"
       style={{
         paddingTop: 'max(8px, env(safe-area-inset-top, 0px))',
         paddingRight: 'max(8px, env(safe-area-inset-right, 0px))',

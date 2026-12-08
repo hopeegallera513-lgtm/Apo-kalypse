@@ -28,36 +28,34 @@ interface TouchControlsProps {
   isHardLocked: boolean;
 }
 
-const RadialSweep: React.FC<{ ratio: number; color: string; strokeWidth?: number }> = ({
-  ratio,
-  color,
-  strokeWidth = 6,
-}) => {
-  const clamped = Math.max(0, Math.min(1, ratio));
-  if (clamped <= 0.005) return null;
-  const r = 50 - strokeWidth;
-  const circ = 2 * Math.PI * r;
-  const offset = circ * (1 - clamped);
-  return (
-    <svg
-      viewBox="0 0 100 100"
-      className="pointer-events-none absolute inset-0 h-full w-full -rotate-90"
-      aria-hidden="true"
-    >
-      <circle
-        cx="50"
-        cy="50"
-        r={r}
-        fill="none"
-        stroke={color}
-        strokeWidth={strokeWidth}
-        strokeDasharray={circ}
-        strokeDashoffset={offset}
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-};
+const RadialSweep = React.memo<{ ratio: number; color: string; strokeWidth?: number }>(
+  ({ ratio, color, strokeWidth = 6 }) => {
+    const clamped = Math.max(0, Math.min(1, ratio));
+    if (clamped <= 0.005) return null;
+    const r = 50 - strokeWidth;
+    const circ = 2 * Math.PI * r;
+    const offset = circ * (1 - clamped);
+    return (
+      <svg
+        viewBox="0 0 100 100"
+        className="pointer-events-none absolute inset-0 h-full w-full -rotate-90"
+        aria-hidden="true"
+      >
+        <circle
+          cx="50"
+          cy="50"
+          r={r}
+          fill="none"
+          stroke={color}
+          strokeWidth={strokeWidth}
+          strokeDasharray={circ}
+          strokeDashoffset={offset}
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
+);
 
 /** Detects whether a physical desktop keyboard/mouse is actively being used (hides keycaps on coarse touch screens). */
 function useDesktopKeyHints(): boolean {
@@ -99,7 +97,7 @@ function getUiScale(): number {
   return Math.max(0.5, Math.min(1.25, minDim * 0.0022));
 }
 
-export const TouchControls: React.FC<TouchControlsProps> = ({
+export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
   servantClass,
   element,
   onJoystickMove,
@@ -124,10 +122,11 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   isHardLocked,
 }) => {
   const leftZoneRef = useRef<HTMLDivElement | null>(null);
+  const knobRef = useRef<HTMLDivElement | null>(null);
+  const knobOffsetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const pointerIdRef = useRef<number | null>(null);
   const originRef = useRef<{ x: number; y: number } | null>(null);
   const [stickOrigin, setStickOrigin] = useState<{ left: number; bottom: number } | null>(null);
-  const [knobOffset, setKnobOffset] = useState({ x: 0, y: 0 });
   const [attackPressed, setAttackPressed] = useState(false);
   const showKeyHints = useDesktopKeyHints();
 
@@ -135,7 +134,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   const dashReady = dashCooldownRatio <= 0.01 && !isExhausted;
   const skillReady = skillCooldownRatio <= 0.01;
   const burstReady = energy >= 1;
-  const stickActive = pointerIdRef.current !== null;
+  const stickActive = stickOrigin !== null;
 
   const updateStick = (clientX: number, clientY: number) => {
     const origin = originRef.current;
@@ -148,7 +147,11 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
       dx = (dx / dist) * maxTravel;
       dy = (dy / dist) * maxTravel;
     }
-    setKnobOffset({ x: dx, y: dy });
+    knobOffsetRef.current.x = dx;
+    knobOffsetRef.current.y = dy;
+    if (knobRef.current) {
+      knobRef.current.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
+    }
     onJoystickMove(dx / maxTravel, dy / maxTravel);
   };
 
@@ -166,13 +169,13 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
 
     pointerIdRef.current = e.pointerId;
     originRef.current = { x: clampedX, y: clampedY };
+    updateStick(e.clientX, e.clientY);
     setStickOrigin({
       left: clampedX - rect.left - stickRadius,
       bottom: rect.bottom - clampedY - stickRadius,
     });
 
     e.currentTarget.setPointerCapture(e.pointerId);
-    updateStick(e.clientX, e.clientY);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -184,8 +187,12 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
     if (e.pointerId !== pointerIdRef.current) return;
     pointerIdRef.current = null;
     originRef.current = null;
+    knobOffsetRef.current.x = 0;
+    knobOffsetRef.current.y = 0;
+    if (knobRef.current) {
+      knobRef.current.style.transform = 'translate3d(0px, 0px, 0)';
+    }
     setStickOrigin(null);
-    setKnobOffset({ x: 0, y: 0 });
     onJoystickMove(0, 0);
   };
 
@@ -244,14 +251,15 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             style={{ inset: 'calc(10 * var(--tc-u))' }}
           />
           <div
-            className="pointer-events-none flex items-center justify-center rounded-full border-2 shadow-lg"
+            ref={knobRef}
+            className="pointer-events-none flex items-center justify-center rounded-full border-2 shadow-lg will-change-transform"
             style={{
               width: 'calc(44 * var(--tc-u))',
               height: 'calc(44 * var(--tc-u))',
               borderColor: elDef.color,
               backgroundColor: `${elDef.color}38`,
               boxShadow: stickActive ? `0 0 12px ${elDef.color}88` : undefined,
-              transform: `translate(${knobOffset.x}px, ${knobOffset.y}px)`,
+              transform: `translate3d(${knobOffsetRef.current.x}px, ${knobOffsetRef.current.y}px, 0)`,
             }}
           >
             <span
@@ -519,4 +527,4 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
       </div>
     </div>
   );
-};
+});

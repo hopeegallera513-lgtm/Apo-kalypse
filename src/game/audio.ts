@@ -52,6 +52,7 @@ export class SoundEngine {
   private schedulerId: number | null = null;
   private nextNoteTime = 0;
   private stepIndex = 0;
+  private lastSfxTime: Record<string, number> = {};
 
   public isMuted(): boolean {
     return this.muted;
@@ -451,15 +452,21 @@ export class SoundEngine {
     osc.stop(time + dur + 0.03);
   }
 
-  private ensureReady(): { ctx: AudioContext; out: AudioNode } | null {
+  private ensureReady(channel?: string, minGapSec = 0.028): { ctx: AudioContext; out: AudioNode } | null {
     if (this.muted) return null;
     if (!this.ctx) this.unlock();
     if (!this.ctx || this.ctx.state !== 'running') return null;
+    if (channel) {
+      const now = this.ctx.currentTime;
+      const last = this.lastSfxTime[channel] ?? -1;
+      if (now - last < minGapSec) return null;
+      this.lastSfxTime[channel] = now;
+    }
     return { ctx: this.ctx, out: this.sfxGain ?? this.ctx.destination };
   }
 
   public playSlash(chainIndex = 0): void {
-    const ready = this.ensureReady();
+    const ready = this.ensureReady('slash', 0.032);
     if (!ready || !this.noiseBuffer) return;
     const { ctx, out } = ready;
     const now = ctx.currentTime;
@@ -482,12 +489,17 @@ export class SoundEngine {
     src.connect(filter);
     filter.connect(gain);
     gain.connect(out);
+    src.onended = () => {
+      src.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    };
     src.start(now);
     src.stop(now + 0.16);
   }
 
   public playHit(heavy = false, crit = false, combo = 0): void {
-    const ready = this.ensureReady();
+    const ready = this.ensureReady(heavy || crit ? 'hitHeavy' : 'hit', 0.026);
     if (!ready) return;
     const { ctx, out } = ready;
     const now = ctx.currentTime;
@@ -504,6 +516,10 @@ export class SoundEngine {
 
     osc.connect(gain);
     gain.connect(out);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
     osc.start(now);
     osc.stop(now + 0.13);
 
@@ -521,13 +537,17 @@ export class SoundEngine {
 
       ping.connect(pg);
       pg.connect(out);
+      ping.onended = () => {
+        ping.disconnect();
+        pg.disconnect();
+      };
       ping.start(now);
       ping.stop(now + 0.13);
     }
   }
 
   public playKill(combo = 0): void {
-    const ready = this.ensureReady();
+    const ready = this.ensureReady('kill', 0.032);
     if (!ready) return;
     const { ctx, out } = ready;
     const now = ctx.currentTime;
@@ -550,6 +570,11 @@ export class SoundEngine {
     osc.connect(filter);
     filter.connect(gain);
     gain.connect(out);
+    osc.onended = () => {
+      osc.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    };
     osc.start(now);
     osc.stop(now + 0.22);
 
@@ -562,6 +587,10 @@ export class SoundEngine {
     cg.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
     chime.connect(cg);
     cg.connect(out);
+    chime.onended = () => {
+      chime.disconnect();
+      cg.disconnect();
+    };
     chime.start(now + 0.02);
     chime.stop(now + 0.2);
   }
@@ -698,7 +727,7 @@ export class SoundEngine {
   }
 
   public playPickup(): void {
-    const ready = this.ensureReady();
+    const ready = this.ensureReady('pickup', 0.045);
     if (!ready) return;
     const { ctx, out } = ready;
     const now = ctx.currentTime;
@@ -716,6 +745,10 @@ export class SoundEngine {
 
       osc.connect(gain);
       gain.connect(out);
+      osc.onended = () => {
+        osc.disconnect();
+        gain.disconnect();
+      };
       osc.start(t);
       osc.stop(t + 0.15);
     });

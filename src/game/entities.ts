@@ -12,6 +12,7 @@ import {
 import { ENEMY_TIER_MODS, EnemyTier, getGroundElevation, ZombieKind } from './constants';
 import { ElementType, ServantClass } from './loadout';
 import { colorizeGeometry, MaterialPalette, ResourceRegistry } from './materials';
+import { wasmKernels } from './wasmKernels';
 
 export interface PlayerRig {
   group: THREE.Group;
@@ -1449,6 +1450,7 @@ export interface ZombieEntity {
   head: THREE.Mesh;
   accent: THREE.Mesh;
   eliteCrown?: THREE.Group;
+  eliteCrownGem?: THREE.Mesh;
   telegraphRing: THREE.Mesh | null;
   staggerHalo: THREE.Mesh;
   flashMeshes: Array<{ mesh: THREE.Mesh; defaultMat: THREE.Material }>;
@@ -1773,6 +1775,7 @@ export function createZombieEntity(
   group.add(staggerHalo);
 
   let eliteCrown: THREE.Group | undefined;
+  let eliteCrownGem: THREE.Mesh | undefined;
   if (eliteElement && elementHex !== undefined) {
     eliteCrown = new THREE.Group();
     eliteCrown.position.set(0, headY + (isBoss ? 0.82 : 0.62), 0);
@@ -1782,9 +1785,9 @@ export function createZombieEntity(
       cache.projMats.set(elementHex, elMat);
     }
     const halo = new THREE.Mesh(cache.eliteCrownGeo, cache.goldCrownMat);
-    const gem = new THREE.Mesh(cache.orbGeoSm, elMat);
-    gem.position.y = 0.22;
-    eliteCrown.add(halo, gem);
+    eliteCrownGem = new THREE.Mesh(cache.orbGeoSm, elMat);
+    eliteCrownGem.position.y = 0.22;
+    eliteCrown.add(halo, eliteCrownGem);
     if (isBoss) eliteCrown.scale.setScalar(1.35);
     group.add(eliteCrown);
   }
@@ -1834,6 +1837,7 @@ export function createZombieEntity(
     head,
     accent,
     eliteCrown,
+    eliteCrownGem,
     telegraphRing,
     staggerHalo,
     flashMeshes: [
@@ -1872,9 +1876,150 @@ export function createZombieEntity(
 }
 
 /**
+ * Reconfigures a pooled ZombieEntity of the same `ZombieKind` in-place with zero mesh allocations.
+ */
+export function reconfigureZombieEntity(
+  z: ZombieEntity,
+  x: number,
+  posZ: number,
+  _palette: MaterialPalette,
+  registry: ResourceRegistry,
+  tier: EnemyTier = 'standard',
+  eliteElement?: ElementType,
+  elementHex?: number,
+  bossName?: string
+): void {
+  const kind = z.kind;
+  const cache = getEntityCache(registry);
+  const isBoss = kind === 'boss';
+  const isHusk = kind === 'husk' || isBoss;
+  const isBloat = kind === 'bloat';
+  const isShrieker = kind === 'shrieker';
+  const isStalker = kind === 'stalker';
+
+  const tierMod = ENEMY_TIER_MODS[tier];
+  const baseScale = tierMod.scale;
+  const headY = (isHusk ? 2.55 : isBloat ? 2.26 : isShrieker ? 2.38 : 2.02) + z.hoverOffset;
+
+  const baseStats = isStalker
+    ? { hp: 28, stagger: 28, speed: 7.6, damage: 11, radius: 0.68, scoreValue: 150, role: 'flanker' as const }
+    : isBloat
+    ? { hp: 56, stagger: 48, speed: 3.9, damage: 18, radius: 0.96, scoreValue: 240, role: 'zoner' as const }
+    : isShrieker
+    ? { hp: 40, stagger: 38, speed: 5.8, damage: 14, radius: 0.78, scoreValue: 260, role: 'controller' as const }
+    : kind === 'husk'
+    ? { hp: 105, stagger: 125, speed: 3.6, damage: 24, radius: 1.15, scoreValue: 340, role: 'bruiser' as const }
+    : isBoss
+    ? { hp: 260, stagger: 165, speed: 4.2, damage: 28, radius: 1.72, scoreValue: 1800, role: 'bruiser' as const }
+    : { hp: 34, stagger: 32, speed: 4.4, damage: 10, radius: 0.74, scoreValue: 110, role: 'rusher' as const };
+
+  const eliteMult = eliteElement && !isBoss ? 1.2 : 1.0;
+  const maxHp = Math.round(baseStats.hp * tierMod.hp * eliteMult);
+  const maxStagger = Math.round(baseStats.stagger * tierMod.stagger);
+  const speed = baseStats.speed * tierMod.speed * (eliteElement && !isBoss ? 1.08 : 1.0);
+  const damage = Math.round(baseStats.damage * tierMod.atk * (eliteElement && !isBoss ? 1.15 : 1.0));
+  const radius = baseStats.radius * (tier === 'boss' ? 1.05 : baseScale);
+  const scoreValue = Math.round(
+    baseStats.scoreValue * (tier === 'alpha' ? 1.8 : tier === 'runt' ? 0.75 : 1) * (eliteElement ? 1.4 : 1)
+  );
+
+  z.id = nextZombieId++;
+  z.tier = tier;
+  z.baseScale = baseScale;
+  z.eliteElement = eliteElement;
+  z.bossName = bossName;
+  if (z.bossChargeDir) z.bossChargeDir.set(0, 0, 1);
+  z.lungeDir.set(0, 0, 1);
+  z.bossSummonedHalf = false;
+  z.bossSkillToggle = false;
+
+  z.group.position.set(x, 0, posZ);
+  z.group.rotation.set(0, 0, 0);
+  z.group.scale.setScalar(baseScale);
+  z.torso.scale.setScalar(1);
+  z.accent.scale.setScalar(1);
+  z.head.rotation.set(0, 0, 0);
+
+  if (eliteElement && elementHex !== undefined) {
+    let elMat = cache.projMats.get(elementHex);
+    if (!elMat) {
+      elMat = registry.trackMat(new THREE.MeshBasicMaterial({ color: elementHex }));
+      cache.projMats.set(elementHex, elMat);
+    }
+    if (!z.eliteCrown) {
+      const crown = new THREE.Group();
+      crown.position.set(0, headY + (isBoss ? 0.82 : 0.62), 0);
+      const halo = new THREE.Mesh(cache.eliteCrownGeo, cache.goldCrownMat);
+      const gem = new THREE.Mesh(cache.orbGeoSm, elMat);
+      gem.position.y = 0.22;
+      crown.add(halo, gem);
+      if (isBoss) crown.scale.setScalar(1.35);
+      z.group.add(crown);
+      z.eliteCrown = crown;
+      z.eliteCrownGem = gem;
+    } else {
+      z.eliteCrown.visible = true;
+      if (z.eliteCrownGem) z.eliteCrownGem.material = elMat;
+    }
+  } else if (z.eliteCrown) {
+    z.eliteCrown.visible = false;
+  }
+
+  if (z.telegraphRing) z.telegraphRing.visible = false;
+  z.staggerHalo.visible = false;
+
+  for (let i = 0; i < z.flashMeshes.length; i++) {
+    const fm = z.flashMeshes[i];
+    fm.mesh.material = fm.defaultMat;
+  }
+
+  z.hp = maxHp;
+  z.maxHp = maxHp;
+  z.stagger = 0;
+  z.maxStagger = maxStagger;
+  z.staggerTimer = 0;
+  z.wailBuffTimer = 0;
+  z.recoveryTimer = 0;
+  z.flankSign = Math.random() < 0.5 ? -1 : 1;
+  z.flankSwitchTimer = 1.2 + Math.random() * 1.4;
+  z.speed = speed;
+  z.baseSpeed = speed;
+  z.damage = damage;
+  z.radius = radius;
+  z.scoreValue = scoreValue;
+  z.behaviorRole = baseStats.role;
+  z.state = 'wander';
+  z.wanderAngle = Math.random() * Math.PI * 2;
+  z.wanderTimer = 1 + Math.random() * 2;
+  z.attackCd = 0.35 + Math.random() * 0.4;
+  z.windupTimer = 0;
+  z.hitFlash = 0;
+  z.hitRecoilTimer = 0;
+  z.hitRecoilDir = 1;
+  z.walkPhase = Math.random() * Math.PI * 2;
+}
+
+/**
  * Distinct procedural animation per Monster Archetype + Staggered / Windup / Attack poses.
  */
-export function updateZombieAnimation(z: ZombieEntity, dt: number, moveSpd: number, elapsed: number): void {
+export function updateZombieAnimation(
+  z: ZombieEntity,
+  dt: number,
+  moveSpd: number,
+  elapsed: number,
+  skipFarLimbTrig = false
+): void {
+  if (
+    skipFarLimbTrig &&
+    z.state !== 'staggered' &&
+    z.state !== 'windup' &&
+    z.state !== 'charge' &&
+    (!z.hitRecoilTimer || z.hitRecoilTimer <= 0)
+  ) {
+    if (z.staggerHalo.visible) z.staggerHalo.visible = false;
+    if (moveSpd > 0.05) z.walkPhase += dt * moveSpd * 0.9;
+    return;
+  }
   const isBoss = z.kind === 'boss';
   const isHusk = z.kind === 'husk' || isBoss;
   const isBloat = z.kind === 'bloat';
@@ -2151,6 +2296,28 @@ export function createExpOrb(
   };
 }
 
+export function reconfigureExpOrbEntity(
+  orb: ExpOrbEntity,
+  x: number,
+  z: number,
+  value: number,
+  registry: ResourceRegistry
+): void {
+  const cache = getEntityCache(registry);
+  orb.id = nextExpOrbId++;
+  orb.x = x;
+  orb.y = 0.45;
+  orb.z = z;
+  orb.value = value;
+  orb.phase = Math.random() * Math.PI * 2;
+  orb.collected = false;
+  orb.group.position.set(x, 0.45, z);
+  orb.mesh.geometry = value >= 30 ? cache.orbGeoLg : cache.orbGeoSm;
+  orb.mesh.material =
+    value >= 30 ? cache.orbCrystalMats.high : value >= 20 ? cache.orbCrystalMats.mid : cache.orbCrystalMats.low;
+  orb.glowMesh.material = value >= 30 ? cache.orbRingMats.high : cache.orbRingMats.std;
+}
+
 export interface ProjectileEntity {
   id: number;
   group: THREE.Group;
@@ -2263,6 +2430,90 @@ export function createProjectileEntity(
   };
 }
 
+export function reconfigureProjectileEntity(
+  proj: ProjectileEntity,
+  x: number,
+  y: number,
+  z: number,
+  dirX: number,
+  dirZ: number,
+  speed: number,
+  damage: number,
+  kind: 'arrow' | 'orb' | 'wave' | 'acid' | 'bone_shard',
+  colorHex: number,
+  registry: ResourceRegistry,
+  fromEnemy = false,
+  spawnBilePool = false
+): void {
+  const cache = getEntityCache(registry);
+  let mat = cache.projMats.get(colorHex);
+  if (!mat) {
+    mat = registry.trackMat(
+      new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.92,
+      })
+    );
+    cache.projMats.set(colorHex, mat);
+  }
+
+  let geo: THREE.BufferGeometry;
+  let radius = 0.6;
+  let life = 1.2;
+  let pierceLeft = 1;
+
+  if (kind === 'arrow') {
+    geo = cache.projArrowGeo;
+    radius = 0.55;
+    life = 1.1;
+    pierceLeft = 1;
+  } else if (kind === 'wave') {
+    geo = cache.projWaveGeo;
+    radius = 1.3;
+    life = 0.65;
+    pierceLeft = 3;
+  } else if (kind === 'acid') {
+    geo = cache.projAcidGeo;
+    radius = 0.65;
+    life = 1.35;
+    pierceLeft = 1;
+  } else if (kind === 'bone_shard') {
+    geo = cache.projBoneShardGeo;
+    radius = 0.55;
+    life = 1.5;
+    pierceLeft = 1;
+  } else {
+    geo = cache.projOrbGeo;
+    radius = 0.75;
+    life = 1.3;
+    pierceLeft = 1;
+  }
+
+  proj.id = nextProjId++;
+  proj.x = x;
+  proj.y = y;
+  proj.z = z;
+  proj.vx = dirX * speed;
+  proj.vz = dirZ * speed;
+  proj.life = life;
+  proj.maxLife = life;
+  proj.radius = radius;
+  proj.damage = damage;
+  proj.pierceLeft = pierceLeft;
+  proj.hitZombieIds.clear();
+  proj.colorHex = colorHex;
+  proj.kind = kind;
+  proj.fromEnemy = fromEnemy;
+  proj.spawnBilePool = spawnBilePool;
+
+  proj.group.position.set(x, y, z);
+  proj.group.rotation.set(0, Math.atan2(dirX, dirZ), 0);
+  proj.mesh.rotation.set(0, 0, 0);
+  proj.mesh.geometry = geo;
+  proj.mesh.material = mat;
+}
+
 export interface TargetReticle {
   group: THREE.Group;
   outerRing: THREE.Mesh;
@@ -2309,125 +2560,103 @@ export function createTargetReticle(registry: ResourceRegistry): TargetReticle {
   return { group, outerRing, innerGroup, mat, setMode };
 }
 
-interface ParticleSlot {
-  active: boolean;
-  life: number;
-  maxLife: number;
-  x: number;
-  y: number;
-  z: number;
-  vx: number;
-  vy: number;
-  vz: number;
-  scale: number;
-  rx: number;
-  ry: number;
-}
-
 export class ParticlePool {
   public readonly mesh: THREE.InstancedMesh;
-  private slots: ParticleSlot[] = [];
   private readonly capacity = 140;
-  private readonly dummy = new THREE.Object3D();
+  private activeCount = 0;
   private readonly colorScratch = new THREE.Color();
 
   constructor(scene: THREE.Scene, registry: ResourceRegistry) {
     const geo = registry.trackGeo(new THREE.IcosahedronGeometry(0.22, 0));
     const mat = registry.trackMat(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshBasicMaterial({
         color: 0xffffff,
-        flatShading: true,
-        roughness: 0.65,
-        metalness: 0.05,
+        toneMapped: false,
       })
     );
     this.mesh = new THREE.InstancedMesh(geo, mat, this.capacity);
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
+
+    const colors = new Float32Array(this.capacity * 3);
+    for (let i = 0; i < colors.length; i++) colors[i] = 1;
+    this.mesh.instanceColor = new THREE.InstancedBufferAttribute(colors, 3);
+    this.mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+
+    wasmKernels.pActive.fill(0, 0, this.capacity);
+    const matOut = wasmKernels.pMatOut;
+    matOut.fill(0, 0, this.capacity * 16);
+    this.colorScratch.setHex(0x84cc16);
 
     for (let i = 0; i < this.capacity; i++) {
-      this.slots.push({
-        active: false,
-        life: 0,
-        maxLife: 0.5,
-        x: 0,
-        y: -50,
-        z: 0,
-        vx: 0,
-        vy: 0,
-        vz: 0,
-        scale: 0,
-        rx: 0,
-        ry: 0,
-      });
-      this.dummy.position.set(0, -50, 0);
-      this.dummy.scale.setScalar(0);
-      this.dummy.updateMatrix();
-      this.mesh.setMatrixAt(i, this.dummy.matrix);
-      this.mesh.setColorAt(i, this.colorScratch.setHex(0x84cc16));
+      const base = i * 16;
+      matOut[base + 13] = -50;
+      matOut[base + 15] = 1;
+      this.mesh.setColorAt(i, this.colorScratch);
     }
+    (this.mesh.instanceMatrix.array as Float32Array).set(matOut.subarray(0, this.capacity * 16));
     this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    this.mesh.instanceColor.needsUpdate = true;
     scene.add(this.mesh);
   }
 
   public burst(x: number, y: number, z: number, colorHex: number, count = 10, speed = 7): void {
     let spawned = 0;
+    const {
+      pActive,
+      pLife,
+      pMaxLife,
+      pX,
+      pY,
+      pZ,
+      pVx,
+      pVy,
+      pVz,
+      pScale,
+      pRx,
+      pRy,
+    } = wasmKernels;
+
     this.colorScratch.setHex(colorHex);
     for (let i = 0; i < this.capacity && spawned < count; i++) {
-      const s = this.slots[i];
-      if (!s.active) {
-        s.active = true;
-        s.life = 0.28 + Math.random() * 0.28;
-        s.maxLife = s.life;
-        s.x = x + (Math.random() - 0.5) * 0.5;
-        s.y = y + (Math.random() - 0.5) * 0.4;
-        s.z = z + (Math.random() - 0.5) * 0.5;
+      if (pActive[i] === 0) {
+        pActive[i] = 1;
+        this.activeCount++;
+        const life = 0.28 + Math.random() * 0.28;
+        pLife[i] = life;
+        pMaxLife[i] = life;
+        pX[i] = x + (Math.random() - 0.5) * 0.5;
+        pY[i] = y + (Math.random() - 0.5) * 0.4;
+        pZ[i] = z + (Math.random() - 0.5) * 0.5;
         const a = Math.random() * Math.PI * 2;
         const spd = (0.4 + Math.random() * 0.8) * speed;
-        s.vx = Math.cos(a) * spd;
-        s.vy = 2.5 + Math.random() * speed * 0.7;
-        s.vz = Math.sin(a) * spd;
-        s.scale = 0.65 + Math.random() * 0.85;
-        s.rx = Math.random() * 6;
-        s.ry = Math.random() * 6;
+        pVx[i] = Math.cos(a) * spd;
+        pVy[i] = 2.5 + Math.random() * speed * 0.7;
+        pVz[i] = Math.sin(a) * spd;
+        pScale[i] = 0.65 + Math.random() * 0.85;
+        pRx[i] = Math.random() * 6;
+        pRy[i] = Math.random() * 6;
         this.mesh.setColorAt(i, this.colorScratch);
         spawned++;
       }
     }
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    if (spawned > 0) {
+      this.mesh.visible = true;
+      if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    }
   }
 
   public update(dt: number): void {
-    let dirty = false;
-    for (let i = 0; i < this.capacity; i++) {
-      const s = this.slots[i];
-      if (!s.active) continue;
-      dirty = true;
-      s.life -= dt;
-      if (s.life <= 0) {
-        s.active = false;
-        this.dummy.position.set(0, -50, 0);
-        this.dummy.scale.setScalar(0);
-        this.dummy.updateMatrix();
-        this.mesh.setMatrixAt(i, this.dummy.matrix);
-        continue;
-      }
-      s.vy -= 18 * dt;
-      s.x += s.vx * dt;
-      s.y = Math.max(0.15, s.y + s.vy * dt);
-      s.z += s.vz * dt;
-      s.rx += 8 * dt;
-      s.ry += 6 * dt;
+    if (this.activeCount === 0) return;
 
-      const t = s.life / s.maxLife;
-      this.dummy.position.set(s.x, s.y, s.z);
-      this.dummy.rotation.set(s.rx, s.ry, 0);
-      this.dummy.scale.setScalar(s.scale * t);
-      this.dummy.updateMatrix();
-      this.mesh.setMatrixAt(i, this.dummy.matrix);
-    }
-    if (dirty) {
-      this.mesh.instanceMatrix.needsUpdate = true;
+    this.activeCount = wasmKernels.stepParticles(this.capacity, dt);
+    (this.mesh.instanceMatrix.array as Float32Array).set(
+      wasmKernels.pMatOut.subarray(0, this.capacity * 16)
+    );
+    this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.activeCount === 0) {
+      this.mesh.visible = false;
     }
   }
 }

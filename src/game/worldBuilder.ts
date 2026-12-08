@@ -6,7 +6,14 @@ import {
   PARK_EXIT_PORTAL,
   PlayZone,
 } from './constants';
-import { colorizeGeometry, MaterialPalette, ResourceRegistry } from './materials';
+import { applyAtmosphereGrading, colorizeGeometry, MaterialPalette, ResourceRegistry } from './materials';
+import {
+  createFireflyShaderMaterial,
+  createPlazaAuraShaderMaterial,
+  createPortalFieldShaderMaterial,
+  createWaterShaderMaterial,
+} from './shaders';
+import { wasmKernels } from './wasmKernels';
 
 export interface WorldBuildResult {
   colliders: OrientedCollider[];
@@ -19,6 +26,7 @@ export interface WorldBuildResult {
   triggerFountainPulse: (colorHex?: number) => void;
   setReturnPortalActive: (active: boolean) => void;
   setBeaconPositions: (bountyPos: [number, number] | null, eventPos: [number, number] | null) => void;
+  setPixelRatio: (dpr: number) => void;
   updateWorld: (elapsed: number, dt?: number) => void;
 }
 
@@ -143,30 +151,39 @@ export function buildKidapawanWorld(
     return (seed - 1) / 2147483646;
   };
 
-  // Shared textured architectural materials (mobile-optimized, dusk-calibrated)
-  const solarMat = registry.trackMat(
-    new THREE.MeshStandardMaterial({
-      map: makeSolarTexture(registry),
-      roughness: 0.26,
-      metalness: 0.45,
-      flatShading: true,
-    })
+  // Shared textured architectural materials (mobile-optimized, atmosphere-graded)
+  const solarMat = applyAtmosphereGrading(
+    registry.trackMat(
+      new THREE.MeshStandardMaterial({
+        map: makeSolarTexture(registry),
+        roughness: 0.26,
+        metalness: 0.45,
+        flatShading: true,
+      })
+    ),
+    palette.atmosphereUniforms
   );
-  const courtMat = registry.trackMat(
-    new THREE.MeshStandardMaterial({
-      map: makeCourtTexture(registry),
-      roughness: 0.72,
-      metalness: 0.04,
-      flatShading: true,
-    })
+  const courtMat = applyAtmosphereGrading(
+    registry.trackMat(
+      new THREE.MeshStandardMaterial({
+        map: makeCourtTexture(registry),
+        roughness: 0.72,
+        metalness: 0.04,
+        flatShading: true,
+      })
+    ),
+    palette.atmosphereUniforms
   );
-  const pavingMat = registry.trackMat(
-    new THREE.MeshStandardMaterial({
-      map: makePavingTexture(registry),
-      roughness: 0.88,
-      metalness: 0.02,
-      flatShading: true,
-    })
+  const pavingMat = applyAtmosphereGrading(
+    registry.trackMat(
+      new THREE.MeshStandardMaterial({
+        map: makePavingTexture(registry),
+        roughness: 0.88,
+        metalness: 0.02,
+        flatShading: true,
+      })
+    ),
+    palette.atmosphereUniforms
   );
 
   // Unit pyramid with 45 deg Y rotation baked in so non-uniform scaling creates crisp hip/gable roofs
@@ -664,12 +681,22 @@ export function buildKidapawanWorld(
   fountainGroup.add(fInnerPool);
 
   const fWater = new THREE.Mesh(
-    colorizeGeometry(new THREE.CylinderGeometry(8.5, 8.5, 0.14, 8), 0x38bdf8, 0.025, registry),
+    colorizeGeometry(new THREE.CylinderGeometry(8.5, 8.5, 0.14, 8), 0x0284c7, 0.025, registry),
     palette.water
   );
   fWater.position.y = 1.14;
   fWater.rotation.y = Math.PI / 8;
   fountainGroup.add(fWater);
+
+  // Shimmering animated water caustics & ripples surface shader over fountain pool
+  const waterShaderMat = registry.trackMat(createWaterShaderMaterial(0x0ea5e9, 0xe0f2fe));
+  const fWaterSurface = new THREE.Mesh(
+    registry.trackGeo(new THREE.CircleGeometry(8.45, 24).rotateX(-Math.PI / 2)),
+    waterShaderMat
+  );
+  fWaterSurface.position.y = 1.225;
+  fWaterSurface.renderOrder = 2;
+  fountainGroup.add(fWaterSurface);
 
   // Concentric Chrome Jet Rings matching HTML map
   [5.8, 3.4, 1.4].forEach((rad) => {
@@ -725,42 +752,13 @@ export function buildKidapawanWorld(
       colorizeGeometry(new THREE.RingGeometry(2.2, 2.6, 20).rotateX(-Math.PI / 2), 0xbae6fd, 0.02, registry),
       palette.water
     );
-    rMesh.position.y = 1.22;
+    rMesh.position.y = 1.23;
     fountainGroup.add(rMesh);
     rippleDiscs.push(rMesh);
   }
 
-  // Safe-zone subtle aqua energy/water aura ring around fountain
-  const plazaAuraMat = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    uniforms: {
-      uTime: { value: 0 },
-      uColor: { value: new THREE.Color(0x38bdf8) },
-    },
-    vertexShader: /* glsl */ `
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform float uTime;
-      uniform vec3 uColor;
-      varying vec2 vUv;
-      void main() {
-        vec2 centered = vUv - 0.5;
-        float dist = length(centered) * 2.0;
-        float ring = smoothstep(0.95, 0.88, dist) * smoothstep(0.55, 0.72, dist);
-        float pulse = 0.55 + 0.45 * sin(dist * 18.0 - uTime * 3.2);
-        float alpha = ring * pulse * 0.42;
-        gl_FragColor = vec4(uColor * (0.9 + 0.3 * pulse), alpha);
-      }
-    `,
-  });
-  registry.trackMat(plazaAuraMat);
+  // Safe-zone animated arcane sanctuary aura ring around fountain
+  const plazaAuraMat = registry.trackMat(createPlazaAuraShaderMaterial(0x38bdf8));
   const plazaAuraGeo = registry.trackGeo(new THREE.PlaneGeometry(25, 25, 1, 1).rotateX(-Math.PI / 2));
   const plazaAuraMesh = new THREE.Mesh(plazaAuraGeo, plazaAuraMat);
   plazaAuraMesh.position.y = 0.22;
@@ -987,12 +985,16 @@ export function buildKidapawanWorld(
   addBox(1.1, 5.2, 1.1, 0, 2.6, 4.4, 0x334155, palette.metal, { castShadow: true, parent: exitPortalGroup });
   addBox(1.3, 0.95, 10.2, 0, 5.4, 0, 0xd97706, palette.lanternGlow, { parent: exitPortalGroup });
   const exitPortalFieldMat = registry.trackMat(
+    createPortalFieldShaderMaterial(0xf59e0b, 0xfef08a, 0.78)
+  );
+  const exitPortalRingMat = registry.trackMat(
     new THREE.MeshBasicMaterial({
       color: 0xf59e0b,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.45,
       side: THREE.DoubleSide,
       depthWrite: false,
+      blending: THREE.AdditiveBlending,
     })
   );
   const exitPortalField = new THREE.Mesh(registry.trackGeo(new THREE.PlaneGeometry(7.8, 4.8)), exitPortalFieldMat);
@@ -1000,7 +1002,7 @@ export function buildKidapawanWorld(
   exitPortalField.position.set(0, 2.55, 0);
   const exitPortalFloorRing = new THREE.Mesh(
     registry.trackGeo(new THREE.RingGeometry(2.6, 3.3, 24).rotateX(-Math.PI / 2)),
-    exitPortalFieldMat
+    exitPortalRingMat
   );
   exitPortalFloorRing.position.set(0, 0.08, 0);
   exitPortalGroup.add(exitPortalField, exitPortalFloorRing);
@@ -1020,12 +1022,17 @@ export function buildKidapawanWorld(
   addBox(1.0, 4.8, 1.0, 0, 2.4, 3.6, 0x1e293b, palette.metal, { castShadow: true, parent: returnPortalGroup });
   addBox(1.2, 0.85, 8.4, 0, 4.95, 0, 0x0ea5e9, palette.water, { parent: returnPortalGroup });
   const returnPortalFieldMat = registry.trackMat(
+    createPortalFieldShaderMaterial(0x38bdf8, 0xbae6fd, 0.35)
+  );
+  returnPortalFieldMat.uniforms.uActive.value = 0.25;
+  const returnPortalRingMat = registry.trackMat(
     new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
       transparent: true,
-      opacity: 0.22,
+      opacity: 0.26,
       side: THREE.DoubleSide,
       depthWrite: false,
+      blending: THREE.AdditiveBlending,
     })
   );
   const returnPortalField = new THREE.Mesh(registry.trackGeo(new THREE.PlaneGeometry(6.4, 4.4)), returnPortalFieldMat);
@@ -1033,7 +1040,7 @@ export function buildKidapawanWorld(
   returnPortalField.position.set(0, 2.35, 0);
   const returnPortalFloorRing = new THREE.Mesh(
     registry.trackGeo(new THREE.RingGeometry(2.3, 3.0, 24).rotateX(-Math.PI / 2)),
-    returnPortalFieldMat
+    returnPortalRingMat
   );
   returnPortalFloorRing.position.set(0, 0.08, 0);
   returnPortalGroup.add(returnPortalField, returnPortalFloorRing);
@@ -1880,7 +1887,77 @@ export function buildKidapawanWorld(
     parkGroup.add(pLight);
   });
 
-  const animDummy = new THREE.Object3D();
+  // Magical Park Sanctuary Fireflies (168 GPU-animated bioluminescent particles in 1 draw call)
+  const fireflyCount = 168;
+  const ffPos = new Float32Array(fireflyCount * 3);
+  const ffColor = new Float32Array(fireflyCount * 3);
+  const ffPhase = new Float32Array(fireflyCount);
+  const ffDrift = new Float32Array(fireflyCount * 3);
+  const ffSize = new Float32Array(fireflyCount);
+  const ffTmpCol = new THREE.Color();
+  const ffPalette = [0xfde047, 0xbef264, 0xfdba74, 0x67e8f9, 0xfef08a];
+
+  for (let i = 0; i < fireflyCount; i++) {
+    let fx = 0;
+    let fy = 2.0;
+    let fz = 0;
+    let hex = ffPalette[i % ffPalette.length];
+
+    if (i < 64) {
+      // Sacred Fountain & Star Deck ring
+      const ang = (i / 64) * Math.PI * 2 + rand() * 0.4;
+      const rad = 7.5 + rand() * 17.5;
+      fx = Math.cos(ang) * rad;
+      fz = Math.sin(ang) * rad;
+      fy = 1.65 + rand() * 3.1;
+      hex = i % 3 === 0 ? 0x67e8f9 : i % 2 === 0 ? 0xfde047 : 0xbef264;
+    } else if (i < 104) {
+      // White-Rose Garden & Hedge Flowerbeds
+      if (i < 84) {
+        fx = 22 + (rand() - 0.5) * 20;
+        fz = -20 + (rand() - 0.5) * 14;
+      } else {
+        fx = -42 + (rand() - 0.5) * 8;
+        fz = (i % 2 === 0 ? 24 : -24) + (rand() - 0.5) * 18;
+      }
+      fy = 1.15 + rand() * 2.8;
+      hex = i % 4 === 0 ? 0xfdba74 : 0xfef08a;
+    } else {
+      // Park Lawns & beneath Acacia Canopies
+      fx = -46 + rand() * 94;
+      fz = -44 + rand() * 88;
+      fy = 1.1 + rand() * 4.2;
+      hex = i % 5 === 0 ? 0xa7f3d0 : i % 2 === 0 ? 0xbef264 : 0xfde047;
+    }
+
+    ffPos[i * 3] = fx;
+    ffPos[i * 3 + 1] = fy;
+    ffPos[i * 3 + 2] = fz;
+
+    ffTmpCol.setHex(hex);
+    ffColor[i * 3] = ffTmpCol.r;
+    ffColor[i * 3 + 1] = ffTmpCol.g;
+    ffColor[i * 3 + 2] = ffTmpCol.b;
+
+    ffPhase[i] = rand() * Math.PI * 2;
+    ffDrift[i * 3] = 0.45 + rand() * 0.85; // drift speed X/Z
+    ffDrift[i * 3 + 1] = 0.7 + rand() * 1.3; // bob & blink rate
+    ffDrift[i * 3 + 2] = 0.55 + rand() * 1.45; // wander radius
+    ffSize[i] = 7.0 + rand() * 6.5;
+  }
+
+  const fireflyGeo = registry.trackGeo(new THREE.BufferGeometry());
+  fireflyGeo.setAttribute('position', new THREE.BufferAttribute(ffPos, 3));
+  fireflyGeo.setAttribute('aColor', new THREE.BufferAttribute(ffColor, 3));
+  fireflyGeo.setAttribute('aPhase', new THREE.BufferAttribute(ffPhase, 1));
+  fireflyGeo.setAttribute('aDrift', new THREE.BufferAttribute(ffDrift, 3));
+  fireflyGeo.setAttribute('aSize', new THREE.BufferAttribute(ffSize, 1));
+
+  const fireflyShaderMat = registry.trackMat(createFireflyShaderMaterial(1));
+  const parkFireflies = new THREE.Points(fireflyGeo, fireflyShaderMat);
+  parkFireflies.frustumCulled = false;
+  parkFireflies.renderOrder = 4;
+  parkGroup.add(parkFireflies);
 
   function setActiveZone(zone: PlayZone): void {
     parkGroup.visible = zone === 'park_lobby';
@@ -1909,8 +1986,12 @@ export function buildKidapawanWorld(
   }
 
   function setReturnPortalActive(active: boolean): void {
-    returnPortalFieldMat.color.setHex(active ? 0x10b981 : 0x38bdf8);
-    returnPortalFieldMat.opacity = active ? 0.56 : 0.22;
+    returnPortalFieldMat.uniforms.uColor.value.setHex(active ? 0x10b981 : 0x38bdf8);
+    returnPortalFieldMat.uniforms.uSecondaryColor.value.setHex(active ? 0xa7f3d0 : 0xbae6fd);
+    returnPortalFieldMat.uniforms.uOpacity.value = active ? 0.85 : 0.35;
+    returnPortalFieldMat.uniforms.uActive.value = active ? 1.0 : 0.25;
+    returnPortalRingMat.color.setHex(active ? 0x10b981 : 0x38bdf8);
+    returnPortalRingMat.opacity = active ? 0.62 : 0.24;
     returnPortalFloorRing.scale.setScalar(active ? 1.18 : 0.92);
   }
 
@@ -1929,21 +2010,16 @@ export function buildKidapawanWorld(
     }
   }
 
+  function setPixelRatio(dpr: number): void {
+    fireflyShaderMat.uniforms.uPixelRatio.value = Math.min(2, Math.max(1, dpr));
+  }
+
   function updateWorld(elapsed: number, dt = 0.016): void {
     if (parkGroup.visible) {
-      for (let i = 0; i < dropCount; i++) {
-        const phase = (elapsed * 1.45 + i / dropCount) % 1;
-        const angle = (i / dropCount) * Math.PI * 2 + elapsed * 0.42;
-        const rad = 0.6 + phase * 4.8;
-        const arcY = 4.2 + Math.sin(phase * Math.PI) * 1.65 - phase * 1.8;
-        const s = 0.65 + Math.sin(phase * Math.PI) * 0.55;
-
-        animDummy.position.set(Math.cos(angle) * rad, Math.max(2.4, arcY), Math.sin(angle) * rad);
-        animDummy.rotation.set(elapsed * 2 + i, elapsed * 3, 0);
-        animDummy.scale.setScalar(s);
-        animDummy.updateMatrix();
-        fountainDrops.setMatrixAt(i, animDummy.matrix);
-      }
+      wasmKernels.stepFountainDrops(dropCount, elapsed);
+      (fountainDrops.instanceMatrix.array as Float32Array).set(
+        wasmKernels.fMatOut.subarray(0, dropCount * 16)
+      );
       fountainDrops.instanceMatrix.needsUpdate = true;
 
       for (let i = 0; i < rippleDiscs.length; i++) {
@@ -1953,21 +2029,10 @@ export function buildKidapawanWorld(
 
       // Orbiting Apo Shard Crystals around fountain (0, 4, 8, 12, or 16 crystals depending on tier)
       const activeShards = fountainTier * 4;
-      for (let i = 0; i < maxShardCrystals; i++) {
-        if (i < activeShards) {
-          const ang = (i / Math.max(1, activeShards)) * Math.PI * 2 + elapsed * (0.45 + fountainTier * 0.08);
-          const orbitRad = 6.4 + (i % 2) * 1.8;
-          const bobY = 2.6 + (i % 2) * 0.75 + Math.sin(elapsed * 2.4 + i) * 0.35;
-          animDummy.position.set(Math.cos(ang) * orbitRad, bobY, Math.sin(ang) * orbitRad);
-          animDummy.rotation.set(elapsed * 1.4, -ang, elapsed * 0.9);
-          animDummy.scale.setScalar(0.75 + fountainTier * 0.08);
-        } else {
-          animDummy.position.set(0, -20, 0);
-          animDummy.scale.setScalar(0.001);
-        }
-        animDummy.updateMatrix();
-        fountainShardsInst.setMatrixAt(i, animDummy.matrix);
-      }
+      wasmKernels.stepFountainShards(maxShardCrystals, activeShards, elapsed, fountainTier);
+      (fountainShardsInst.instanceMatrix.array as Float32Array).set(
+        wasmKernels.fMatOut.subarray(0, maxShardCrystals * 16)
+      );
       fountainShardsInst.instanceMatrix.needsUpdate = true;
 
       if (fountainPulseTimer > 0) {
@@ -1980,6 +2045,9 @@ export function buildKidapawanWorld(
 
       exitPortalFloorRing.scale.setScalar(0.95 + Math.sin(elapsed * 3.2) * 0.08);
       plazaAuraMat.uniforms.uTime.value = elapsed;
+      waterShaderMat.uniforms.uTime.value = elapsed;
+      exitPortalFieldMat.uniforms.uTime.value = elapsed;
+      fireflyShaderMat.uniforms.uTime.value = elapsed;
     }
 
     if (combatGroup.visible) {
@@ -1990,12 +2058,49 @@ export function buildKidapawanWorld(
         eventBeacon.ring.scale.setScalar(0.9 + Math.cos(elapsed * 4.2) * 0.16);
       }
       returnPortalFloorRing.scale.setScalar(0.96 + Math.sin(elapsed * 3.0) * 0.1);
+      returnPortalFieldMat.uniforms.uTime.value = elapsed;
     }
   }
+
+  fountainDrops.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  fountainShardsInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 
   setActiveZone('park_lobby');
   setFountainVisualTier(0);
   updateWorld(0, 0.016);
+
+  // Freeze static architectural & terrain world matrices so scene.updateMatrixWorld() skips static meshes every frame
+  const dynamicObjects = new Set<THREE.Object3D>([
+    worldGroup,
+    parkGroup,
+    combatGroup,
+    fountainDrops,
+    fountainShardsInst,
+    fCentralJet,
+    milestoneRing,
+    surgeRing,
+    exitPortalFloorRing,
+    returnPortalFloorRing,
+    parkFireflies,
+    bountyBeacon.group,
+    bountyBeacon.ring,
+    eventBeacon.group,
+    eventBeacon.ring,
+    ...rippleDiscs,
+    ...lods,
+  ]);
+  for (let i = 0; i < lods.length; i++) {
+    for (let c = 0; c < lods[i].children.length; c++) {
+      dynamicObjects.add(lods[i].children[c]);
+    }
+  }
+  worldGroup.updateMatrixWorld(true);
+  worldGroup.traverse((obj) => {
+    if (!dynamicObjects.has(obj)) {
+      obj.updateMatrix();
+      obj.matrixAutoUpdate = false;
+    }
+  });
 
   return {
     colliders: lobbyColliders,
@@ -2008,6 +2113,7 @@ export function buildKidapawanWorld(
     triggerFountainPulse,
     setReturnPortalActive,
     setBeaconPositions,
+    setPixelRatio,
     updateWorld,
   };
 }

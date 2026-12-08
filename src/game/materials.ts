@@ -121,7 +121,49 @@ export function colorizeGeometry(
   return nonIdx;
 }
 
+export interface AtmosphereShaderUniforms {
+  uBattleMix: { value: number };
+}
+
+/**
+ * Extends MeshStandardMaterial once via onBeforeCompile with a shared uniform:
+ * - Inside Park (uBattleMix = 0): slight vibrance & saturation lift + warm magical clarity.
+ * - Battle Mode / Outside Park (uBattleMix = 1): darkened nocturnal contrast so VFX & lamps pop.
+ */
+export function applyAtmosphereGrading<T extends THREE.MeshStandardMaterial>(
+  mat: T,
+  uniforms: AtmosphereShaderUniforms
+): T {
+  mat.customProgramCacheKey = () => 'kidapawan-atmo-grade-v1';
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uBattleMix = uniforms.uBattleMix;
+    shader.fragmentShader =
+      'uniform float uBattleMix;\n' +
+      shader.fragmentShader.replace(
+        '#include <tonemapping_fragment>',
+        `
+        {
+          vec3 graded = gl_FragColor.rgb;
+          float luma = dot(graded, vec3(0.2126, 0.7152, 0.0722));
+          float maxC = max(graded.r, max(graded.g, graded.b));
+          float minC = min(graded.r, min(graded.g, graded.b));
+          float satAmt = (maxC - minC) / max(maxC, 0.001);
+          float parkSatBoost = 1.12 + (1.0 - clamp(satAmt, 0.0, 1.0)) * 0.22;
+          float targetSat = mix(parkSatBoost, 0.92, uBattleMix);
+          graded = max(vec3(0.0), mix(vec3(luma), graded, targetSat));
+          vec3 parkTint = graded * vec3(1.03, 1.02, 1.06);
+          vec3 battleTint = graded * vec3(0.58, 0.61, 0.76);
+          gl_FragColor.rgb = mix(parkTint, battleTint, uBattleMix);
+        }
+        #include <tonemapping_fragment>
+        `
+      );
+  };
+  return mat;
+}
+
 export interface MaterialPalette {
+  atmosphereUniforms: AtmosphereShaderUniforms;
   matte: THREE.MeshStandardMaterial;
   cloth: THREE.MeshStandardMaterial;
   stone: THREE.MeshStandardMaterial;
@@ -140,64 +182,86 @@ export interface MaterialPalette {
 }
 
 export function createMaterialPalette(registry: ResourceRegistry): MaterialPalette {
+  const atmosphereUniforms: AtmosphereShaderUniforms = {
+    uBattleMix: { value: 0.0 },
+  };
+
   // Smooth stylized clay/wood/skin finish
-  const matte = registry.trackMat(
-    new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      flatShading: true,
-      roughness: 0.78,
-      metalness: 0.03,
-    })
+  const matte = applyAtmosphereGrading(
+    registry.trackMat(
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        flatShading: true,
+        roughness: 0.78,
+        metalness: 0.03,
+      })
+    ),
+    atmosphereUniforms
   );
 
   // Matte fabric for character tunics, hoodies, and awnings
-  const cloth = registry.trackMat(
-    new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      flatShading: true,
-      roughness: 0.88,
-      metalness: 0.01,
-    })
+  const cloth = applyAtmosphereGrading(
+    registry.trackMat(
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        flatShading: true,
+        roughness: 0.88,
+        metalness: 0.01,
+      })
+    ),
+    atmosphereUniforms
   );
 
   // Earth, sandstone, concrete & rock strata with warm dusk tinting
-  const stone = registry.trackMat(
-    new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      flatShading: true,
-      roughness: 0.92,
-      metalness: 0.02,
-    })
+  const stone = applyAtmosphereGrading(
+    registry.trackMat(
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        flatShading: true,
+        roughness: 0.92,
+        metalness: 0.02,
+      })
+    ),
+    atmosphereUniforms
   );
 
   // Crisp low-poly foliage canopies (pine greens, acacias, bushes)
-  const foliage = registry.trackMat(
-    new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      flatShading: true,
-      roughness: 0.82,
-      metalness: 0.02,
-    })
+  const foliage = applyAtmosphereGrading(
+    registry.trackMat(
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        flatShading: true,
+        roughness: 0.82,
+        metalness: 0.02,
+      })
+    ),
+    atmosphereUniforms
   );
 
   // Stylized low-poly pink fantasy/cherry blossom tree canopy
-  const blossomFoliage = registry.trackMat(
-    new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      flatShading: true,
-      roughness: 0.72,
-      metalness: 0.01,
-    })
+  const blossomFoliage = applyAtmosphereGrading(
+    registry.trackMat(
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        flatShading: true,
+        roughness: 0.72,
+        metalness: 0.01,
+      })
+    ),
+    atmosphereUniforms
   );
 
   // Metallic trims, blades, lampposts & vehicle details
-  const metal = registry.trackMat(
-    new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      flatShading: true,
-      roughness: 0.36,
-      metalness: 0.42,
-    })
+  const metal = applyAtmosphereGrading(
+    registry.trackMat(
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        flatShading: true,
+        roughness: 0.36,
+        metalness: 0.42,
+      })
+    ),
+    atmosphereUniforms
   );
 
   // Clean turquoise-blue reflective fountain water
@@ -208,7 +272,7 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
       roughness: 0.1,
       metalness: 0.35,
       emissive: new THREE.Color(0x0284c7),
-      emissiveIntensity: 0.2,
+      emissiveIntensity: 0.25,
     })
   );
 
@@ -247,16 +311,19 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
     })
   );
 
-  const roadMarking = registry.trackMat(
-    new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      flatShading: true,
-      roughness: 0.84,
-      metalness: 0.02,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    })
+  const roadMarking = applyAtmosphereGrading(
+    registry.trackMat(
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        flatShading: true,
+        roughness: 0.84,
+        metalness: 0.02,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      })
+    ),
+    atmosphereUniforms
   );
 
   const hitFlash = registry.trackMat(
@@ -309,6 +376,7 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
   shadowGeo.rotateX(-Math.PI / 2);
 
   return {
+    atmosphereUniforms,
     matte,
     cloth,
     stone,

@@ -846,6 +846,28 @@ function GameViewport() {
     setAccessibility({ shakeStrength: fresh.shakeStrength, reducedMotion: fresh.reducedMotion });
   };
 
+  const handleJoystickMove = useCallback((nx: number, ny: number) => {
+    engineRef.current?.setJoystick(nx, ny);
+  }, []);
+  const handleAttackHeldChange = useCallback((held: boolean) => {
+    engineRef.current?.setAttackHeld(held);
+  }, []);
+  const handleDash = useCallback(() => {
+    engineRef.current?.triggerDash();
+  }, []);
+  const handleSkill = useCallback(() => {
+    engineRef.current?.triggerSkill();
+  }, []);
+  const handleBurst = useCallback(() => {
+    engineRef.current?.triggerBurst();
+  }, []);
+  const handleToggleLock = useCallback(() => {
+    engineRef.current?.toggleLockOn();
+  }, []);
+  const handleInteract = useCallback(() => {
+    engineRef.current?.triggerInteract();
+  }, []);
+
   const openRef = useRef(openMenu);
   openRef.current = openMenu;
   const closeRef = useRef(closeMenu);
@@ -1153,7 +1175,7 @@ function GameViewport() {
         >
           <div className="flex items-start justify-between gap-2">
             {/* Top-Left Compact Status Cluster (Wave + Collapsible Resource Drawer) */}
-            <div className="pointer-events-auto w-44 rounded-xl border border-stone-700/75 bg-stone-950/88 px-2.5 py-1.5 text-stone-100 shadow-lg backdrop-blur-sm sm:w-52">
+            <div className="pointer-events-auto w-44 rounded-xl border border-stone-700/75 bg-stone-950/92 px-2.5 py-1.5 text-stone-100 shadow-lg sm:w-52">
               {/* Row 1: Class, Wave, Remaining Count & Collapsible Drawer Toggle */}
               <div className="flex items-center justify-between gap-1">
                 <div className="flex min-w-0 items-center gap-1.5">
@@ -1332,7 +1354,7 @@ function GameViewport() {
                   type="button"
                   onClick={() => openMenu('character')}
                   aria-label="Gear & Inventory"
-                  className="relative flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border border-stone-700/85 bg-stone-950/90 px-2.5 text-xs font-bold text-stone-200 shadow-md backdrop-blur-sm hover:border-amber-400/60 hover:bg-stone-800 active:scale-95 whitespace-nowrap"
+                  className="relative flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border border-stone-700/85 bg-stone-950/92 px-2.5 text-xs font-bold text-stone-200 shadow-md hover:border-amber-400/60 hover:bg-stone-800 active:scale-95 whitespace-nowrap"
                 >
                   <Backpack className="h-4 w-4 text-sky-300" />
                   <span className="hidden md:inline">Gear</span>
@@ -1347,7 +1369,7 @@ function GameViewport() {
                     setBountyOpen(true);
                   }}
                   aria-label="Bounties & Quests"
-                  className="relative flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border border-amber-400/45 bg-stone-950/90 px-2.5 text-xs font-bold text-amber-200 shadow-md backdrop-blur-sm hover:border-amber-400 hover:bg-stone-800 active:scale-95 whitespace-nowrap"
+                  className="relative flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border border-amber-400/45 bg-stone-950/92 px-2.5 text-xs font-bold text-amber-200 shadow-md hover:border-amber-400 hover:bg-stone-800 active:scale-95 whitespace-nowrap"
                 >
                   <Compass className="h-4 w-4 text-amber-300" />
                   <span className="hidden md:inline">Bounties</span>
@@ -1365,7 +1387,7 @@ function GameViewport() {
                     phase === 'paused' ? engineRef.current?.resumeGame() : engineRef.current?.pauseGame()
                   }
                   aria-label={phase === 'paused' ? 'Resume Game' : 'Pause & Settings'}
-                  className="relative flex h-11 w-11 items-center justify-center rounded-xl border border-stone-700/85 bg-stone-950/90 text-stone-200 shadow-md backdrop-blur-sm hover:bg-stone-800 active:scale-95"
+                  className="relative flex h-11 w-11 items-center justify-center rounded-xl border border-stone-700/85 bg-stone-950/92 text-stone-200 shadow-md hover:bg-stone-800 active:scale-95"
                 >
                   {phase === 'paused' ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
                 </button>
@@ -1561,13 +1583,13 @@ function GameViewport() {
         <TouchControls
           servantClass={activeLoadout.servantClass}
           element={activeLoadout.element}
-          onJoystickMove={(nx, ny) => engineRef.current?.setJoystick(nx, ny)}
-          onAttackHeldChange={(held) => engineRef.current?.setAttackHeld(held)}
-          onDash={() => engineRef.current?.triggerDash()}
-          onSkill={() => engineRef.current?.triggerSkill()}
-          onBurst={() => engineRef.current?.triggerBurst()}
-          onToggleLock={() => engineRef.current?.toggleLockOn()}
-          onInteract={() => engineRef.current?.triggerInteract()}
+          onJoystickMove={handleJoystickMove}
+          onAttackHeldChange={handleAttackHeldChange}
+          onDash={handleDash}
+          onSkill={handleSkill}
+          onBurst={handleBurst}
+          onToggleLock={handleToggleLock}
+          onInteract={handleInteract}
           dashCooldownRatio={hud.dashCooldownRatio}
           dashCooldownSec={hud.dashCooldownSec}
           skillCooldownRatio={hud.skillCooldownRatio}
