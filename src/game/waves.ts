@@ -23,16 +23,25 @@ export interface WaveRewardGrant {
 
 export type BountyTier = 'standard' | 'veteran' | 'apex';
 export type BountyKind = 'elimination' | 'landmark_hold' | 'apex_hunt';
+export type CommissionObjective =
+  | 'sector_kills'
+  | 'perfect_dashes'
+  | 'combo_mastery'
+  | 'elite_execution';
 
 export interface DistrictBountyDef {
   id: string;
+  waveNumber?: number;
   title: string;
   landmark: string;
   tier: BountyTier;
   kind: BountyKind;
+  objective: CommissionObjective;
   targetX: number;
   targetZ: number;
   targetCount: number;
+  endowedStart: number;
+  hasMysteryCache?: boolean;
   description: string;
   rewardApoShards: number;
   rewardRadiantShards: number;
@@ -68,6 +77,9 @@ export interface ActiveWorldEventState {
   completed: boolean;
 }
 
+// Global +40% enemy difficulty multiplier (survivability, lethality, poise resistance)
+export const ENEMY_DIFFICULTY_MULT = 1.4;
+
 export function getWaveDifficultyProfile(wave: number): WaveDifficultyProfile {
   const w = Math.max(1, Math.floor(wave));
   const isBossWave = w === 5 || w === 10 || w === 15 || (w >= 16 && w % 4 === 0);
@@ -78,10 +90,10 @@ export function getWaveDifficultyProfile(wave: number): WaveDifficultyProfile {
   else if (w >= 7) tierLabel = 'Mutated Surge';
   else if (w >= 4) tierLabel = 'Street Escalation';
 
-  const hpMult = 1 + (w - 1) * 0.22 + Math.max(0, w - 10) * 0.14;
-  const damageMult = 1 + (w - 1) * 0.12 + Math.max(0, w - 10) * 0.06;
-  const speedMult = Math.min(1.38, 1 + Math.max(0, w - 3) * 0.025);
-  const poiseMult = 1 + Math.max(0, w - 3) * 0.12;
+  const hpMult = (1 + (w - 1) * 0.22 + Math.max(0, w - 10) * 0.14) * ENEMY_DIFFICULTY_MULT * 2.0;
+  const damageMult = (1 + (w - 1) * 0.12 + Math.max(0, w - 10) * 0.06) * ENEMY_DIFFICULTY_MULT;
+  const speedMult = Math.min(1.46, 1.06 + Math.max(0, w - 3) * 0.028);
+  const poiseMult = (1 + Math.max(0, w - 3) * 0.12) * ENEMY_DIFFICULTY_MULT;
 
   return {
     wave: w,
@@ -297,104 +309,128 @@ export function claimWaveRewardOnce(
   };
 }
 
-export const DISTRICT_BOUNTIES: DistrictBountyDef[] = [
-  {
-    id: 'bounty_city_hall',
-    title: 'City Hall Steps Sweep',
-    landmark: 'City Hall Compound',
+export interface KidapawanSector {
+  id: string;
+  landmark: string;
+  x: number;
+  z: number;
+}
+
+export const KIDAPAWAN_SECTORS: KidapawanSector[] = [
+  { id: 'city_hall', landmark: 'City Hall Compound', x: 94, z: 56 },
+  { id: 'police', landmark: 'City Police Station', x: 98, z: 108 },
+  { id: 'gym', landmark: 'City Gymnasium', x: 46, z: 104 },
+  { id: 'pilot_oval', landmark: 'Pilot School Oval', x: 38, z: 200 },
+  { id: 'cmc', landmark: 'Central Mindanao Colleges', x: 68, z: -112 },
+  { id: 'overpass', landmark: 'Quezon Blvd Overpass', x: -68, z: 146 },
+];
+
+/**
+ * Generates 3 wave-scoped Commissions (Vanguard / Tactical / Apex) calibrated to the current wave.
+ * Applies the Endowed Progress Effect on the Vanguard contract so players start with momentum.
+ */
+export function generateWaveCommissions(wave: number, rerollCount = 0): DistrictBountyDef[] {
+  const w = Math.max(1, Math.floor(wave));
+  const profile = getWaveDifficultyProfile(w);
+  const seed = w * 7 + rerollCount * 3;
+  const sA = KIDAPAWAN_SECTORS[seed % KIDAPAWAN_SECTORS.length];
+  const sB = KIDAPAWAN_SECTORS[(seed + 2) % KIDAPAWAN_SECTORS.length];
+  const sC = KIDAPAWAN_SECTORS[(seed + 4) % KIDAPAWAN_SECTORS.length];
+
+  const vanguardTarget = Math.min(14, 5 + Math.floor(w * 0.55));
+  const dashTarget = w >= 8 ? 3 : w >= 4 ? 2 : 1;
+  const comboTarget = Math.min(20, 6 + w * 2);
+  const useDashSkill = (w + rerollCount) % 2 === 1;
+  const apexTarget = Math.min(18, 6 + Math.floor(w * 0.7));
+
+  const vanguard: DistrictBountyDef = {
+    id: `comm_w${w}_r${rerollCount}_vanguard`,
+    waveNumber: w,
+    title: `W${w} · ${sA.landmark.split(' ')[0]} Sweep`,
+    landmark: sA.landmark,
     tier: 'standard',
     kind: 'elimination',
-    targetX: 94,
-    targetZ: 56,
-    targetCount: 12,
-    description: 'Eliminate 12 zombies around the City Hall Compound forecourt.',
-    rewardApoShards: 3,
+    objective: 'sector_kills',
+    targetX: sA.x,
+    targetZ: sA.z,
+    targetCount: vanguardTarget,
+    endowedStart: 1, // Endowed Progress head-start (1/N pre-filled)
+    hasMysteryCache: false,
+    description: `Purge ${vanguardTarget} infected in Wave ${w}. Kills near ${sA.landmark} count +2.`,
+    rewardApoShards: 2 + Math.floor(w * 0.4),
     rewardRadiantShards: 0,
-    rewardReforgeCores: 2,
-    rewardAwakeningShards: 1,
-    rewardMasteryXp: 45,
-  },
-  {
-    id: 'bounty_police_hold',
-    title: 'Police Perimeter Hold',
-    landmark: 'City Police Station',
-    tier: 'standard',
-    kind: 'landmark_hold',
-    targetX: 98,
-    targetZ: 108,
-    targetCount: 14,
-    description: 'Defeat 14 infected near the City Police Station sector.',
-    rewardApoShards: 4,
-    rewardRadiantShards: 0,
-    rewardReforgeCores: 2,
-    rewardAwakeningShards: 1,
-    rewardMasteryXp: 55,
-  },
-  {
-    id: 'bounty_gym_courtyard',
-    title: 'Gymnasium Surge Clear',
-    landmark: 'City Gymnasium',
-    tier: 'veteran',
-    kind: 'elimination',
-    targetX: 46,
-    targetZ: 104,
-    targetCount: 18,
-    description: 'Purge 18 zombies around the City Gymnasium & Multi-Court.',
-    rewardApoShards: 5,
-    rewardRadiantShards: 1,
-    rewardReforgeCores: 3,
-    rewardAwakeningShards: 2,
-    rewardMasteryXp: 75,
-  },
-  {
-    id: 'bounty_pilot_oval',
-    title: 'Pilot Oval Beacon Defense',
-    landmark: 'Pilot School Oval',
-    tier: 'veteran',
-    kind: 'landmark_hold',
-    targetX: 38,
-    targetZ: 200,
-    targetCount: 20,
-    description: 'Clear 20 infected across the Pilot Elementary School Oval.',
-    rewardApoShards: 6,
-    rewardRadiantShards: 1,
-    rewardReforgeCores: 3,
-    rewardAwakeningShards: 2,
-    rewardMasteryXp: 85,
-  },
-  {
-    id: 'bounty_cmc_campus',
-    title: 'CMC Dusk Watch',
-    landmark: 'Central Mindanao Colleges',
-    tier: 'veteran',
-    kind: 'elimination',
-    targetX: 68,
-    targetZ: -112,
-    targetCount: 18,
-    description: 'Eliminate 18 infected stalking Central Mindanao Colleges.',
-    rewardApoShards: 6,
-    rewardRadiantShards: 1,
-    rewardReforgeCores: 4,
-    rewardAwakeningShards: 2,
-    rewardMasteryXp: 90,
-  },
-  {
-    id: 'bounty_overpass_apex',
-    title: 'Overpass Apex Hunt',
-    landmark: 'Quezon Blvd Overpass',
+    rewardReforgeCores: 1 + (w >= 6 ? 1 : 0),
+    rewardAwakeningShards: w >= 5 ? 1 : 0,
+    rewardMasteryXp: 40 + w * 6,
+  };
+
+  const tactical: DistrictBountyDef = useDashSkill
+    ? {
+        id: `comm_w${w}_r${rerollCount}_dash`,
+        waveNumber: w,
+        title: `W${w} · Phantom Reflex`,
+        landmark: sB.landmark,
+        tier: 'veteran',
+        kind: 'landmark_hold',
+        objective: 'perfect_dashes',
+        targetX: sB.x,
+        targetZ: sB.z,
+        targetCount: dashTarget,
+        endowedStart: 0,
+        hasMysteryCache: false,
+        description: `Trigger ${dashTarget} Perfect Dash${dashTarget > 1 ? 'es' : ''} during Wave ${w}.`,
+        rewardApoShards: 3 + Math.floor(w * 0.45),
+        rewardRadiantShards: w >= 6 ? 1 : 0,
+        rewardReforgeCores: 2 + (w >= 8 ? 1 : 0),
+        rewardAwakeningShards: 1,
+        rewardMasteryXp: 55 + w * 7,
+      }
+    : {
+        id: `comm_w${w}_r${rerollCount}_combo`,
+        waveNumber: w,
+        title: `W${w} · Style Blitz`,
+        landmark: sB.landmark,
+        tier: 'veteran',
+        kind: 'landmark_hold',
+        objective: 'combo_mastery',
+        targetX: sB.x,
+        targetZ: sB.z,
+        targetCount: comboTarget,
+        endowedStart: 0,
+        hasMysteryCache: false,
+        description: `Reach a ${comboTarget}-Hit Combo chain during Wave ${w}.`,
+        rewardApoShards: 3 + Math.floor(w * 0.45),
+        rewardRadiantShards: w >= 6 ? 1 : 0,
+        rewardReforgeCores: 2 + (w >= 8 ? 1 : 0),
+        rewardAwakeningShards: 1,
+        rewardMasteryXp: 55 + w * 7,
+      };
+
+  const apex: DistrictBountyDef = {
+    id: `comm_w${w}_r${rerollCount}_apex`,
+    waveNumber: w,
+    title: profile.isBossWave ? `W${w} · Warden Execution` : `W${w} · ${sC.landmark.split(' ')[0]} Apex Hunt`,
+    landmark: sC.landmark,
     tier: 'apex',
     kind: 'apex_hunt',
-    targetX: -68,
-    targetZ: 146,
-    targetCount: 24,
-    description: 'Slay 24 mutated infected & elites near the Quezon Blvd Overpass.',
-    rewardApoShards: 8,
-    rewardRadiantShards: 2,
-    rewardReforgeCores: 5,
-    rewardAwakeningShards: 3,
-    rewardMasteryXp: 130,
-  },
-];
+    objective: 'elite_execution',
+    targetX: sC.x,
+    targetZ: sC.z,
+    targetCount: apexTarget,
+    endowedStart: 0,
+    hasMysteryCache: true, // Variable Reward Cache on completion
+    description: `Score ${apexTarget} pursuit points in Wave ${w}. Elites/Bosses grant +3, ${sC.landmark} kills +2. Includes Mystery Cache!`,
+    rewardApoShards: 4 + Math.floor(w * 0.6),
+    rewardRadiantShards: w >= 4 ? (profile.isBossWave ? 2 : 1) : 0,
+    rewardReforgeCores: 2 + (w >= 5 ? 1 : 0),
+    rewardAwakeningShards: w >= 4 ? 2 : 1,
+    rewardMasteryXp: 75 + w * 10,
+  };
+
+  return [vanguard, tactical, apex];
+}
+
+export const DISTRICT_BOUNTIES: DistrictBountyDef[] = generateWaveCommissions(1, 0);
 
 export const WORLD_EVENTS: WorldEventDef[] = [
   {

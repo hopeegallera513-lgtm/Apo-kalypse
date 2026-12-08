@@ -192,12 +192,12 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
               <ClassEmblem servantClass={id} className="h-3.5 w-3.5" />
             </span>
           </div>
-          <div className="relative z-10 min-h-0 w-full flex-1 overflow-hidden">
+          <div className="relative z-10 flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden">
             <img
               src={`/portraits/${id}.png`}
               alt={c.name}
               draggable={false}
-              className="h-full w-full object-contain object-bottom drop-shadow-[0_6px_12px_rgba(0,0,0,0.85)] transition-transform duration-300 group-hover:scale-[1.05]"
+              className="max-h-full max-w-full object-contain object-bottom drop-shadow-[0_6px_12px_rgba(0,0,0,0.85)] transition-transform duration-300 group-hover:scale-[1.05]"
             />
           </div>
         </div>
@@ -215,7 +215,7 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
   };
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between gap-1.5 p-2 sm:gap-2.5 sm:p-4">
+    <div className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between gap-1.5 hud-safe-inset sm:gap-2.5">
       {/* Top Perimeter Bar: Cloud Account + Audio Mute */}
       <div className="relative z-40 flex items-center justify-between gap-2">
         <div className="pointer-events-auto flex items-center gap-2">
@@ -268,7 +268,7 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
         <>
           <div className="pointer-events-none flex min-h-0 flex-1 items-center justify-between gap-2 sm:gap-4">
             {/* Left Flanking Wing */}
-            <div className="grid h-full max-h-[520px] w-[31%] max-w-[370px] min-w-[200px] grid-cols-2 grid-rows-2 gap-1.5 sm:gap-2.5">
+            <div className="grid h-full max-h-[520px] w-[31%] max-w-[370px] min-w-[160px] grid-cols-2 grid-rows-2 gap-1.5 sm:gap-2.5">
               {LEFT_CLASSES.map((id) => renderPedestalCard(id))}
             </div>
 
@@ -322,7 +322,7 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
             </div>
 
             {/* Right Flanking Wing */}
-            <div className="grid h-full max-h-[520px] w-[31%] max-w-[370px] min-w-[200px] grid-cols-2 grid-rows-2 gap-1.5 sm:gap-2.5">
+            <div className="grid h-full max-h-[520px] w-[31%] max-w-[370px] min-w-[160px] grid-cols-2 grid-rows-2 gap-1.5 sm:gap-2.5">
               {RIGHT_CLASSES.map((id) => renderPedestalCard(id))}
 
               <button

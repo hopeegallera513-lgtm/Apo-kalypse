@@ -1,23 +1,46 @@
 import React, { useState } from 'react';
-import { Award, CheckCircle2, Compass, Crown, MapPin, ScrollText, Sparkles, X } from 'lucide-react';
+import {
+  Award,
+  CheckCircle2,
+  Compass,
+  Crown,
+  Flame,
+  Gift,
+  RefreshCw,
+  ScrollText,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { PlayZone } from '../game/fountain';
 import {
-  ACHIEVEMENTS,
+  LootToastItem,
   MASTERY_MAX_RANK,
+  MILESTONE_CHAINS,
   RpgState,
   claimAchievement,
   claimAllDailyQuests,
+  claimAllReadyMilestones,
+  claimDailyChest,
+  getActiveMilestoneTrackViews,
+  getDailyStreak,
+  isDailyChestClaimed,
   masteryXpForNext,
 } from '../game/rpg';
-import { ActiveBountyState, DISTRICT_BOUNTIES, DistrictBountyDef } from '../game/waves';
+import { ActiveBountyState, DistrictBountyDef } from '../game/waves';
 import { ItemArtwork } from './ItemArtwork';
 
 interface BountyBoardModalProps {
   rpg: RpgState;
   activeZone: PlayZone;
+  currentWave: number;
+  waveCommissions: DistrictBountyDef[];
+  commissionStreak: number;
+  rerollsRemaining: number;
   activeBounty: ActiveBountyState | null;
   onSelectBounty: (def: DistrictBountyDef) => void;
+  onRerollCommissions: () => void;
   onClaimBounty: () => void;
+  onPushToast: (toast: LootToastItem) => void;
   onRpgChange: (next: RpgState) => void;
   onClose: () => void;
 }
@@ -27,44 +50,69 @@ type BoardTab = 'bounties' | 'quests' | 'achievements';
 export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
   rpg,
   activeZone,
+  currentWave,
+  waveCommissions,
+  commissionStreak,
+  rerollsRemaining,
   activeBounty,
   onSelectBounty,
+  onRerollCommissions,
   onClaimBounty,
+  onPushToast,
   onRpgChange,
   onClose,
 }) => {
   const [tab, setTab] = useState<BoardTab>('bounties');
 
   const claimableDailyCount = rpg.dailyQuests.filter((q) => !q.claimed && q.progress >= q.target).length;
+  const completedDailyCount = rpg.dailyQuests.filter((q) => q.progress >= q.target).length;
+  const chest2Claimed = isDailyChestClaimed(rpg, 2);
+  const chest4Claimed = isDailyChestClaimed(rpg, 4);
+  const dailyStreak = getDailyStreak(rpg);
+
+  const milestoneViews = getActiveMilestoneTrackViews(rpg);
+  const readyMilestoneCount = milestoneViews.filter((m) => m.ready).length;
+  const totalTiersCount = MILESTONE_CHAINS.reduce((acc, c) => acc + c.tiers.length, 0);
+  const claimedTiersCount = MILESTONE_CHAINS.reduce(
+    (acc, c) => acc + c.tiers.filter((t) => rpg.achievements[t.id]?.claimed).length,
+    0
+  );
+
   const masteryNeed = masteryXpForNext(rpg.masteryRank);
   const masteryPct =
     rpg.masteryRank >= MASTERY_MAX_RANK
       ? 100
       : Math.min(100, Math.round((rpg.masteryXp / Math.max(1, masteryNeed)) * 100));
 
+  const nextStreakBonus = commissionStreak >= 1 ? Math.min(3, commissionStreak) : 0;
+
   return (
     <div
       onPointerDown={(e) => e.stopPropagation()}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/82 p-3 sm:p-5"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/82 modal-safe-inset"
     >
-      <div className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-amber-400/40 bg-stone-950/96 text-stone-100 shadow-2xl">
-        {/* Header + Mastery Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-800 px-4 py-3 sm:px-5">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-amber-400/45 bg-amber-500/15 text-amber-300">
-              <Compass className="h-5 w-5" />
+      <div className="flex max-h-[88dvh] w-full max-w-[min(92vw,52rem)] flex-col overflow-hidden rounded-2xl border border-amber-400/35 bg-stone-950/96 text-stone-100 shadow-2xl">
+        {/* Compact Sticky Header */}
+        <div className="flex items-center justify-between gap-3 border-b border-stone-800 px-4 py-2.5 sm:px-5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-400/40 bg-amber-500/15 text-amber-300">
+              <Compass className="h-4.5 w-4.5" />
             </div>
-            <div>
-              <h2 className="font-display text-base font-extrabold tracking-wide text-stone-50 sm:text-lg">
-                Kidapawan Operations &amp; Mastery
+            <div className="min-w-0">
+              <h2 className="font-display truncate text-sm font-extrabold tracking-wide text-stone-50 sm:text-base">
+                Kidapawan Commissions &amp; Milestones
               </h2>
-              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-stone-400">
-                <span className="font-mono-num font-bold text-amber-300">
-                  Mastery Rank {rpg.masteryRank}/{MASTERY_MAX_RANK}
+              <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-stone-400 font-mono-num">
+                <span className="font-bold text-amber-300">
+                  Mastery {rpg.masteryRank}/{MASTERY_MAX_RANK}
                 </span>
-                <span>·</span>
-                <span className="font-mono-num">
-                  +{(rpg.masteryRank - 1) * 1.5}% ATK/HP · +{(rpg.masteryRank - 1) * 2}% EXP Gain
+                <span aria-hidden="true">·</span>
+                <span>
+                  +{(rpg.masteryRank - 1) * 1.5}% ATK/HP · +{(rpg.masteryRank - 1) * 2}% EXP
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="text-sky-300">
+                  {rpg.masteryRank >= MASTERY_MAX_RANK ? 'MAX' : `${rpg.masteryXp}/${masteryNeed} MXP`}
                 </span>
               </div>
             </div>
@@ -73,154 +121,207 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close Operations Board"
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-stone-700 bg-stone-900 text-stone-200 hover:bg-stone-800 active:scale-95"
+            aria-label="Close Commissions Board"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-stone-700 bg-stone-900 text-stone-200 hover:bg-stone-800 active:scale-95"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        {/* Mastery Progress Bar */}
-        <div className="border-b border-stone-800 bg-stone-900/60 px-4 py-2 sm:px-5">
-          <div className="mb-1 flex items-center justify-between text-[10px] font-bold text-stone-300">
-            <span>ACCOUNT MASTERY PROGRESS</span>
-            <span className="font-mono-num text-amber-300">
-              {rpg.masteryRank >= MASTERY_MAX_RANK ? 'MAX RANK' : `${rpg.masteryXp} / ${masteryNeed} MXP`}
-            </span>
-          </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-stone-800">
-            <div className="h-full bg-amber-400 transition-all" style={{ width: `${masteryPct}%` }} />
-          </div>
+        {/* Hairline Mastery Bar */}
+        <div className="h-1 w-full bg-stone-900">
+          <div className="h-full bg-amber-400 transition-all" style={{ width: `${masteryPct}%` }} />
         </div>
 
-        {/* Sub-Tabs */}
-        <div className="flex gap-2 border-b border-stone-800 px-4 py-2.5 sm:px-5">
+        {/* Navigation Tabs */}
+        <div className="flex items-center gap-2 overflow-x-auto border-b border-stone-800 px-4 py-2 sm:px-5">
           <button
             type="button"
             onClick={() => setTab('bounties')}
-            className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold transition ${
+            className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold whitespace-nowrap transition ${
               tab === 'bounties'
                 ? 'bg-amber-400 text-stone-950'
-                : 'border border-stone-700 bg-stone-900 text-stone-300 hover:bg-stone-800'
+                : 'border border-stone-800 bg-stone-900 text-stone-300 hover:bg-stone-800'
             }`}
           >
-            <MapPin className="h-4 w-4" />
-            <span>District Bounties</span>
+            <Flame className="h-3.5 w-3.5" />
+            <span>Wave {currentWave} Commissions</span>
           </button>
           <button
             type="button"
             onClick={() => setTab('quests')}
-            className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold transition ${
+            className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold whitespace-nowrap transition ${
               tab === 'quests'
                 ? 'bg-sky-400 text-stone-950'
-                : 'border border-stone-700 bg-stone-900 text-stone-300 hover:bg-stone-800'
+                : 'border border-stone-800 bg-stone-900 text-stone-300 hover:bg-stone-800'
             }`}
           >
-            <ScrollText className="h-4 w-4" />
-            <span>Daily Quests {claimableDailyCount > 0 ? `(${claimableDailyCount})` : ''}</span>
+            <ScrollText className="h-3.5 w-3.5" />
+            <span>
+              Daily Quests{' '}
+              {claimableDailyCount + (completedDailyCount >= 2 && !chest2Claimed ? 1 : 0) + (completedDailyCount >= 4 && !chest4Claimed ? 1 : 0) > 0
+                ? `(${claimableDailyCount + (completedDailyCount >= 2 && !chest2Claimed ? 1 : 0) + (completedDailyCount >= 4 && !chest4Claimed ? 1 : 0)})`
+                : ''}
+            </span>
           </button>
           <button
             type="button"
             onClick={() => setTab('achievements')}
-            className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold transition ${
+            className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold whitespace-nowrap transition ${
               tab === 'achievements'
                 ? 'bg-purple-400 text-stone-950'
-                : 'border border-stone-700 bg-stone-900 text-stone-300 hover:bg-stone-800'
+                : 'border border-stone-800 bg-stone-900 text-stone-300 hover:bg-stone-800'
             }`}
           >
-            <Award className="h-4 w-4" />
-            <span>Milestones</span>
+            <Award className="h-3.5 w-3.5" />
+            <span>Milestones {readyMilestoneCount > 0 ? `(${readyMilestoneCount})` : ''}</span>
           </button>
         </div>
 
-        {/* Body */}
+        {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-5">
+          {/* TAB 1: PER-WAVE COMMISSIONS */}
           {tab === 'bounties' && (
-            <div className="space-y-3">
-              {activeBounty && (
-                <div className="rounded-xl border border-amber-400/60 bg-amber-950/35 p-3.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <div className="text-[10px] font-bold tracking-wider text-amber-300 uppercase">
-                        Active Contract · {activeBounty.def.landmark}
-                      </div>
-                      <div className="font-display text-sm font-bold text-white">
-                        {activeBounty.def.title}
-                      </div>
-                      <p className="mt-0.5 text-xs text-stone-300">
-                        Progress:{' '}
-                        <span className="font-mono-num font-bold text-amber-200">
-                          {activeBounty.progress} / {activeBounty.def.targetCount}
-                        </span>
-                      </p>
+            <div className="space-y-3.5">
+              {/* Active Wave Commission Status & Streak Bar */}
+              <div className="rounded-xl border border-amber-400/45 bg-stone-900/90 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-x-2 text-[11px] font-semibold text-amber-300">
+                      <span>Wave {currentWave} Active Contract</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono-num">
+                        {commissionStreak > 0
+                          ? `Streak ${commissionStreak}x (+${nextStreakBonus} Bonus Shards on next)`
+                          : 'Complete before Wave clears to start Streak'}
+                      </span>
                     </div>
-                    {activeBounty.completed && !activeBounty.claimed ? (
+                    {activeBounty ? (
+                      <>
+                        <div className="mt-0.5 font-display text-sm font-bold text-white">
+                          {activeBounty.def.title}
+                        </div>
+                        <div className="mt-1.5 flex items-center gap-3">
+                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-stone-800">
+                            <div
+                              className={`h-full transition-all duration-150 ${
+                                activeBounty.completed ? 'bg-emerald-400' : 'bg-amber-400'
+                              }`}
+                              style={{
+                                width: `${Math.min(
+                                  100,
+                                  Math.round((activeBounty.progress / Math.max(1, activeBounty.def.targetCount)) * 100)
+                                )}%`,
+                              }}
+                            />
+                          </div>
+                          <span className="font-mono-num text-xs font-bold text-amber-200">
+                            {activeBounty.progress}/{activeBounty.def.targetCount}
+                          </span>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="mt-0.5 text-xs text-stone-300">Select a Wave {currentWave} contract below.</div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {activeBounty?.completed && !activeBounty.claimed ? (
                       <button
                         type="button"
                         onClick={onClaimBounty}
-                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-emerald-400 px-4 py-2 font-display text-xs font-extrabold text-stone-950 shadow-lg active:scale-95"
+                        className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-emerald-400 px-3.5 py-2 font-display text-xs font-extrabold text-stone-950 shadow-lg active:scale-95 whitespace-nowrap"
                       >
                         <CheckCircle2 className="h-4 w-4" />
-                        <span>Claim Contract Rewards</span>
+                        <span>Claim Rewards</span>
                       </button>
-                    ) : (
-                      <span className="rounded-lg border border-amber-400/35 bg-stone-900 px-3 py-1.5 text-[11px] font-semibold text-amber-200">
-                        {activeZone === 'park_lobby' ? 'Exit Park to Hunt' : 'Follow Compass Beacon'}
+                    ) : activeBounty?.completed && activeBounty.claimed ? (
+                      <span className="text-xs font-bold text-emerald-400">
+                        Wave {currentWave} Cleared · Advance Wave for Fresh Offers
                       </span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={rerollsRemaining <= 0}
+                        onClick={onRerollCommissions}
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-950 px-3 py-2 text-xs font-bold text-stone-200 hover:border-amber-400/60 hover:bg-stone-800 active:scale-95 disabled:opacity-45 whitespace-nowrap"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5 text-amber-300" />
+                        <span>Reroll ({rerollsRemaining})</span>
+                      </button>
                     )}
                   </div>
                 </div>
-              )}
+                {activeZone === 'park_lobby' && !activeBounty?.completed && (
+                  <p className="mt-2 text-[11px] text-stone-400">
+                    Deploy through the West Park Portal when ready — your selected contract starts active on Wave {currentWave}.
+                  </p>
+                )}
+              </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                {DISTRICT_BOUNTIES.map((def) => {
-                  const isActive = activeBounty?.def.id === def.id && !activeBounty.claimed;
-                  const tierBadge =
+              {/* 3 Wave-Scoped Contract Offers */}
+              <div className="grid gap-3 sm:grid-cols-3">
+                {waveCommissions.map((def) => {
+                  const isActive = activeBounty?.def.id === def.id;
+                  const lockedCompleted = Boolean(activeBounty?.completed && activeBounty.def.waveNumber === currentWave);
+                  const tierLabel =
+                    def.tier === 'apex' ? 'Apex · Mystery Cache' : def.tier === 'veteran' ? 'Tactical Skill' : 'Vanguard · Head-Start';
+                  const tierTone =
                     def.tier === 'apex'
-                      ? 'border-rose-400/50 bg-rose-950/60 text-rose-200'
+                      ? 'text-rose-300'
                       : def.tier === 'veteran'
-                      ? 'border-purple-400/50 bg-purple-950/60 text-purple-200'
-                      : 'border-sky-400/40 bg-sky-950/50 text-sky-200';
+                      ? 'text-sky-300'
+                      : 'text-amber-300';
 
                   return (
                     <div
                       key={def.id}
                       className={`flex flex-col justify-between rounded-xl border p-3.5 ${
-                        isActive ? 'border-amber-400 bg-stone-900' : 'border-stone-800 bg-stone-900/80'
+                        isActive ? 'border-amber-400 bg-stone-900' : 'border-stone-800 bg-stone-900/70'
                       }`}
                     >
                       <div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className={`rounded border px-2 py-0.5 text-[10px] font-bold uppercase ${tierBadge}`}>
-                            {def.tier}
-                          </span>
-                          <span className="text-[11px] font-medium text-stone-400">{def.landmark}</span>
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className={`font-bold ${tierTone}`}>{tierLabel}</span>
+                          <span className="truncate text-stone-400">{def.landmark.split(' ')[0]}</span>
                         </div>
-                        <div className="mt-2 font-display text-sm font-bold text-stone-100">{def.title}</div>
-                        <p className="mt-1 text-xs text-stone-400">{def.description}</p>
-                        <div className="mt-2.5 flex flex-wrap items-center gap-2 font-mono-num text-[11px] text-cyan-200">
-                          <span className="inline-flex items-center gap-1.5">
-                            <ItemArtwork kind="shard" itemId="apo" alt="Apo Shard" sizeClass="h-5 w-5" accentColor="#22d3ee" />
-                            <span>+{def.rewardApoShards} Shards</span>
+                        <div className="mt-1.5 font-display text-sm font-bold text-stone-100">{def.title}</div>
+                        <p className="mt-1 text-xs leading-relaxed text-stone-400">{def.description}</p>
+
+                        <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-stone-800/80 pt-2 font-mono-num text-[11px] text-cyan-200">
+                          <span className="inline-flex items-center gap-1">
+                            <ItemArtwork kind="shard" itemId="apo" alt="Apo Shard" sizeClass="h-4 w-4" accentColor="#22d3ee" />
+                            <span>+{def.rewardApoShards}</span>
                           </span>
                           {def.rewardRadiantShards > 0 && (
-                            <span className="text-amber-300">+{def.rewardRadiantShards} Radiant</span>
+                            <span className="text-amber-300">+{def.rewardRadiantShards} Rad</span>
                           )}
-                          <span className="inline-flex items-center gap-1.5 text-purple-300">
-                            <ItemArtwork kind="material" itemId="reforgeCore" alt="Reforge Core" sizeClass="h-5 w-5" />
-                            <span>+{def.rewardReforgeCores} Cores</span>
-                          </span>
-                          <span className="text-emerald-300">+{def.rewardAwakeningShards} Awaken</span>
+                          <span className="text-purple-300">+{def.rewardReforgeCores} Cores</span>
+                          {def.rewardAwakeningShards > 0 && (
+                            <span className="text-emerald-300">+{def.rewardAwakeningShards} Awk</span>
+                          )}
                         </div>
+                        {def.hasMysteryCache && (
+                          <div className="mt-1.5 flex items-center gap-1 text-[11px] font-semibold text-amber-300">
+                            <Gift className="h-3.5 w-3.5 shrink-0" />
+                            <span>Bonus Variable Mystery Cache</span>
+                          </div>
+                        )}
                       </div>
 
                       <button
                         type="button"
-                        disabled={isActive}
+                        disabled={isActive || lockedCompleted}
                         onClick={() => onSelectBounty(def)}
-                        className="mt-3 min-h-[44px] w-full rounded-xl bg-amber-400 px-3 py-2 font-display text-xs font-extrabold text-stone-950 transition active:scale-95 disabled:bg-stone-800 disabled:text-stone-400"
+                        className="mt-3 min-h-[42px] w-full rounded-xl bg-amber-400 px-3 py-2 font-display text-xs font-extrabold text-stone-950 transition active:scale-95 disabled:bg-stone-800 disabled:text-stone-400"
                       >
-                        {isActive ? 'Contract Active' : 'Accept Bounty Contract'}
+                        {isActive && activeBounty?.completed
+                          ? 'Completed'
+                          : isActive
+                          ? 'Active Contract'
+                          : lockedCompleted
+                          ? 'Wave Completed'
+                          : 'Switch Contract'}
                       </button>
                     </div>
                   );
@@ -229,109 +330,274 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
             </div>
           )}
 
+          {/* TAB 2: DAILY QUESTS & GOAL-GRADIENT BONUS CHEST TRACK */}
           {tab === 'quests' && (
-            <div className="space-y-3">
+            <div className="space-y-3.5">
+              {/* Streak + Catch-Up + Claim All Header */}
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-800 bg-stone-900/90 p-3">
                 <div className="text-xs text-stone-300">
-                  Daily Resets: <b className="font-mono-num text-stone-100">{rpg.dailyQuestDate}</b>
+                  <span className="font-bold text-amber-300">Day {dailyStreak} Streak</span>
+                  <span className="mx-1.5 text-stone-600" aria-hidden="true">·</span>
+                  <span className="font-mono-num text-stone-200">{rpg.dailyQuestDate}</span>
                   {rpg.catchUpCharges > 0 && (
-                    <span className="ml-2 rounded bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
-                      {rpg.catchUpCharges} Catch-Up Bonus Charges Active
-                    </span>
+                    <>
+                      <span className="mx-1.5 text-stone-600" aria-hidden="true">·</span>
+                      <span className="font-bold text-emerald-300">
+                        {rpg.catchUpCharges} Catch-Up 2x MXP Active
+                      </span>
+                    </>
                   )}
                 </div>
                 <button
                   type="button"
                   disabled={claimableDailyCount === 0}
                   onClick={() => {
-                    const { next } = claimAllDailyQuests(rpg);
+                    const { next, claimedCount, catchUpUsed } = claimAllDailyQuests(rpg);
                     onRpgChange(next);
+                    if (claimedCount > 0) {
+                      onPushToast({
+                        id: Date.now(),
+                        name: `${claimedCount} Daily Quest${claimedCount > 1 ? 's' : ''} Claimed`,
+                        rarity: 4,
+                        subtitle:
+                          catchUpUsed > 0
+                            ? `Catch-Up 2x MXP applied (${catchUpUsed} charge${catchUpUsed > 1 ? 's' : ''})`
+                            : 'Progress added to Daily Chest Track',
+                      });
+                    }
                   }}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-sky-400 px-4 py-2 font-display text-xs font-extrabold text-stone-950 active:scale-95 disabled:bg-stone-800 disabled:text-stone-500"
+                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-sky-400 px-4 py-2 font-display text-xs font-extrabold text-stone-950 active:scale-95 disabled:bg-stone-800 disabled:text-stone-500 whitespace-nowrap"
                 >
                   <Sparkles className="h-4 w-4" />
-                  <span>Claim All Completed ({claimableDailyCount})</span>
+                  <span>Claim Completed ({claimableDailyCount})</span>
                 </button>
               </div>
 
-              {rpg.dailyQuests.map((q) => {
-                const pct = Math.min(100, Math.round((q.progress / Math.max(1, q.target)) * 100));
-                const done = q.progress >= q.target;
-                return (
-                  <div
-                    key={q.id}
-                    className="rounded-xl border border-stone-800 bg-stone-900/85 p-3.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="font-display text-sm font-bold text-stone-100">{q.title}</div>
-                      <span className="font-mono-num text-xs font-bold text-sky-300">
-                        {q.progress} / {q.target}
-                      </span>
+              {/* Daily 2/4 & 4/4 Bonus Chest Track (Goal Gradient) */}
+              <div className="rounded-xl border border-sky-400/35 bg-stone-900/80 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-sky-200">
+                      Daily Vanguard Chest Track ({completedDailyCount}/4)
                     </div>
-                    <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-stone-800">
-                      <div
-                        className={`h-full transition-all ${done ? 'bg-emerald-400' : 'bg-sky-400'}`}
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                    <div className="mt-2 flex items-center justify-between text-[11px] text-stone-400">
-                      <span className="font-mono-num">
-                        +{q.rewardApoShards} Apo Shards · +{q.rewardCores} Reforge Cores · +{q.rewardMasteryXp} MXP
-                      </span>
-                      {q.claimed ? (
-                        <span className="font-bold text-emerald-400">Claimed</span>
-                      ) : done ? (
-                        <span className="font-bold text-sky-300">Ready to Claim</span>
-                      ) : (
-                        <span>In Progress</span>
-                      )}
-                    </div>
+                    <p className="text-[11px] text-stone-400">
+                      Complete quests to unlock halfway supplies and a variable Relic Cache at 4/4.
+                    </p>
                   </div>
-                );
-              })}
-            </div>
-          )}
-
-          {tab === 'achievements' && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {ACHIEVEMENTS.map((def) => {
-                const st = rpg.achievements[def.id] ?? { progress: 0, claimed: false };
-                const ready = !st.claimed && st.progress >= def.target;
-                return (
-                  <div
-                    key={def.id}
-                    className="flex flex-col justify-between rounded-xl border border-stone-800 bg-stone-900/85 p-3.5"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <Crown className="h-4 w-4 text-purple-300" />
-                          <span className="font-display text-sm font-bold text-stone-100">{def.title}</span>
-                        </div>
-                        <span className="font-mono-num text-xs text-stone-300">
-                          {Math.min(st.progress, def.target)}/{def.target}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-xs text-stone-400">{def.desc}</p>
-                      <div className="mt-2 font-mono-num text-[11px] text-amber-300">
-                        +{def.rewardRadiantShards} Radiant · +{def.rewardAwakeningShards} Awaken Shards · +{def.rewardMasteryXp} MXP
-                      </div>
-                    </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={completedDailyCount < 2 || chest2Claimed}
+                      onClick={() => {
+                        const res = claimDailyChest(rpg, 2);
+                        if (res.ok) {
+                          onRpgChange(res.next);
+                          if (res.toast) onPushToast(res.toast);
+                        }
+                      }}
+                      className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition active:scale-95 whitespace-nowrap ${
+                        chest2Claimed
+                          ? 'border border-stone-800 bg-stone-950 text-emerald-400'
+                          : completedDailyCount >= 2
+                          ? 'bg-sky-400 text-stone-950 shadow-md'
+                          : 'border border-stone-800 bg-stone-950 text-stone-500'
+                      }`}
+                    >
+                      <Gift className="h-3.5 w-3.5" />
+                      <span>{chest2Claimed ? '2/4 Opened' : '2/4 Supply Chest'}</span>
+                    </button>
 
                     <button
                       type="button"
-                      disabled={!ready}
+                      disabled={completedDailyCount < 4 || chest4Claimed}
                       onClick={() => {
-                        const next = claimAchievement(rpg, def.id);
-                        if (next) onRpgChange(next);
+                        const res = claimDailyChest(rpg, 4);
+                        if (res.ok) {
+                          onRpgChange(res.next);
+                          if (res.toast) onPushToast(res.toast);
+                        }
                       }}
-                      className="mt-3 min-h-[44px] w-full rounded-xl bg-purple-400 px-3 py-2 font-display text-xs font-extrabold text-stone-950 active:scale-95 disabled:bg-stone-800 disabled:text-stone-400"
+                      className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition active:scale-95 whitespace-nowrap ${
+                        chest4Claimed
+                          ? 'border border-stone-800 bg-stone-950 text-emerald-400'
+                          : completedDailyCount >= 4
+                          ? 'bg-amber-400 text-stone-950 shadow-md'
+                          : 'border border-stone-800 bg-stone-950 text-stone-500'
+                      }`}
                     >
-                      {st.claimed ? 'Milestone Claimed' : ready ? 'Claim Milestone' : 'In Progress'}
+                      <Crown className="h-3.5 w-3.5" />
+                      <span>{chest4Claimed ? '4/4 Opened' : '4/4 Grand Cache'}</span>
                     </button>
                   </div>
-                );
-              })}
+                </div>
+                <div className="mt-2.5 grid grid-cols-4 gap-1.5">
+                  {[1, 2, 3, 4].map((step) => (
+                    <div
+                      key={step}
+                      className={`h-1.5 rounded-full transition-colors ${
+                        completedDailyCount >= step ? 'bg-sky-400' : 'bg-stone-800'
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              {/* 4 Daily Quest Cards */}
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {rpg.dailyQuests.map((q) => {
+                  const pct = Math.min(100, Math.round((q.progress / Math.max(1, q.target)) * 100));
+                  const done = q.progress >= q.target;
+                  return (
+                    <div
+                      key={q.id}
+                      className="rounded-xl border border-stone-800 bg-stone-900/85 p-3.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="font-display text-xs font-bold text-stone-100 sm:text-sm">{q.title}</div>
+                        <span className="font-mono-num shrink-0 text-xs font-bold text-sky-300">
+                          {q.progress}/{q.target}
+                        </span>
+                      </div>
+                      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-stone-800">
+                        <div
+                          className={`h-full transition-all ${done ? 'bg-emerald-400' : 'bg-sky-400'}`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                      <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-stone-400">
+                        <span className="font-mono-num">
+                          +{q.rewardApoShards} Shards · +{q.rewardCores} Cores · +{q.rewardMasteryXp} MXP
+                        </span>
+                        {q.claimed ? (
+                          <span className="font-bold text-emerald-400">Claimed</span>
+                        ) : done ? (
+                          <span className="font-bold text-sky-300">Ready</span>
+                        ) : (
+                          <span>{pct}%</span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: PROGRESSIVE MULTI-TIER MILESTONE CHAINS */}
+          {tab === 'achievements' && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-800 bg-stone-900/90 p-3">
+                <div className="text-xs text-stone-300">
+                  <span className="font-bold text-purple-300">Milestone Mastery</span>
+                  <span className="mx-1.5 text-stone-600" aria-hidden="true">·</span>
+                  <span className="font-mono-num">
+                    {claimedTiersCount} / {totalTiersCount} Tiers Claimed
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={readyMilestoneCount === 0}
+                  onClick={() => {
+                    const { next, claimedCount } = claimAllReadyMilestones(rpg);
+                    if (claimedCount > 0) {
+                      onRpgChange(next);
+                      onPushToast({
+                        id: Date.now(),
+                        name: `${claimedCount} Milestone${claimedCount > 1 ? 's' : ''} Claimed`,
+                        rarity: 5,
+                        subtitle: 'Next Milestone Tiers unlocked with carried progress',
+                      });
+                    }
+                  }}
+                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-purple-400 px-4 py-2 font-display text-xs font-extrabold text-stone-950 active:scale-95 disabled:bg-stone-800 disabled:text-stone-500 whitespace-nowrap"
+                >
+                  <Crown className="h-4 w-4" />
+                  <span>Claim All Ready ({readyMilestoneCount})</span>
+                </button>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                {milestoneViews.map((view) => {
+                  const def = view.currentTier;
+                  return (
+                    <div
+                      key={view.chain.chainId}
+                      className={`flex flex-col justify-between rounded-xl border p-3.5 ${
+                        view.ready
+                          ? 'border-purple-400/70 bg-stone-900'
+                          : 'border-stone-800 bg-stone-900/80'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="font-bold text-purple-300">
+                            {view.chain.trackName} · Tier {view.tierIndex + 1}/{view.totalTiers}
+                          </span>
+                          <div className="flex items-center gap-1" aria-label="Tier progress">
+                            {view.chain.tiers.map((t, idx) => {
+                              const claimed = Boolean(rpg.achievements[t.id]?.claimed);
+                              const active = idx === view.tierIndex && !view.allClaimed;
+                              return (
+                                <span
+                                  key={t.id}
+                                  className={`h-1.5 w-3 rounded-full ${
+                                    claimed
+                                      ? 'bg-emerald-400'
+                                      : active
+                                      ? 'bg-purple-400'
+                                      : 'bg-stone-800'
+                                  }`}
+                                />
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="mt-1.5 flex items-center justify-between gap-2">
+                          <span className="font-display text-sm font-bold text-stone-100">{def.title}</span>
+                          <span className="font-mono-num text-xs font-bold text-stone-200">
+                            {Math.min(view.progress, def.target)}/{def.target}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-stone-400">{def.desc}</p>
+
+                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-stone-800">
+                          <div
+                            className={`h-full transition-all ${
+                              view.allClaimed
+                                ? 'bg-emerald-400'
+                                : view.ready
+                                ? 'bg-purple-400'
+                                : 'bg-amber-400/80'
+                            }`}
+                            style={{ width: `${view.pct}%` }}
+                          />
+                        </div>
+
+                        <div className="mt-2 font-mono-num text-[11px] text-amber-300">
+                          +{def.rewardRadiantShards} Radiant · +{def.rewardAwakeningShards} Awaken · +{def.rewardMasteryXp} MXP
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={!view.ready}
+                        onClick={() => {
+                          const next = claimAchievement(rpg, def.id);
+                          if (next) onRpgChange(next);
+                        }}
+                        className="mt-3 min-h-[42px] w-full rounded-xl bg-purple-400 px-3 py-2 font-display text-xs font-extrabold text-stone-950 active:scale-95 disabled:bg-stone-800 disabled:text-stone-400"
+                      >
+                        {view.allClaimed
+                          ? 'All Tiers Claimed'
+                          : view.ready
+                          ? `Claim Tier ${view.tierIndex + 1}`
+                          : `${view.pct}% Complete`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>

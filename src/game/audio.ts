@@ -43,6 +43,8 @@ export class SoundEngine {
 
   private muted = false;
   private musicMuted = false;
+  private sfxVolume = 1;
+  private musicVolume = 1;
   private noiseBuffer: AudioBuffer | null = null;
 
   private musicMode: MusicMode = 'title';
@@ -59,19 +61,44 @@ export class SoundEngine {
     return this.musicMuted;
   }
 
+  public getSfxVolume(): number {
+    return this.muted ? 0 : this.sfxVolume;
+  }
+
+  public getMusicVolume(): number {
+    return this.musicMuted ? 0 : this.musicVolume;
+  }
+
+  public setSfxVolume(vol: number): void {
+    const v = Math.max(0, Math.min(1, vol));
+    this.sfxVolume = v;
+    this.muted = v <= 0.001;
+    this.syncOutputGains();
+  }
+
+  public setMusicVolume(vol: number): void {
+    const v = Math.max(0, Math.min(1, vol));
+    this.musicVolume = v;
+    this.musicMuted = v <= 0.001;
+    this.syncOutputGains();
+  }
+
   public setMuted(muted: boolean): void {
     this.muted = muted;
+    if (!muted && this.sfxVolume <= 0.001) this.sfxVolume = 1;
     this.syncOutputGains();
   }
 
   public toggleMute(): boolean {
     this.muted = !this.muted;
+    if (!this.muted && this.sfxVolume <= 0.001) this.sfxVolume = 1;
     this.syncOutputGains();
     return this.muted;
   }
 
   public toggleMusicMute(): boolean {
     this.musicMuted = !this.musicMuted;
+    if (!this.musicMuted && this.musicVolume <= 0.001) this.musicVolume = 1;
     this.syncOutputGains();
     return this.musicMuted;
   }
@@ -90,24 +117,24 @@ export class SoundEngine {
   private syncOutputGains(): void {
     if (!this.ctx || !this.sfxGain || !this.musicGain || !this.musicFilter) return;
     const now = this.ctx.currentTime;
-    const sfxTarget = this.muted ? 0.0001 : 0.92;
+    const sfxTarget = this.muted || this.sfxVolume <= 0.001 ? 0.0001 : 0.92 * this.sfxVolume;
     this.sfxGain.gain.setTargetAtTime(sfxTarget, now, 0.03);
 
     let musicTarget = 0.34;
     let cutoff = 3200;
-    if (this.muted || this.musicMuted) {
+    if (this.muted || this.musicMuted || this.musicVolume <= 0.001) {
       musicTarget = 0.0001;
     } else if (this.musicMode === 'paused') {
-      musicTarget = 0.08;
+      musicTarget = 0.08 * this.musicVolume;
       cutoff = 520;
     } else if (this.musicMode === 'gameover') {
-      musicTarget = 0.12;
+      musicTarget = 0.12 * this.musicVolume;
       cutoff = 680;
     } else if (this.musicMode === 'combat') {
-      musicTarget = 0.32 + this.musicIntensity * 0.1;
+      musicTarget = (0.32 + this.musicIntensity * 0.1) * this.musicVolume;
       cutoff = 2400 + this.musicIntensity * 3400;
     } else {
-      musicTarget = 0.22;
+      musicTarget = 0.22 * this.musicVolume;
       cutoff = 1800;
     }
 

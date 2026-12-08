@@ -221,7 +221,7 @@ export const FOUNTAIN_UPGRADES: FountainUpgradeDef[] = [
     category: 'special',
     name: 'Overdrive Resonance',
     description:
-      'Unlocks Overdrive Surge when unleashing your Elemental Burst (+35% Speed, Super-Armor, and amplified elemental output).',
+      'Harmonizes with your 7-Sigil Overdrive (10s: +60% Atk Spd, +10% Move Spd, +40% CDR, Full Burst) by amplifying Burst Energy gain from Skills and Charged Attacks.',
     maxRank: 4,
     baseExpCost: 110,
     expGrowth: 1.6,
@@ -230,8 +230,8 @@ export const FOUNTAIN_UPGRADES: FountainUpgradeDef[] = [
     radiantStartRank: 3,
     perRankSummary: (r) =>
       r === 0
-        ? 'Locked — Purchase R1 to unlock Overdrive Surge'
-        : `${4 + r * 1.5}s Overdrive · +${15 + r * 10}% Class Gauge Gain`,
+        ? '7 Sigils auto-trigger 10s Overdrive — upgrade for bonus Burst Energy gain'
+        : `+${r * 15}% Burst Energy from Skills & Charged Attacks`,
   },
   {
     id: 'spc_rune_attune',

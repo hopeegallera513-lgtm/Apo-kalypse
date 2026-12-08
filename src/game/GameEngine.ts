@@ -14,6 +14,8 @@ import {
   CompassMarkerHud,
   COUNTER_WINDOW_SEC,
   DEFAULT_GAMEPLAY_ZOOM,
+  ENEMY_FLAT_DEFENSE,
+  ENERGY_MAX,
   FINISHER_ZOOM_PUNCH,
   FIXED_DT,
   FloatTextItem,
@@ -27,6 +29,10 @@ import {
   MIN_ZOOM,
   ORTHO_SIZE,
   OrientedCollider,
+  OVERDRIVE_ATK_SPEED_BONUS,
+  OVERDRIVE_CDR_BONUS,
+  OVERDRIVE_DURATION_SEC,
+  OVERDRIVE_MOVE_SPEED_BONUS,
   PARK_EXIT_PORTAL,
   PARK_FOUNTAIN_POS,
   PERFECT_DODGE_WINDOW_SEC,
@@ -40,11 +46,13 @@ import {
   PLAYER_SPEED,
   PlayZone,
   POISE_BREAK_DURATION_SEC,
+  SIGIL_MAX_COUNT,
   SLOWMO_DURATION_SEC,
   STAMINA_BASE_MAX,
   STAMINA_CHARGE_COST,
   STAMINA_DODGE_COST,
   STAMINA_EXHAUSTED_REGEN_MULT,
+  STAMINA_NORMAL_ATTACK_COST,
   STAMINA_REGEN_PER_SEC,
   TRUE_NORTH_YAW_RAD,
   WaveDefinition,
@@ -81,7 +89,7 @@ import {
   ResourceRegistry,
 } from './materials';
 import { buildKidapawanWorld, WorldBuildResult } from './worldBuilder';
-import { createEnergySphereShaderMaterial } from './shaders';
+import { createEnergySphereShaderMaterial, createStaminaCurveShaderMaterial } from './shaders';
 
 function createDuskSkyTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -367,6 +375,8 @@ export class KidapawanGameEngine {
   private summonRingInnerMat!: THREE.MeshBasicMaterial;
   private summonRingOuterMat!: THREE.MeshBasicMaterial;
   private summonOuterRunes!: THREE.Mesh;
+  private staminaCurveMesh!: THREE.Mesh;
+  private staminaCurveMat!: THREE.ShaderMaterial;
   private startBurstTimer = 0;
   private startCameraPullTimer = 0;
 
@@ -762,6 +772,16 @@ export class KidapawanGameEngine {
 
       this.targetReticle = createTargetReticle(this.registry);
       this.scene.add(this.targetReticle.group);
+
+      this.staminaCurveMat = this.registry.trackMat(createStaminaCurveShaderMaterial());
+      this.staminaCurveMesh = new THREE.Mesh(
+        this.registry.trackGeo(new THREE.PlaneGeometry(3.1, 3.1).rotateX(-Math.PI / 2)),
+        this.staminaCurveMat
+      );
+      this.staminaCurveMesh.position.set(PLAZA_SPAWN_X, spawnGroundY + 0.14, PLAZA_SPAWN_Z);
+      this.staminaCurveMesh.renderOrder = 7;
+      this.staminaCurveMesh.visible = false;
+      this.scene.add(this.staminaCurveMesh);
 
       this.zombieTemplates = createZombieTemplates(this.registry);
       this.particles = new ParticlePool(this.scene, this.registry);
@@ -1407,6 +1427,30 @@ export class KidapawanGameEngine {
     this.syncHud(true);
   }
 
+  public toggleZoom(): void {
+    const presets = [DEFAULT_GAMEPLAY_ZOOM, 1.22, 2.15];
+    let nearestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < presets.length; i++) {
+      const d = Math.abs(this.baseZoom - presets[i]);
+      if (d < bestDist) {
+        bestDist = d;
+        nearestIdx = i;
+      }
+    }
+    const nextZoom = presets[(nearestIdx + 1) % presets.length];
+    this.setZoom(nextZoom);
+  }
+
+  public setZoom(zoom: number): void {
+    const nextZoom = THREE.MathUtils.clamp(zoom, MIN_ZOOM, MAX_ZOOM);
+    this.baseZoom = nextZoom;
+    this.zoomPunch = 0;
+    this.camera.zoom = nextZoom;
+    this.camera.updateProjectionMatrix();
+    this.syncHud(true);
+  }
+
   public toggleMute(): boolean {
     const muted = this.sound.toggleMute();
     this.syncHud(true);
@@ -1417,6 +1461,18 @@ export class KidapawanGameEngine {
     const muted = this.sound.toggleMusicMute();
     this.syncHud(true);
     return muted;
+  }
+
+  public setSfxVolume(vol: number): void {
+    this.sound.unlock();
+    this.sound.setSfxVolume(vol);
+    this.syncHud(true);
+  }
+
+  public setMusicVolume(vol: number): void {
+    this.sound.unlock();
+    this.sound.setMusicVolume(vol);
+    this.syncHud(true);
   }
 
   private setPhase(next: GamePhase): void {
@@ -1868,15 +1924,50 @@ export class KidapawanGameEngine {
     return target;
   }
 
-  private gainClassStack(amount = 1): void {
+  private gainSigil(amount = 1): void {
+    const ps = this.playerState;
+    // Sigils cannot be accumulated while Overdrive Mode is active
+    if (ps.overdriveTimer > 0) return;
     const cr = this.classResource;
-    cr.stacks = Math.min(cr.maxStacks, cr.stacks + amount);
-    cr.timer = 6.5;
+    cr.stacks = Math.min(SIGIL_MAX_COUNT, cr.stacks + amount);
+    cr.timer = 0;
+    if (cr.stacks >= SIGIL_MAX_COUNT) {
+      this.activateOverdrive();
+    } else {
+      this.syncHud(true);
+    }
+  }
+
+  private activateOverdrive(): void {
+    const ps = this.playerState;
+    const pp = this.playerRig.group.position;
+    // Consume all 7 Sigils and start 10-second Overdrive Mode
+    this.classResource.stacks = 0;
+    this.classResource.timer = 0;
+    ps.overdriveTimer = OVERDRIVE_DURATION_SEC;
+    // Instantly refill Burst Energy to maximum
+    this.energy = ENERGY_MAX;
+    // Immediately apply +40% Cooldown Reduction to any active Skill/Dash cooldowns
+    const cdrMult = 1 - OVERDRIVE_CDR_BONUS;
+    if (this.skillCd > 0) this.skillCd *= cdrMult;
+    if (ps.dashCd > 0) ps.dashCd *= cdrMult;
+
+    this.sound.playOverdrive();
+    this.particles.burst(pp.x, pp.y + 1.6, pp.z, 0xfbbf24, 42, 13);
+    this.spawnFx('ring', pp.x, pp.z, 0, 0.8, 7.5, 0xfbbf24, 0.65);
+    this.emitFloatText(pp.x, 5.1, pp.z, 'OVERDRIVE! · BURST READY!', '#fbbf24', 1.45);
+    this.addTrauma(0.55);
+    if (!this.reducedMotion) this.zoomPunch = Math.max(this.zoomPunch, 0.12);
+    this.syncMusicState();
+    this.syncHud(true);
   }
 
   private executeAttack(): void {
     const ps = this.playerState;
     if (ps.attackCd > 0) return;
+
+    const isCounterStrike = this.counterReadySec > 0 && this.fountainBonuses.perfectDodgeRank >= 1;
+    if (!isCounterStrike && (this.isExhausted || this.stamina < 1)) return;
 
     const target = this.aimTowardTarget();
 
@@ -1887,6 +1978,10 @@ export class KidapawanGameEngine {
       this.fountainBonuses.poiseBreakerRank >= 1 &&
       target.group.position.distanceTo(this.playerRig.group.position) <= 6.2
     ) {
+      if (!isCounterStrike) {
+        this.stamina = Math.max(0, this.stamina - STAMINA_NORMAL_ATTACK_COST);
+        if (this.stamina <= 0) this.isExhausted = true;
+      }
       const fx = target.group.position.x - this.playerRig.group.position.x;
       const fz = target.group.position.z - this.playerRig.group.position.z;
       const d = Math.hypot(fx, fz) || 1;
@@ -1902,9 +1997,10 @@ export class KidapawanGameEngine {
       target.state = 'recovery';
       target.recoveryTimer = 0.7;
       target.staggerTimer = 0;
-      ps.attackCd = 0.36;
-      ps.slashTimer = 0.32;
-      this.playerRig.playAttackClip('finisher', 0.36);
+      const ovAtkCdMult = ps.overdriveTimer > 0 ? 1 / (1 + OVERDRIVE_ATK_SPEED_BONUS) : 1;
+      ps.attackCd = 0.36 * ovAtkCdMult;
+      ps.slashTimer = 0.32 * ovAtkCdMult;
+      this.playerRig.playAttackClip('finisher', 0.36 * ovAtkCdMult);
       this.sound.playFinisher();
       this.addTrauma(0.65);
       this.hitstopTimer = 0.08;
@@ -1917,9 +2013,11 @@ export class KidapawanGameEngine {
       return;
     }
 
-    const isCounterStrike = this.counterReadySec > 0 && this.fountainBonuses.perfectDodgeRank >= 1;
     if (isCounterStrike) {
       this.counterReadySec = 0;
+    } else {
+      this.stamina = Math.max(0, this.stamina - STAMINA_NORMAL_ATTACK_COST);
+      if (this.stamina <= 0) this.isExhausted = true;
     }
 
     const chain = ATTACK_CHAINS[this.loadout.servantClass];
@@ -1927,7 +2025,9 @@ export class KidapawanGameEngine {
     const step = chain[this.chainIdx];
     this.curStep = step;
     this.chainIdx++;
-    const cdMult = this.stats.attackSpeedMult * this.mods.cooldown;
+    const ovAtkCdMult = ps.overdriveTimer > 0 ? 1 / (1 + OVERDRIVE_ATK_SPEED_BONUS) : 1;
+    const cdMult = this.stats.attackSpeedMult * this.mods.cooldown * ovAtkCdMult;
+    const swingDur = step.dur * ovAtkCdMult;
     this.chainTimer = ATTACK_COOLDOWN * cdMult * step.cd + ATTACK_CHAIN_WINDOW;
     this.emitFloatText(
       this.playerRig.group.position.x,
@@ -1956,11 +2056,11 @@ export class KidapawanGameEngine {
       this.playerRig.group.position.z += ps.facing.z * Math.max(1.0, step.lunge) * lungeMult;
       this.resolveCollisions(this.playerRig.group.position, PLAYER_RADIUS, false);
     }
-    this.playerRig.playAttackClip(step.animClip, step.dur);
+    this.playerRig.playAttackClip(step.animClip, swingDur);
     this.playerRig.slashMat.opacity = step.slash.opacity;
     this.playerRig.slashCoreMat.opacity = step.slash.opacity;
     ps.attackCd = ATTACK_COOLDOWN * cdMult * step.cd;
-    ps.slashTimer = step.dur;
+    ps.slashTimer = swingDur;
     this.playerRig.slashMesh.visible = true;
     this.playerRig.slashMesh.rotation.y = -Math.PI * 0.5 + step.slash.rot[0];
     this.playerRig.slashMat.color.setHex(
@@ -2002,7 +2102,7 @@ export class KidapawanGameEngine {
       step.dmg *
       counterMult *
       classRes.multiplier *
-      (ps.overdriveTimer > 0 ? 1.55 : 1);
+      0.9;
     if (cls.berserk) baseMult *= 1 + 0.6 * (1 - ps.hp / ps.maxHp);
     const dmgBase = ATTACK_BASE_DAMAGE * baseMult;
 
@@ -2107,7 +2207,7 @@ export class KidapawanGameEngine {
       ) {
         const detHex = ELEMENTS[zSt.primedElement].hex;
         const detMult = z.state === 'staggered' ? 1.25 : 1.0;
-        const detDmg = Math.round(dmgBase * 0.48 * potency * detMult);
+        const detDmg = Math.max(1, Math.round(dmgBase * 0.48 * potency * detMult - ENEMY_FLAT_DEFENSE));
         z.hp -= detDmg;
         zSt.primedTimer = 0;
         zSt.primedElement = undefined;
@@ -2149,7 +2249,6 @@ export class KidapawanGameEngine {
 
     if (hitCount > 0) {
       if (ps.combo > 0) ps.comboTimer = Math.max(ps.comboTimer, 3.6);
-      this.gainClassStack(1);
       this.gainEnergy(Math.min(3, hitCount) * 3 + (isCounterStrike ? 12 : 0));
       this.sound.playHit(killCount > 0 || step.isFinisher, critCount > 0, ps.combo);
       this.playerRig.group.scale.set(1.16, 0.86, 1.16);
@@ -2178,7 +2277,7 @@ export class KidapawanGameEngine {
     kbForce: number
   ): number {
     const isBroken = z.state === 'staggered';
-    const dmg = Math.max(1, Math.round(rawDmg * (isBroken ? 1.35 : 1.0)));
+    const dmg = Math.max(1, Math.round(rawDmg * (isBroken ? 1.35 : 1.0) - ENEMY_FLAT_DEFENSE));
     z.hp -= dmg;
     z.hitFlash = 0.14;
     z.hitRecoilTimer = 0.16;
@@ -2228,7 +2327,7 @@ export class KidapawanGameEngine {
     return dmg;
   }
 
-  private killZombie(z: ZombieEntity, knownIdx = -1): void {
+  private killZombie(z: ZombieEntity, knownIdx = -1, grantsSigil = false): void {
     const ps = this.playerState;
     const idx = knownIdx >= 0 ? knownIdx : this.zombies.indexOf(z);
     if (idx < 0) return;
@@ -2324,12 +2423,22 @@ export class KidapawanGameEngine {
     }
 
     this.callbacks.onKill?.({ isBoss, isElite, x: zx, z: zz });
+    if (grantsSigil) {
+      this.gainSigil(1);
+    }
     const cls = CLASSES[this.loadout.servantClass];
     const healOnKill = ((cls.killHeal ?? 0) + (this.mods.killHealBonus ?? 0)) * this.stats.healingMult;
     if (healOnKill > 0) ps.hp = Math.min(ps.maxHp, ps.hp + healOnKill);
   }
 
-  private applyElementOnHit(z: ZombieEntity, el: ElementType, potency: number, dmgBase: number, ps: { hp: number; maxHp: number }): void {
+  private applyElementOnHit(
+    z: ZombieEntity,
+    el: ElementType,
+    potency: number,
+    dmgBase: number,
+    ps: { hp: number; maxHp: number },
+    grantsSigil = false
+  ): void {
     const st = this.statuses.get(z) ?? { burn: 0, slow: 0, baseSpeed: z.speed };
     this.statuses.set(z, st);
     const color = ELEMENTS[el].hex;
@@ -2344,11 +2453,11 @@ export class KidapawanGameEngine {
         if (d < bd) { bd = d; best = o; }
       }
       if (best) {
-        const cd = Math.round(dmgBase * 0.35 * potency);
+        const cd = Math.max(1, Math.round(dmgBase * 0.35 * potency - ENEMY_FLAT_DEFENSE));
         best.hp -= cd; best.hitFlash = 0.1;
         this.particles.burst(best.group.position.x, 1.6, best.group.position.z, color, 6, 6);
         this.emitFloatText(best.group.position.x, 3.1, best.group.position.z, `-${cd}`, '#c4b5fd');
-        if (best.hp <= 0) this.killZombie(best);
+        if (best.hp <= 0) this.killZombie(best, -1, grantsSigil);
       }
     }
     if (el !== 'electro') this.particles.burst(z.group.position.x, 1.6, z.group.position.z, color, 5, 5);
@@ -2445,13 +2554,14 @@ export class KidapawanGameEngine {
     mult: number,
     knock: number,
     potency: number,
-    poiseMult = 1.0
+    poiseMult = 1.0,
+    grantsSigil = false
   ): number {
     const ps = this.playerState;
     const el = this.loadout.element;
     const pp = this.playerRig.group.position;
     const color = ELEMENTS[el].hex;
-    const dmgBase = this.stats.atk * mult;
+    const dmgBase = this.stats.atk * mult * 0.9;
     const base = dmgBase * (1 + this.stats.elemDmg) * (this.rageTimer > 0 ? 1.5 : 1);
     const critChance = Math.min(1, this.stats.critRate);
     const critMult = 1 + this.stats.critDmg;
@@ -2488,8 +2598,8 @@ export class KidapawanGameEngine {
         crit ? '#f97316' : ELEMENTS[el].color,
         crit ? 1.18 : 1.05
       );
-      this.applyElementOnHit(z, el, potency, dmgBase, ps);
-      if (z.hp <= 0) this.killZombie(z);
+      this.applyElementOnHit(z, el, potency, dmgBase, ps, grantsSigil);
+      if (z.hp <= 0) this.killZombie(z, -1, grantsSigil);
     }
     if (hits > 0) {
       if (ps.combo > 0) ps.comboTimer = Math.max(ps.comboTimer, 3.8);
@@ -2540,7 +2650,8 @@ export class KidapawanGameEngine {
           def.mult * runeDmg,
           def.knock,
           potency,
-          runePoise
+          runePoise,
+          true
         );
         this.spawnFx('beam', pp.x, pp.z, yaw, len * 0.35, len, hex, 0.38, w * 1.9);
         break;
@@ -2557,7 +2668,8 @@ export class KidapawanGameEngine {
           def.mult * runeDmg,
           def.knock,
           potency,
-          runePoise
+          runePoise,
+          true
         );
         this.spawnFx('beam', pp.x, pp.z, yaw, dist * 0.4, dist, hex, 0.35, w * 1.6);
         for (let i = 0; i < 5; i++) {
@@ -2574,28 +2686,32 @@ export class KidapawanGameEngine {
           def.mult * runeDmg,
           def.knock,
           potency,
-          runePoise
+          runePoise,
+          true
         );
         this.spawnFx('ring', pp.x, pp.z, 0, r * 0.35, r, hex, 0.4);
         break;
       }
       default: {
         const r = (def.radius ?? 6) * runeRad;
-        hits = this.hurtZombies((dx, dz) => Math.hypot(dx, dz) < r, def.mult * runeDmg, def.knock, potency, runePoise);
+        hits = this.hurtZombies((dx, dz) => Math.hypot(dx, dz) < r, def.mult * runeDmg, def.knock, potency, runePoise, true);
         this.spawnFx('ring', pp.x, pp.z, 0, r * 0.3, r, hex, 0.42);
       }
     }
 
-    if (hits > 0 && rune?.energyGainBonus) this.gainEnergy(rune.energyGainBonus);
+    const energyResonanceMult = 1 + this.fountainBonuses.overdriveRank * 0.15;
+    if (hits > 0) {
+      this.gainEnergy((6 + (rune?.energyGainBonus ?? 0)) * energyResonanceMult);
+    }
     if (hits > 0 && rune?.id === 'rune_ch_swift') {
       this.stamina = Math.min(this.stats.maxStamina || STAMINA_BASE_MAX, this.stamina + 8);
     }
-    this.gainClassStack(1);
+    const ovAtkCdMult = ps.overdriveTimer > 0 ? 1 / (1 + OVERDRIVE_ATK_SPEED_BONUS) : 1;
     this.particles.burst(pp.x, pp.y + 1.1, pp.z, hex, 20, 8.5);
     this.trauma = Math.min(1, this.trauma + 0.32);
     this.zoomPunch = Math.max(this.zoomPunch, 0.08);
-    ps.attackCd = Math.max(ps.attackCd, 0.36);
-    ps.slashTimer = 0.28;
+    ps.attackCd = Math.max(ps.attackCd, 0.36 * ovAtkCdMult);
+    ps.slashTimer = 0.28 * ovAtkCdMult;
     this.sound.playSlash();
   }
 
@@ -2632,7 +2748,8 @@ export class KidapawanGameEngine {
           def.mult * runeDmg,
           def.knock,
           potency,
-          runePoise
+          runePoise,
+          true
         );
         this.spawnFx('beam', pp.x, pp.z, yaw, len * 0.3, len, hex, 0.4, w * 2);
         break;
@@ -2646,7 +2763,8 @@ export class KidapawanGameEngine {
           def.mult * runeDmg,
           def.knock,
           potency,
-          runePoise
+          runePoise,
+          true
         );
         this.spawnFx('ring', cx, cz, 0, r * 0.3, r, hex, 0.55);
         this.particles.burst(cx, getGroundElevation(cx, cz) + 2.5, cz, hex, 24, 10);
@@ -2664,7 +2782,8 @@ export class KidapawanGameEngine {
           def.mult * runeDmg,
           def.knock,
           potency,
-          runePoise
+          runePoise,
+          true
         );
         this.spawnFx('beam', pp.x, pp.z, yaw, dist * 0.4, dist, hex, 0.35, w * 1.6);
         for (let i = 0; i < 6; i++) {
@@ -2699,26 +2818,27 @@ export class KidapawanGameEngine {
         ps.facing.set(-dir.x, 0, -dir.z);
         this.playerRig.group.rotation.y = Math.atan2(-dir.x, -dir.z);
         const radius = (def.radius ?? 4.5) * runeRad;
-        hits = this.hurtZombies((_dx, _dz, dist) => dist < radius, def.mult * runeDmg, def.knock, potency, runePoise);
+        hits = this.hurtZombies((_dx, _dz, dist) => dist < radius, def.mult * runeDmg, def.knock, potency, runePoise, true);
         this.spawnFx('ring', pp.x, pp.z, 0, 1, radius, hex, 0.4);
         break;
       }
       case 'nova': {
         const r = (def.radius ?? 7) * runeRad;
-        hits = this.hurtZombies((_dx, _dz, dist) => dist < r, def.mult * runeDmg, def.knock, potency, runePoise);
+        hits = this.hurtZombies((_dx, _dz, dist) => dist < r, def.mult * runeDmg, def.knock, potency, runePoise, true);
         this.spawnFx('ring', pp.x, pp.z, 0, 1, r, hex, 0.5);
         this.particles.burst(pp.x, pp.y + 1.5, pp.z, hex, 20, 9);
         break;
       }
     }
 
-    this.skillCd = def.cd * runeCd;
+    const cdrMult = ps.overdriveTimer > 0 ? 1 - OVERDRIVE_CDR_BONUS : 1;
+    this.skillCd = def.cd * runeCd * cdrMult;
     this.applyBuffs({
       ...def,
       heal: (def.heal ?? 0) + (rune?.healRatioBonus ?? 0),
     });
-    this.gainClassStack(2);
-    this.gainEnergy(18 + Math.min(4, hits) * 2 + (rune?.energyGainBonus ?? 0));
+    const energyResonanceMult = 1 + this.fountainBonuses.overdriveRank * 0.15;
+    this.gainEnergy((18 + Math.min(4, hits) * 2 + (rune?.energyGainBonus ?? 0)) * energyResonanceMult);
     this.emitFloatText(pp.x, 4.6, pp.z, def.name, ELEMENTS[this.loadout.element].color, 1.1);
     this.sound.playSlash();
     this.addTrauma(0.4);
@@ -2743,7 +2863,7 @@ export class KidapawanGameEngine {
       ((CLASSES[this.loadout.servantClass].elementPotency ? 1.2 : 1) + (this.mods.elementPotencyBonus ?? 0) * 0.5);
     this.energy = rune?.energyGainBonus ?? 0;
     const radius = def.radius * runeRad;
-    const hits = this.hurtZombies((_dx, _dz, dist) => dist < radius, def.mult * runeDmg, def.knock, potency, runePoise);
+    const hits = this.hurtZombies((_dx, _dz, dist) => dist < radius, def.mult * runeDmg, def.knock, potency, runePoise, true);
     this.spawnFx('ring', pp.x, pp.z, 0, 1, radius, hex, 0.8);
     this.spawnFx('ring', pp.x, pp.z, 0, 1, radius * 0.6, 0xffffff, 0.55);
     this.particles.burst(pp.x, pp.y + 2, pp.z, hex, 60, 16);
@@ -2751,13 +2871,6 @@ export class KidapawanGameEngine {
       ...def,
       heal: (def.heal ?? 0) + (rune?.healRatioBonus ?? 0),
     });
-    if (this.fountainBonuses.overdriveRank >= 1) {
-      const ovDur = 4 + this.fountainBonuses.overdriveRank * 1.5 + (rune?.id === 'rune_bu_apollo' ? 2.5 : 0);
-      this.playerState.overdriveTimer = Math.max(this.playerState.overdriveTimer, ovDur);
-      this.hasteTimer = Math.max(this.hasteTimer, ovDur);
-      this.sound.playOverdrive();
-      this.syncMusicState();
-    }
     this.emitFloatText(
       pp.x,
       5.2,
@@ -2781,8 +2894,9 @@ export class KidapawanGameEngine {
     this.stamina = Math.max(0, this.stamina - STAMINA_DODGE_COST);
     if (this.stamina <= 0) this.isExhausted = true;
 
+    const cdrMult = ps.overdriveTimer > 0 ? 1 - OVERDRIVE_CDR_BONUS : 1;
     ps.dashTimer = PLAYER_DASH_DURATION;
-    ps.dashCd = PLAYER_DASH_COOLDOWN * this.mods.dashCooldown;
+    ps.dashCd = PLAYER_DASH_COOLDOWN * this.mods.dashCooldown * cdrMult;
     ps.invulnTimer = PLAYER_DASH_DURATION + 0.08 + (CLASSES[this.loadout.servantClass].dashInvulnBonus ?? 0);
     this.dashTrailTimer = 0.03;
     this.sound.playDash();
@@ -2797,10 +2911,6 @@ export class KidapawanGameEngine {
         1.0,
         0.24
       );
-    }
-
-    if (this.loadout.servantClass === 'lancer' || this.loadout.servantClass === 'rider') {
-      this.gainClassStack(1);
     }
 
     // Check Perfect Dodge Slow-Mo Counter against winding-up / charging enemies or close projectiles
@@ -2836,7 +2946,6 @@ export class KidapawanGameEngine {
       this.stamina = Math.min(this.stats.maxStamina || STAMINA_BASE_MAX, this.stamina + refund);
       this.isExhausted = false;
       this.gainEnergy(10 + pdRank * 3);
-      this.gainClassStack(1);
       this.callbacks.onPerfectDodge?.();
       this.sound.playPerfectDodge();
       this.particles.burst(px, 1.4, pz, 0x38bdf8, 20, 9);
@@ -2861,13 +2970,9 @@ export class KidapawanGameEngine {
     const ps = this.playerState;
     if (this.portalAutoCooldown > 0) this.portalAutoCooldown = Math.max(0, this.portalAutoCooldown - dt);
     if (this.counterReadySec > 0) this.counterReadySec = Math.max(0, this.counterReadySec - dt);
-    if (this.classResource.timer > 0) {
-      this.classResource.timer = Math.max(0, this.classResource.timer - dt);
-      if (this.classResource.timer === 0) this.classResource.stacks = 0;
-    }
 
     const maxStam = this.stats.maxStamina || STAMINA_BASE_MAX;
-    if (ps.dashTimer <= 0 && this.stamina < maxStam) {
+    if (ps.dashTimer <= 0 && ps.slashTimer <= 0 && this.stamina < maxStam) {
       const regen = STAMINA_REGEN_PER_SEC * this.stats.staminaRegenMult * (this.isExhausted ? STAMINA_EXHAUSTED_REGEN_MULT : 1);
       this.stamina = Math.min(maxStam, this.stamina + regen * dt);
       if (this.isExhausted && this.stamina >= maxStam * 0.25) {
@@ -2909,7 +3014,10 @@ export class KidapawanGameEngine {
     }
     if (ps.overdriveTimer > 0) {
       ps.overdriveTimer = Math.max(0, ps.overdriveTimer - dt);
-      if (ps.overdriveTimer <= 0) this.syncMusicState();
+      if (ps.overdriveTimer <= 0) {
+        this.syncMusicState();
+        this.syncHud(true);
+      }
     }
     if (ps.invulnTimer > 0) ps.invulnTimer = Math.max(0, ps.invulnTimer - dt);
     if (ps.comboTimer > 0) {
@@ -2924,7 +3032,8 @@ export class KidapawanGameEngine {
     if (ps.slashTimer > 0) {
       ps.slashTimer -= dt;
       const st = this.curStep;
-      const dur = st?.dur ?? 0.16;
+      const ovAtkCdMult = ps.overdriveTimer > 0 ? 1 / (1 + OVERDRIVE_ATK_SPEED_BONUS) : 1;
+      const dur = (st?.dur ?? 0.16) * ovAtkCdMult;
       const t = Math.min(1, Math.max(0, 1 - ps.slashTimer / dur));
       const e = 1 - (1 - t) * (1 - t); // ease-out for snappy strikes
       const lerp = (r: [number, number]) => r[0] + (r[1] - r[0]) * e;
@@ -3076,7 +3185,8 @@ export class KidapawanGameEngine {
     if (this.attackHeld) {
       const chargeDef = CHARGE_ATTACKS[this.loadout.servantClass];
       const chargeRune = this.equippedRunes.charge ? SKILL_RUNE_MAP[this.equippedRunes.charge] : undefined;
-      const holdSec = chargeDef.holdSec * (chargeRune?.cdMult ?? 1);
+      const ovAtkCdMult = ps.overdriveTimer > 0 ? 1 / (1 + OVERDRIVE_ATK_SPEED_BONUS) : 1;
+      const holdSec = chargeDef.holdSec * (chargeRune?.cdMult ?? 1) * ovAtkCdMult;
       this.attackChargeTimer += dt;
       if (this.attackChargeTimer >= holdSec && ps.attackCd <= 0) {
         this.attackChargeTimer = 0;
@@ -3128,13 +3238,15 @@ export class KidapawanGameEngine {
       ps.hp = Math.min(ps.maxHp, ps.hp + PLAZA_HEAL_RATE * dt);
     }
 
+    const ovMoveMult = ps.overdriveTimer > 0 ? 1 + OVERDRIVE_MOVE_SPEED_BONUS : 1;
     const moveSpeed =
       ps.dashTimer > 0
-        ? PLAYER_DASH_SPEED * Math.min(1.25, this.mods.speed * this.stats.moveSpeedMult)
+        ? PLAYER_DASH_SPEED * Math.min(1.25, this.mods.speed * this.stats.moveSpeedMult * ovMoveMult)
         : moving
         ? PLAYER_SPEED *
           this.mods.speed *
           this.stats.moveSpeedMult *
+          ovMoveMult *
           (this.hasteTimer > 0 ? 1.35 : 1) *
           Math.min(1, len)
         : 0;
@@ -3252,9 +3364,9 @@ export class KidapawanGameEngine {
           ps.hp = Math.min(ps.maxHp, ps.hp + healAmt);
           this.emitFloatText(p.x, 2.5, p.z, `+${healAmt} HP`, '#4ade80', 1.1);
         } else {
-          ps.overdriveTimer = 8.0;
+          this.gainEnergy(30);
           ps.score += 100;
-          this.emitFloatText(p.x, 2.5, p.z, 'POWER +55%', '#fbbf24', 1.1);
+          this.emitFloatText(p.x, 2.5, p.z, 'BURST +30%', '#fbbf24', 1.1);
         }
         this.particles.burst(p.x, 1.0, p.z, p.kind === 'medkit' ? 0x4ade80 : 0xfbbf24, 12, 6);
         this.scene.remove(p.group);
@@ -3692,7 +3804,10 @@ export class KidapawanGameEngine {
       : null;
 
     const skillRune = this.equippedRunes.skill ? SKILL_RUNE_MAP[this.equippedRunes.skill] : undefined;
-    const effectiveSkillCd = SKILLS[this.loadout.servantClass].cd * (skillRune?.cdMult ?? 1);
+    const cdrMult = ps.overdriveTimer > 0 ? 1 - OVERDRIVE_CDR_BONUS : 1;
+    const ovAtkCdMult = ps.overdriveTimer > 0 ? 1 / (1 + OVERDRIVE_ATK_SPEED_BONUS) : 1;
+    const effectiveSkillCd = SKILLS[this.loadout.servantClass].cd * (skillRune?.cdMult ?? 1) * cdrMult;
+    const effectiveDashCd = PLAYER_DASH_COOLDOWN * this.mods.dashCooldown * cdrMult;
 
     this.callbacks.onHudUpdate({
       hp: ps.hp,
@@ -3733,13 +3848,15 @@ export class KidapawanGameEngine {
       radiantShards: this.savedRadiantShards,
       fountainVisualTier: this.fountainBonuses.visualTier,
 
-      dashCooldownRatio: ps.dashCd / (PLAYER_DASH_COOLDOWN * this.mods.dashCooldown),
+      dashCooldownRatio: ps.dashCd / Math.max(0.2, effectiveDashCd),
       dashCooldownSec: Math.max(0, ps.dashCd),
-      attackCooldownRatio: ps.attackCd / (ATTACK_COOLDOWN * this.stats.attackSpeedMult * this.mods.cooldown),
+      attackCooldownRatio: ps.attackCd / Math.max(0.1, ATTACK_COOLDOWN * this.stats.attackSpeedMult * this.mods.cooldown * ovAtkCdMult),
       fps: this.currentFps,
       zoom: this.baseZoom,
       isMuted: this.sound.isMuted(),
       isMusicMuted: this.sound.isMusicMuted(),
+      sfxVolume: this.sound.getSfxVolume(),
+      musicVolume: this.sound.getMusicVolume(),
       comboRank: comboInfo.rank,
       comboMult: comboInfo.mult,
       comboTimerRatio: Math.max(0, Math.min(1, ps.comboTimer / 3.8)),
@@ -3889,6 +4006,20 @@ export class KidapawanGameEngine {
 
     if (this.summonSphereMat) {
       this.summonSphereMat.uniforms.uTime.value = this.elapsed;
+    }
+
+    if (this.staminaCurveMesh) {
+      const showStaminaCurve = this.phase === 'playing' && !this.characterFocus;
+      this.staminaCurveMesh.visible = showStaminaCurve;
+      if (showStaminaCurve) {
+        const px = this.playerRig.group.position.x;
+        const pz = this.playerRig.group.position.z;
+        const maxStam = this.stats.maxStamina || STAMINA_BASE_MAX;
+        this.staminaCurveMesh.position.set(px, getGroundElevation(px, pz) + 0.14, pz);
+        this.staminaCurveMat.uniforms.uFill.value = Math.max(0, Math.min(1, this.stamina / maxStam));
+        this.staminaCurveMat.uniforms.uExhausted.value = this.isExhausted ? 1.0 : 0.0;
+        this.staminaCurveMat.uniforms.uTime.value = this.elapsed;
+      }
     }
 
     if (this.phase === 'title') {

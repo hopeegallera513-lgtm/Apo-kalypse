@@ -164,9 +164,15 @@ export const CharacterMenu: React.FC<Props> = ({
   ];
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-50 flex select-none items-center justify-between px-3 py-3 sm:px-6 sm:py-5">
+    <div className="pointer-events-none fixed inset-0 z-50 flex select-none items-center justify-between modal-safe-inset">
       {/* Top-Left Floating Element / Class Header */}
-      <div className="pointer-events-auto fixed top-3 left-3 z-50 flex items-center gap-2.5 sm:top-5 sm:left-6">
+      <div
+        className="pointer-events-auto fixed z-50 flex items-center gap-2.5"
+        style={{
+          top: 'max(10px, env(safe-area-inset-top, 0px))',
+          left: 'max(12px, env(safe-area-inset-left, 0px))',
+        }}
+      >
         <span
           className="flex h-9 w-9 items-center justify-center rounded-full border bg-stone-950/90 shadow-lg"
           style={{ borderColor: `${el.color}88`, color: el.color }}
@@ -189,7 +195,11 @@ export const CharacterMenu: React.FC<Props> = ({
         aria-label="Close"
         onClick={onClose}
         onPointerDown={(e) => e.stopPropagation()}
-        className="pointer-events-auto fixed top-3 right-3 z-50 flex h-11 w-11 items-center justify-center rounded-full border border-stone-200/35 bg-stone-950/92 text-stone-100 shadow-lg transition hover:scale-105 hover:bg-stone-900 active:scale-95 sm:top-5 sm:right-6"
+        style={{
+          top: 'max(10px, env(safe-area-inset-top, 0px))',
+          right: 'max(12px, env(safe-area-inset-right, 0px))',
+        }}
+        className="pointer-events-auto fixed z-50 flex h-11 w-11 items-center justify-center rounded-full border border-stone-200/35 bg-stone-950/92 text-stone-100 shadow-lg transition hover:scale-105 hover:bg-stone-900 active:scale-95"
       >
         <X className="h-5 w-5" />
       </button>
@@ -242,7 +252,7 @@ export const CharacterMenu: React.FC<Props> = ({
       {/* Center Open 3D Character Viewport — Transparent Drag-to-Rotate Zone */}
       <div
         aria-label="Drag to rotate character"
-        className="pointer-events-auto h-[72vh] flex-1 cursor-grab active:cursor-grabbing"
+        className="pointer-events-auto h-[72dvh] flex-1 cursor-grab active:cursor-grabbing"
         onPointerDown={(e) => {
           e.stopPropagation();
           dragXRef.current = e.clientX;
@@ -268,7 +278,7 @@ export const CharacterMenu: React.FC<Props> = ({
       {/* Right Floating Compact Panel */}
       <div
         onPointerDown={(e) => e.stopPropagation()}
-        className="pointer-events-auto z-40 mt-10 flex max-h-[82vh] w-full max-w-[340px] flex-col overflow-hidden rounded-2xl border bg-stone-950/94 text-stone-100 shadow-2xl sm:max-w-[430px]"
+        className="pointer-events-auto z-40 mt-10 flex max-h-[84dvh] w-full max-w-[340px] flex-col overflow-hidden rounded-2xl border bg-stone-950/94 text-stone-100 shadow-2xl sm:max-w-[430px]"
         style={{ borderColor: `${el.color}66` }}
       >
         {!inLobby && (tab === 'bag' || tab === 'runes') && (

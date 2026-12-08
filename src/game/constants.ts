@@ -134,6 +134,8 @@ export interface HudSnapshot {
   zoom: number;
   isMuted: boolean;
   isMusicMuted: boolean;
+  sfxVolume: number;
+  musicVolume: number;
   skillCooldownRatio: number; // 0 = ready, 1 = full cooldown
   skillCooldownSec: number;
   skillName: string;
@@ -196,6 +198,7 @@ export const STAMINA_BASE_MAX = 100;
 export const STAMINA_REGEN_PER_SEC = 28;
 export const STAMINA_EXHAUSTED_REGEN_MULT = 0.65;
 export const STAMINA_DODGE_COST = 24;
+export const STAMINA_NORMAL_ATTACK_COST = 8;
 export const STAMINA_CHARGE_COST = 24;
 export const PERFECT_DODGE_WINDOW_SEC = 0.42;
 export const SLOWMO_DURATION_SEC = 0.35;
@@ -206,6 +209,14 @@ export const ATTACK_COOLDOWN = 0.45;
 export const ATTACK_RANGE = 5.6;
 export const ATTACK_ARC_COS = -0.15;
 export const ATTACK_BASE_DAMAGE = 20;
+export const ENEMY_FLAT_DEFENSE = 20;
+
+// Sigil & Overdrive System
+export const SIGIL_MAX_COUNT = 7;
+export const OVERDRIVE_DURATION_SEC = 10.0;
+export const OVERDRIVE_ATK_SPEED_BONUS = 0.6; // +60% Attack Speed
+export const OVERDRIVE_MOVE_SPEED_BONUS = 0.1; // +10% Movement Speed
+export const OVERDRIVE_CDR_BONUS = 0.4; // +40% Cooldown Reduction
 
 export const LOW_RAM_DPR_CAP = 1.25;
 export const SHADOW_MAP_SIZE_LOW_RAM = 1024;

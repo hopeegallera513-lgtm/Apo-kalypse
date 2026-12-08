@@ -122,3 +122,84 @@ export function createEnergySphereShaderMaterial(
     `,
   });
 }
+
+export function createStaminaCurveShaderMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+    uniforms: {
+      uFill: { value: 1.0 },
+      uExhausted: { value: 0.0 },
+      uTime: { value: 0.0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uFill;
+      uniform float uExhausted;
+      uniform float uTime;
+      varying vec2 vUv;
+
+      void main() {
+        // World XZ coordinates on rotated plane (-PI/2 around X)
+        vec2 p = vec2(vUv.x - 0.5, 0.5 - vUv.y) * 2.0;
+
+        float centerAngle = 2.007; // ~115 deg (front-right arc facing isometric camera)
+        float halfSpan = 1.66;     // ~190 deg total sweep around character
+        float rMid = 0.78;
+        float halfW = 0.056;
+
+        float a = atan(p.y, p.x);
+        float rel = mod(a - centerAngle + 3.14159265, 6.2831853) - 3.14159265;
+        float cRel = clamp(rel, -halfSpan, halfSpan);
+        vec2 closest = rMid * vec2(cos(centerAngle + cRel), sin(centerAngle + cRel));
+        float distToArc = length(p - closest);
+
+        float band = 1.0 - smoothstep(halfW - 0.015, halfW + 0.015, distToArc);
+        if (band <= 0.002) discard;
+
+        // Progress sweeps 0.0 -> 1.0 along the energy curve
+        float progress = clamp((halfSpan - rel) / (2.0 * halfSpan), 0.0, 1.0);
+        float clampedFill = clamp(uFill, 0.0, 1.0);
+        float fillMask = clampedFill > 0.004
+          ? (1.0 - smoothstep(clampedFill - 0.018, clampedFill + 0.004, progress))
+          : 0.0;
+
+        // Crisp glowing leading edge at stamina tip
+        float tipDist = abs(progress - clampedFill);
+        float tipGlow = (clampedFill > 0.02 && clampedFill < 0.99)
+          ? smoothstep(0.045, 0.0, tipDist)
+          : 0.0;
+
+        vec3 tealCol = vec3(0.18, 0.88, 0.78);
+        vec3 lowCol = vec3(0.98, 0.62, 0.14);
+        vec3 exhCol = vec3(0.96, 0.24, 0.24) * (0.78 + 0.22 * sin(uTime * 11.0));
+        vec3 energyCol = uExhausted > 0.5
+          ? exhCol
+          : mix(lowCol, tealCol, smoothstep(0.22, 0.48, clampedFill));
+
+        // Subtle energy pulse shimmer along active arc
+        float shimmer = 0.92 + 0.08 * sin(progress * 18.0 - uTime * 5.0);
+        vec3 activeCol = mix(energyCol * shimmer, vec3(1.0), tipGlow * 0.75);
+
+        vec3 trackCol = vec3(0.06, 0.08, 0.12);
+        vec3 finalCol = mix(trackCol, activeCol, fillMask);
+
+        float trackAlpha = 0.50;
+        float fillAlpha = 0.96;
+        float baseAlpha = mix(trackAlpha, fillAlpha, fillMask);
+        float idleFade = (clampedFill >= 0.995 && uExhausted < 0.5) ? 0.58 : 1.0;
+
+        gl_FragColor = vec4(finalCol, band * baseAlpha * idleFade);
+      }
+    `,
+  });
+}
+

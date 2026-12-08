@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Crosshair, Flame, Hand, Wand2, Zap } from 'lucide-react';
 import { ELEMENTS, ElementType, ServantClass } from '../game/loadout';
 import { ClassEmblem, ElementEmblem } from './GameEmblems';
@@ -18,15 +18,9 @@ interface TouchControlsProps {
   skillCooldownRatio: number;
   skillCooldownSec: number;
   energy: number;
-  stamina: number;
-  maxStamina: number;
   isExhausted: boolean;
-  classGauge: number;
-  classGaugeMax: number;
-  classGaugeLabel: string;
   counterReadySec: number;
   finisherReady: boolean;
-  overdriveActiveSec: number;
   interactLabel: string | null;
   attackChainStep: number;
   attackChainTotal: number;
@@ -34,28 +28,25 @@ interface TouchControlsProps {
   isHardLocked: boolean;
 }
 
-const RadialSweep: React.FC<{ ratio: number; size: number; color: string; strokeWidth?: number }> = ({
+const RadialSweep: React.FC<{ ratio: number; color: string; strokeWidth?: number }> = ({
   ratio,
-  size,
   color,
-  strokeWidth = 3,
+  strokeWidth = 6,
 }) => {
   const clamped = Math.max(0, Math.min(1, ratio));
   if (clamped <= 0.005) return null;
-  const r = (size - strokeWidth * 2) / 2;
+  const r = 50 - strokeWidth;
   const circ = 2 * Math.PI * r;
   const offset = circ * (1 - clamped);
   return (
     <svg
-      width={size}
-      height={size}
-      viewBox={`0 0 ${size} ${size}`}
-      className="pointer-events-none absolute inset-0 -rotate-90"
+      viewBox="0 0 100 100"
+      className="pointer-events-none absolute inset-0 h-full w-full -rotate-90"
       aria-hidden="true"
     >
       <circle
-        cx={size / 2}
-        cy={size / 2}
+        cx="50"
+        cy="50"
         r={r}
         fill="none"
         stroke={color}
@@ -67,6 +58,46 @@ const RadialSweep: React.FC<{ ratio: number; size: number; color: string; stroke
     </svg>
   );
 };
+
+/** Detects whether a physical desktop keyboard/mouse is actively being used (hides keycaps on coarse touch screens). */
+function useDesktopKeyHints(): boolean {
+  const [showHints, setShowHints] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return false;
+    return window.matchMedia('(pointer: fine) and (hover: hover)').matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(pointer: fine) and (hover: hover)');
+    const sync = () => setShowHints(mq.matches);
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') setShowHints(false);
+      else if (e.pointerType === 'mouse' && mq.matches) setShowHints(true);
+    };
+    const onKeyDown = () => {
+      if (mq.matches) setShowHints(true);
+    };
+    mq.addEventListener?.('change', sync);
+    window.addEventListener('pointerdown', onPointerDown, { passive: true });
+    window.addEventListener('keydown', onKeyDown, { passive: true });
+    return () => {
+      mq.removeEventListener?.('change', sync);
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
+
+  return showHints;
+}
+
+const STICK_RADIUS_U = 52;
+const KNOB_MAX_TRAVEL_U = 38;
+
+function getUiScale(): number {
+  if (typeof window === 'undefined') return 1;
+  const minDim = Math.min(window.innerWidth, window.innerHeight);
+  return Math.max(0.5, Math.min(1.25, minDim * 0.0022));
+}
 
 export const TouchControls: React.FC<TouchControlsProps> = ({
   servantClass,
@@ -83,54 +114,63 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   skillCooldownRatio,
   skillCooldownSec,
   energy,
-  stamina,
-  maxStamina,
   isExhausted,
-  classGauge,
-  classGaugeMax,
-  classGaugeLabel,
   counterReadySec,
   finisherReady,
-  overdriveActiveSec,
   interactLabel,
   attackChainStep,
   attackChainTotal,
   lockedTargetId,
   isHardLocked,
 }) => {
-  const zoneRef = useRef<HTMLDivElement | null>(null);
+  const leftZoneRef = useRef<HTMLDivElement | null>(null);
   const pointerIdRef = useRef<number | null>(null);
+  const originRef = useRef<{ x: number; y: number } | null>(null);
+  const [stickOrigin, setStickOrigin] = useState<{ left: number; bottom: number } | null>(null);
   const [knobOffset, setKnobOffset] = useState({ x: 0, y: 0 });
   const [attackPressed, setAttackPressed] = useState(false);
+  const showKeyHints = useDesktopKeyHints();
 
   const elDef = ELEMENTS[element];
   const dashReady = dashCooldownRatio <= 0.01 && !isExhausted;
   const skillReady = skillCooldownRatio <= 0.01;
   const burstReady = energy >= 1;
-  const staminaPct = Math.max(0, Math.min(100, (stamina / Math.max(1, maxStamina)) * 100));
+  const stickActive = pointerIdRef.current !== null;
 
   const updateStick = (clientX: number, clientY: number) => {
-    const zone = zoneRef.current;
-    if (!zone) return;
-    const rect = zone.getBoundingClientRect();
-    const midX = rect.left + rect.width / 2;
-    const midY = rect.top + rect.height / 2;
-    const maxR = rect.width / 2 - 28;
-
-    let dx = clientX - midX;
-    let dy = clientY - midY;
+    const origin = originRef.current;
+    if (!origin) return;
+    const maxTravel = KNOB_MAX_TRAVEL_U * getUiScale();
+    let dx = clientX - origin.x;
+    let dy = clientY - origin.y;
     const dist = Math.hypot(dx, dy);
-    if (dist > maxR) {
-      dx = (dx / dist) * maxR;
-      dy = (dy / dist) * maxR;
+    if (dist > maxTravel) {
+      dx = (dx / dist) * maxTravel;
+      dy = (dy / dist) * maxTravel;
     }
     setKnobOffset({ x: dx, y: dy });
-    onJoystickMove(dx / maxR, dy / maxR);
+    onJoystickMove(dx / maxTravel, dy / maxTravel);
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
+    const zone = leftZoneRef.current;
+    if (!zone) return;
+    const rect = zone.getBoundingClientRect();
+    const stickRadius = STICK_RADIUS_U * getUiScale();
+
+    // Clamp floating joystick origin comfortably inside the left-third capture zone
+    const pad = stickRadius + 8;
+    const clampedX = Math.max(rect.left + pad, Math.min(rect.right - pad, e.clientX));
+    const clampedY = Math.max(rect.top + pad, Math.min(rect.bottom - pad, e.clientY));
+
     pointerIdRef.current = e.pointerId;
+    originRef.current = { x: clampedX, y: clampedY };
+    setStickOrigin({
+      left: clampedX - rect.left - stickRadius,
+      bottom: rect.bottom - clampedY - stickRadius,
+    });
+
     e.currentTarget.setPointerCapture(e.pointerId);
     updateStick(e.clientX, e.clientY);
   };
@@ -143,6 +183,8 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   const resetStick = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerId !== pointerIdRef.current) return;
     pointerIdRef.current = null;
+    originRef.current = null;
+    setStickOrigin(null);
     setKnobOffset({ x: 0, y: 0 });
     onJoystickMove(0, 0);
   };
@@ -167,78 +209,71 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   const atkBorderColor = finisherReady ? '#f59e0b' : counterReadySec > 0 ? '#38bdf8' : elDef.color;
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 select-none">
-      {/* Left Virtual Movement Joystick */}
+    <div
+      className="pointer-events-none fixed inset-0 z-20 select-none"
+      style={{ '--tc-u': 'clamp(0.5px, 0.22vmin, 1.25px)' } as React.CSSProperties}
+    >
+      {/* Left-Third Floating Virtual Movement Joystick Capture Zone */}
       <div
-        ref={zoneRef}
+        ref={leftZoneRef}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={resetStick}
         onPointerCancel={resetStick}
         onLostPointerCapture={resetStick}
         aria-label="Movement Joystick"
-        className="pointer-events-auto fixed bottom-5 left-5 flex h-36 w-36 items-center justify-center rounded-full border-2 border-stone-500/40 bg-stone-950/78 shadow-[0_0_24px_rgba(0,0,0,0.5)] touch-none sm:bottom-6 sm:left-6 sm:h-40 sm:w-40"
+        className="pointer-events-auto fixed bottom-0 left-0 h-[54dvh] w-[34vw] min-w-[140px] touch-none"
       >
-        <div className="pointer-events-none absolute inset-3 rounded-full border border-dashed border-stone-600/40" />
         <div
-          className="pointer-events-none flex h-14 w-14 items-center justify-center rounded-full border-2 shadow-lg transition-shadow"
+          className={`pointer-events-none absolute flex items-center justify-center rounded-full border-2 border-stone-400/50 bg-stone-950/65 shadow-[0_0_16px_rgba(0,0,0,0.45)] transition-opacity duration-150 ${
+            stickActive ? 'opacity-95' : 'opacity-40'
+          }`}
           style={{
-            borderColor: elDef.color,
-            backgroundColor: `${elDef.color}33`,
-            boxShadow: knobOffset.x !== 0 || knobOffset.y !== 0 ? `0 0 16px ${elDef.color}88` : undefined,
-            transform: `translate(${knobOffset.x}px, ${knobOffset.y}px)`,
+            width: 'calc(104 * var(--tc-u))',
+            height: 'calc(104 * var(--tc-u))',
+            ...(stickOrigin
+              ? { left: `${stickOrigin.left}px`, bottom: `${stickOrigin.bottom}px` }
+              : {
+                  left: 'max(14px, env(safe-area-inset-left, 0px))',
+                  bottom: 'max(14px, env(safe-area-inset-bottom, 0px))',
+                }),
           }}
         >
-          <ElementEmblem element={element} className="h-5 w-5 text-white/90" />
+          <div
+            className="pointer-events-none absolute rounded-full border border-dashed border-stone-500/45"
+            style={{ inset: 'calc(10 * var(--tc-u))' }}
+          />
+          <div
+            className="pointer-events-none flex items-center justify-center rounded-full border-2 shadow-lg"
+            style={{
+              width: 'calc(44 * var(--tc-u))',
+              height: 'calc(44 * var(--tc-u))',
+              borderColor: elDef.color,
+              backgroundColor: `${elDef.color}38`,
+              boxShadow: stickActive ? `0 0 12px ${elDef.color}88` : undefined,
+              transform: `translate(${knobOffset.x}px, ${knobOffset.y}px)`,
+            }}
+          >
+            <span
+              className="inline-flex items-center justify-center text-white/95"
+              style={{ width: 'calc(20 * var(--tc-u))', height: 'calc(20 * var(--tc-u))' }}
+            >
+              <ElementEmblem element={element} className="h-full w-full" />
+            </span>
+          </div>
         </div>
       </div>
 
-      {/* Right Unified Action Arc + Stamina & Class Specialty Telemetry */}
-      <div className="pointer-events-none fixed right-5 bottom-5 h-56 w-56 sm:right-6 sm:bottom-6">
-        {/* Compact Stamina & Class Specialty Bar above Action Arc */}
-        <div className="absolute right-0 bottom-[184px] flex w-48 flex-col gap-1 rounded-xl border border-stone-700/80 bg-stone-950/90 px-2.5 py-1.5 shadow-lg">
-          <div className="flex items-center justify-between text-[10px] font-bold">
-            <span className={isExhausted ? 'text-red-400' : 'text-teal-300'}>
-              {isExhausted ? 'EXHAUSTED' : 'STAMINA'}
-            </span>
-            <span className="font-mono-num text-stone-200">
-              {Math.round(stamina)}/{Math.round(maxStamina)}
-            </span>
-          </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-800">
-            <div
-              className={`h-full transition-all duration-100 ${
-                isExhausted ? 'bg-red-500' : 'bg-teal-400'
-              }`}
-              style={{ width: `${staminaPct}%` }}
-            />
-          </div>
-
-          <div className="mt-0.5 flex items-center justify-between text-[10px]">
-            <span className="font-semibold text-stone-300">{classGaugeLabel}</span>
-            <span className="font-mono-num font-bold text-amber-300">
-              {overdriveActiveSec > 0
-                ? `OVERDRIVE ${overdriveActiveSec.toFixed(1)}s`
-                : `${Math.floor(classGauge)}/${classGaugeMax}`}
-            </span>
-          </div>
-          <div className="flex gap-1">
-            {Array.from({ length: Math.min(8, Math.max(3, classGaugeMax)) }).map((_, i) => {
-              const threshold = ((i + 1) / Math.min(8, Math.max(3, classGaugeMax))) * classGaugeMax;
-              const lit = classGauge >= threshold - 0.01;
-              return (
-                <span
-                  key={i}
-                  className="h-1.5 flex-1 rounded-sm transition-colors"
-                  style={{
-                    backgroundColor: lit ? elDef.color : '#292524',
-                  }}
-                />
-              );
-            })}
-          </div>
-        </div>
-
+      {/* Right Ergonomic Radial Thumb Arc (Consistent Viewport Ratio, Safe-area anchored) */}
+      <div
+        className="pointer-events-none fixed"
+        style={{
+          width: 'calc(210 * var(--tc-u))',
+          height: 'calc(210 * var(--tc-u))',
+          right: 'max(14px, env(safe-area-inset-right, 0px))',
+          bottom: 'max(14px, env(safe-area-inset-bottom, 0px))',
+        }}
+      >
         {/* Contextual Park / Portal Interact Button */}
         {interactLabel && (
           <button
@@ -247,102 +282,140 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               e.stopPropagation();
               onInteract();
             }}
-            className="pointer-events-auto absolute flex min-h-[44px] items-center gap-1.5 rounded-xl border-2 border-sky-300 bg-sky-500 px-3.5 py-2 font-display text-xs font-extrabold text-stone-950 shadow-[0_0_20px_rgba(56,189,248,0.65)] transition-transform active:scale-95 touch-none"
-            style={{ right: '148px', bottom: '124px' }}
+            className="pointer-events-auto absolute flex items-center gap-1.5 rounded-xl border-2 border-sky-300 bg-sky-500 font-display font-extrabold text-stone-950 shadow-[0_0_20px_rgba(56,189,248,0.65)] transition-transform active:scale-95 touch-none"
+            style={{
+              right: 'calc(8 * var(--tc-u))',
+              bottom: 'calc(162 * var(--tc-u))',
+              minHeight: 'calc(42 * var(--tc-u))',
+              padding: 'calc(6 * var(--tc-u)) calc(12 * var(--tc-u))',
+              fontSize: 'calc(11.5 * var(--tc-u))',
+            }}
           >
-            <Hand className="h-4 w-4" />
+            <Hand style={{ width: 'calc(15 * var(--tc-u))', height: 'calc(15 * var(--tc-u))' }} />
             <span className="whitespace-nowrap">{interactLabel}</span>
-            <span className="hidden rounded bg-stone-950/25 px-1 font-mono text-[9px] sm:inline">F</span>
+            {showKeyHints && (
+              <span className="desktop-keyhint rounded bg-stone-950/25 px-1 font-mono text-[9px]">F</span>
+            )}
           </button>
         )}
 
-        {/* 1. Target Lock-On Pin / Cycle (Tab) */}
+        {/* 1. TARGET LOCK */}
         <button
           type="button"
           onPointerDown={(e) => {
             e.stopPropagation();
             onToggleLock();
           }}
-          aria-label="Toggle Target Lock-On (Tab)"
-          title="Pin or Cycle Target Lock (Tab)"
-          className={`pointer-events-auto absolute flex h-11 w-11 flex-col items-center justify-center rounded-full border-2 bg-stone-950/92 text-[9px] font-bold shadow-lg transition-transform active:scale-90 touch-none ${
+          aria-label="Toggle Target Lock-On"
+          className={`pointer-events-auto absolute flex flex-col items-center justify-center rounded-full border-2 bg-stone-950/92 font-bold shadow-lg transition-transform active:scale-90 touch-none ${
             isHardLocked
-              ? 'border-orange-500 text-orange-300 shadow-[0_0_14px_rgba(249,115,22,0.65)]'
+              ? 'border-orange-500 text-orange-300 shadow-[0_0_12px_rgba(249,115,22,0.65)]'
               : lockedTargetId !== null
-              ? 'border-cyan-400/80 text-cyan-200'
-              : 'border-stone-600/70 text-stone-400 hover:border-stone-400'
+              ? 'border-cyan-400 text-cyan-200'
+              : 'border-cyan-500/55 text-stone-300 hover:border-cyan-400'
           }`}
-          style={{ right: '154px', bottom: '58px' }}
+          style={{
+            width: 'calc(42 * var(--tc-u))',
+            height: 'calc(42 * var(--tc-u))',
+            right: 'calc(142 * var(--tc-u))',
+            bottom: 'calc(68 * var(--tc-u))',
+            fontSize: 'calc(8.5 * var(--tc-u))',
+          }}
         >
-          <Crosshair className="h-4 w-4" />
+          <Crosshair style={{ width: 'calc(13 * var(--tc-u))', height: 'calc(13 * var(--tc-u))' }} />
           <span className="mt-0.5 leading-none">{isHardLocked ? 'PIN' : 'LOCK'}</span>
-          <span className="pointer-events-none absolute -top-1.5 right-0 hidden rounded border border-stone-700 bg-stone-900 px-1 py-0.5 font-mono text-[8px] text-stone-300 sm:inline">
-            TAB
-          </span>
+          {showKeyHints && (
+            <span className="desktop-keyhint pointer-events-none absolute -top-1.5 right-0 rounded border border-stone-700 bg-stone-900 px-1 py-0.5 font-mono text-[8px] text-stone-300">
+              TAB
+            </span>
+          )}
         </button>
 
-        {/* 2. Dash / Perfect Dodge Satellite (Shift) */}
+        {/* 2. DASH */}
         <button
           type="button"
           onPointerDown={(e) => {
             e.stopPropagation();
             onDash();
           }}
-          aria-label="Dash / Dodge (Shift)"
-          className={`pointer-events-auto absolute flex h-15 w-15 flex-col items-center justify-center rounded-full border-2 bg-stone-950/92 font-display text-[10px] font-bold tracking-wide shadow-lg transition-transform active:scale-90 touch-none ${
+          aria-label="Dash / Perfect Dash"
+          className={`pointer-events-auto absolute flex flex-col items-center justify-center rounded-full border-2 bg-stone-950/92 font-display font-bold tracking-wide shadow-lg transition-transform active:scale-90 touch-none ${
             dashReady
-              ? 'border-sky-300/90 text-sky-100 hover:bg-stone-900'
+              ? 'border-sky-400 text-sky-100 hover:bg-stone-900'
               : 'border-stone-700 text-stone-400'
           }`}
-          style={{ right: '100px', bottom: '2px' }}
+          style={{
+            width: 'calc(48 * var(--tc-u))',
+            height: 'calc(48 * var(--tc-u))',
+            right: 'calc(92 * var(--tc-u))',
+            bottom: 'calc(8 * var(--tc-u))',
+            fontSize: 'calc(9 * var(--tc-u))',
+          }}
         >
           {dashCooldownRatio > 0.01 && (
             <>
               <span className="pointer-events-none absolute inset-0 rounded-full bg-stone-950/75" />
-              <RadialSweep ratio={1 - dashCooldownRatio} size={60} color="#38bdf8" strokeWidth={3} />
+              <RadialSweep ratio={1 - dashCooldownRatio} color="#38bdf8" strokeWidth={6} />
             </>
           )}
-          <Zap className="relative h-4 w-4 text-sky-300" />
+          <Zap
+            className="relative text-sky-300"
+            style={{ width: 'calc(14 * var(--tc-u))', height: 'calc(14 * var(--tc-u))' }}
+          />
           <span className="relative font-mono-num leading-tight">
-            {dashCooldownRatio <= 0.01 ? (isExhausted ? 'EXH' : 'DODGE') : `${dashCooldownSec.toFixed(1)}s`}
+            {dashCooldownRatio <= 0.01 ? (isExhausted ? 'EXH' : 'DASH') : `${dashCooldownSec.toFixed(1)}s`}
           </span>
-          <span className="pointer-events-none absolute -top-1.5 right-0 hidden rounded border border-stone-700 bg-stone-900 px-1 py-0.5 font-mono text-[8px] text-stone-300 sm:inline">
-            SHF
-          </span>
+          {showKeyHints && (
+            <span className="desktop-keyhint pointer-events-none absolute -top-1.5 right-0 rounded border border-stone-700 bg-stone-900 px-1 py-0.5 font-mono text-[8px] text-stone-300">
+              SHF
+            </span>
+          )}
         </button>
 
-        {/* 3. Elemental Skill Satellite (E) */}
+        {/* 3. SKILL */}
         <button
           type="button"
           onPointerDown={(e) => {
             e.stopPropagation();
             onSkill();
           }}
-          aria-label="Cast Class Skill (E)"
-          className="pointer-events-auto absolute flex h-16 w-16 flex-col items-center justify-center rounded-full border-2 bg-stone-950/92 font-display text-[10px] font-bold text-white shadow-lg transition-transform active:scale-90 touch-none"
+          aria-label="Cast Class Skill"
+          className="pointer-events-auto absolute flex flex-col items-center justify-center rounded-full border-2 bg-stone-950/92 font-display font-bold text-white shadow-lg transition-transform active:scale-90 touch-none"
           style={{
-            right: '86px',
-            bottom: '76px',
-            borderColor: skillReady ? elDef.color : '#44403c',
-            boxShadow: skillReady ? `0 0 12px ${elDef.color}55` : undefined,
+            width: 'calc(50 * var(--tc-u))',
+            height: 'calc(50 * var(--tc-u))',
+            right: 'calc(74 * var(--tc-u))',
+            bottom: 'calc(74 * var(--tc-u))',
+            fontSize: 'calc(9 * var(--tc-u))',
+            borderColor: skillReady ? '#34d399' : '#44403c',
+            boxShadow: skillReady ? '0 0 10px rgba(52, 211, 153, 0.4)' : undefined,
           }}
         >
           {!skillReady && (
             <>
               <span className="pointer-events-none absolute inset-0 rounded-full bg-stone-950/78" />
-              <RadialSweep ratio={1 - skillCooldownRatio} size={64} color={elDef.color} strokeWidth={3.5} />
+              <RadialSweep ratio={1 - skillCooldownRatio} color="#34d399" strokeWidth={6} />
             </>
           )}
-          <Wand2 className="relative h-4 w-4" style={{ color: skillReady ? elDef.color : '#a8a29e' }} />
+          <Wand2
+            className="relative"
+            style={{
+              width: 'calc(15 * var(--tc-u))',
+              height: 'calc(15 * var(--tc-u))',
+              color: skillReady ? '#6ee7b7' : '#a8a29e',
+            }}
+          />
           <span className="relative font-mono-num leading-tight">
             {skillReady ? 'SKILL' : `${skillCooldownSec.toFixed(1)}s`}
           </span>
-          <span className="pointer-events-none absolute -top-1.5 right-0 hidden rounded border border-stone-700 bg-stone-900 px-1 py-0.5 font-mono text-[8px] text-stone-200 sm:inline">
-            E
-          </span>
+          {showKeyHints && (
+            <span className="desktop-keyhint pointer-events-none absolute -top-1.5 right-0 rounded border border-stone-700 bg-stone-900 px-1 py-0.5 font-mono text-[8px] text-stone-200">
+              E
+            </span>
+          )}
         </button>
 
-        {/* 4. Noble Phantasm Burst Satellite (Q) */}
+        {/* 4. ULTIMATE */}
         <button
           type="button"
           disabled={!burstReady}
@@ -350,75 +423,99 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             e.stopPropagation();
             onBurst();
           }}
-          aria-label="Unleash Noble Phantasm Burst (Q)"
-          className={`pointer-events-auto absolute flex h-[68px] w-[68px] flex-col items-center justify-center overflow-hidden rounded-full border-2 bg-stone-950/95 font-display text-[10px] font-extrabold text-white shadow-xl transition-transform active:scale-90 touch-none ${
-            burstReady ? 'ring-2 ring-amber-300/70' : 'opacity-92'
+          aria-label="Unleash Ultimate"
+          className={`pointer-events-auto absolute flex flex-col items-center justify-center overflow-hidden rounded-full border-2 bg-stone-950/95 font-display font-extrabold text-white shadow-xl transition-transform active:scale-90 touch-none ${
+            burstReady ? 'ring-2 ring-amber-300/75' : 'opacity-92'
           }`}
           style={{
-            right: '6px',
-            bottom: '98px',
-            borderColor: burstReady ? elDef.color : '#57534e',
-            boxShadow: burstReady ? `0 0 22px ${elDef.color}` : undefined,
+            width: 'calc(54 * var(--tc-u))',
+            height: 'calc(54 * var(--tc-u))',
+            right: 'calc(6 * var(--tc-u))',
+            bottom: 'calc(92 * var(--tc-u))',
+            fontSize: 'calc(9.5 * var(--tc-u))',
+            borderColor: burstReady ? '#fbbf24' : '#78350f',
+            boxShadow: burstReady ? '0 0 18px rgba(251, 191, 36, 0.7)' : undefined,
           }}
         >
           <span
             className="pointer-events-none absolute inset-x-0 bottom-0 transition-all duration-150"
             style={{
               height: `${Math.min(1, Math.max(0, energy)) * 100}%`,
-              backgroundColor: `${elDef.color}55`,
+              backgroundColor: burstReady ? 'rgba(251, 191, 36, 0.35)' : `${elDef.color}44`,
             }}
           />
-          <RadialSweep ratio={Math.min(1, Math.max(0, energy))} size={68} color={elDef.color} strokeWidth={3.5} />
-          <Flame className="relative h-5 w-5" style={{ color: burstReady ? '#fef08a' : elDef.color }} />
+          <RadialSweep ratio={Math.min(1, Math.max(0, energy))} color="#fbbf24" strokeWidth={6} />
+          <Flame
+            className="relative"
+            style={{
+              width: 'calc(16 * var(--tc-u))',
+              height: 'calc(16 * var(--tc-u))',
+              color: burstReady ? '#fef08a' : '#f59e0b',
+            }}
+          />
           <span className="relative font-mono-num leading-tight">
-            {burstReady ? 'BURST!' : `${Math.floor(energy * 100)}%`}
+            {burstReady ? 'ULT!' : `${Math.floor(energy * 100)}%`}
           </span>
-          <span className="pointer-events-none absolute top-0.5 right-1 hidden rounded border border-stone-700 bg-stone-900/95 px-1 py-0.5 font-mono text-[8px] text-stone-200 sm:inline">
-            Q
-          </span>
+          {showKeyHints && (
+            <span className="desktop-keyhint pointer-events-none absolute top-0.5 right-1 rounded border border-stone-700 bg-stone-900/95 px-1 py-0.5 font-mono text-[8px] text-stone-200">
+              Q
+            </span>
+          )}
         </button>
 
-        {/* 5. Primary Attack / Counter / Execution Anchor */}
-        <div className="absolute right-0 bottom-0 flex flex-col items-center">
-          <button
-            type="button"
-            onPointerDown={startAttackHold}
-            onPointerUp={endAttackHold}
-            onPointerCancel={endAttackHold}
-            aria-label="Attack / Counter / Execution (Space)"
-            className={`pointer-events-auto relative flex h-[84px] w-[84px] flex-col items-center justify-center rounded-full border-3 bg-stone-950/95 font-display text-xs font-extrabold tracking-wider text-white shadow-2xl transition-transform touch-none ${
-              attackPressed ? 'scale-92' : 'hover:scale-[1.03]'
-            }`}
-            style={{
-              borderColor: atkBorderColor,
-              boxShadow:
-                attackPressed || finisherReady || counterReadySec > 0
-                  ? `0 0 24px ${atkBorderColor}`
-                  : `0 0 14px ${atkBorderColor}55`,
-            }}
+        {/* 5. PRIMARY ATK ANCHOR (Bottom-Right Corner) */}
+        <button
+          type="button"
+          onPointerDown={startAttackHold}
+          onPointerUp={endAttackHold}
+          onPointerCancel={endAttackHold}
+          aria-label="Attack / Counter / Execution"
+          className={`pointer-events-auto absolute flex flex-col items-center justify-center rounded-full border-3 bg-stone-950/95 font-display font-extrabold tracking-wider text-white shadow-2xl transition-transform touch-none ${
+            attackPressed ? 'scale-92' : 'hover:scale-[1.03]'
+          }`}
+          style={{
+            width: 'calc(68 * var(--tc-u))',
+            height: 'calc(68 * var(--tc-u))',
+            right: 'calc(2 * var(--tc-u))',
+            bottom: 'calc(2 * var(--tc-u))',
+            fontSize: 'calc(11 * var(--tc-u))',
+            borderColor: atkBorderColor,
+            boxShadow:
+              attackPressed || finisherReady || counterReadySec > 0
+                ? `0 0 20px ${atkBorderColor}`
+                : `0 0 12px ${atkBorderColor}55`,
+          }}
+        >
+          <span
+            className="mb-0.5 inline-flex items-center justify-center"
+            style={{ width: 'calc(21 * var(--tc-u))', height: 'calc(21 * var(--tc-u))' }}
           >
-            <ClassEmblem servantClass={servantClass} className="mb-0.5 h-6 w-6" />
-            <span>{atkModeLabel}</span>
-            <div className="mt-1 flex items-center gap-1" aria-hidden="true">
-              {Array.from({ length: totalPips }).map((_, idx) => {
-                const active = idx < attackChainStep;
-                return (
-                  <span
-                    key={idx}
-                    className="h-1.5 w-2.5 rounded-full transition-all"
-                    style={{
-                      backgroundColor: active ? atkBorderColor : '#44403c',
-                      boxShadow: active ? `0 0 6px ${atkBorderColor}` : undefined,
-                    }}
-                  />
-                );
-              })}
-            </div>
-            <span className="pointer-events-none absolute -top-1.5 right-0 hidden rounded border border-stone-700 bg-stone-900 px-1.5 py-0.5 font-mono text-[8px] text-stone-200 sm:inline">
+            <ClassEmblem servantClass={servantClass} className="h-full w-full" />
+          </span>
+          <span className="leading-none">{atkModeLabel}</span>
+          <div className="mt-1 flex items-center gap-0.5" aria-hidden="true">
+            {Array.from({ length: totalPips }).map((_, idx) => {
+              const active = idx < attackChainStep;
+              return (
+                <span
+                  key={idx}
+                  className="rounded-full transition-all"
+                  style={{
+                    width: 'calc(8 * var(--tc-u))',
+                    height: 'calc(3.5 * var(--tc-u))',
+                    backgroundColor: active ? atkBorderColor : '#44403c',
+                    boxShadow: active ? `0 0 4px ${atkBorderColor}` : undefined,
+                  }}
+                />
+              );
+            })}
+          </div>
+          {showKeyHints && (
+            <span className="desktop-keyhint pointer-events-none absolute -top-1.5 right-0 rounded border border-stone-700 bg-stone-900 px-1.5 py-0.5 font-mono text-[8px] text-stone-200">
               SPC
             </span>
-          </button>
-        </div>
+          )}
+        </button>
       </div>
     </div>
   );

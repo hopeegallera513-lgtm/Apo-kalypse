@@ -310,85 +310,108 @@ export interface DailyQuestProgress {
   metric: 'kills' | 'waves' | 'dodges' | 'bounties' | 'fountain';
   target: number;
   progress: number;
+  endowedStart?: number;
   rewardApoShards: number;
   rewardCores: number;
   rewardMasteryXp: number;
   claimed: boolean;
 }
 
+export type MilestoneMetric = 'kills' | 'highestWave' | 'bounties' | 'fountainRanks' | 'awakenMax' | 'dodges';
+
 export interface AchievementDef {
   id: string;
   title: string;
   desc: string;
-  metric: 'kills' | 'highestWave' | 'bounties' | 'fountainRanks' | 'awakenMax';
+  metric: MilestoneMetric;
   target: number;
   rewardRadiantShards: number;
   rewardAwakeningShards: number;
   rewardMasteryXp: number;
 }
 
-export const ACHIEVEMENTS: AchievementDef[] = [
+export interface MilestoneChainDef {
+  chainId: string;
+  trackName: string;
+  metric: MilestoneMetric;
+  tiers: AchievementDef[];
+}
+
+export const MILESTONE_CHAINS: MilestoneChainDef[] = [
   {
-    id: 'ach_first_blood',
-    title: 'Plaza Defender',
-    desc: 'Reach Wave 5 and defeat the Quezon Blvd Warden.',
+    chainId: 'chain_wave',
+    trackName: 'Wave Vanguard',
     metric: 'highestWave',
-    target: 5,
-    rewardRadiantShards: 1,
-    rewardAwakeningShards: 2,
-    rewardMasteryXp: 120,
+    tiers: [
+      { id: 'ms_wave_2', title: 'First Breach', desc: 'Clear Wave 2 in Kidapawan Streets.', metric: 'highestWave', target: 2, rewardRadiantShards: 1, rewardAwakeningShards: 1, rewardMasteryXp: 70 },
+      { id: 'ach_first_blood', title: 'Plaza Defender', desc: 'Defeat the Wave 5 Quezon Blvd Warden.', metric: 'highestWave', target: 5, rewardRadiantShards: 1, rewardAwakeningShards: 2, rewardMasteryXp: 120 },
+      { id: 'ach_wave10', title: 'Twilight Vanguard', desc: 'Survive through Wave 10 Combat Surge.', metric: 'highestWave', target: 10, rewardRadiantShards: 2, rewardAwakeningShards: 3, rewardMasteryXp: 240 },
+      { id: 'ach_wave16', title: 'Apo Cataclysm Survivor', desc: 'Reach Wave 16+ endless Cataclysm.', metric: 'highestWave', target: 16, rewardRadiantShards: 4, rewardAwakeningShards: 5, rewardMasteryXp: 420 },
+      { id: 'ms_wave_25', title: 'Eternal Sentinel', desc: 'Conquer Wave 25 Cataclysm.', metric: 'highestWave', target: 25, rewardRadiantShards: 6, rewardAwakeningShards: 6, rewardMasteryXp: 650 },
+    ],
   },
   {
-    id: 'ach_wave10',
-    title: 'Twilight Vanguard',
-    desc: 'Survive through Wave 10 in the Kidapawan Combat Zone.',
-    metric: 'highestWave',
-    target: 10,
-    rewardRadiantShards: 2,
-    rewardAwakeningShards: 3,
-    rewardMasteryXp: 240,
-  },
-  {
-    id: 'ach_wave16',
-    title: 'Apo Cataclysm Survivor',
-    desc: 'Reach Wave 16+ endless Cataclysm encounters.',
-    metric: 'highestWave',
-    target: 16,
-    rewardRadiantShards: 4,
-    rewardAwakeningShards: 5,
-    rewardMasteryXp: 420,
-  },
-  {
-    id: 'ach_fountain_15',
-    title: 'Ascendant Devotee',
-    desc: 'Invest 15 total upgrade ranks into the Kidapawan Park Fountain.',
-    metric: 'fountainRanks',
-    target: 15,
-    rewardRadiantShards: 2,
-    rewardAwakeningShards: 3,
-    rewardMasteryXp: 200,
-  },
-  {
-    id: 'ach_bounty_5',
-    title: 'District Warden',
-    desc: 'Complete 5 District Bounty Contracts across Kidapawan.',
+    chainId: 'chain_commissions',
+    trackName: 'Commission Hunter',
     metric: 'bounties',
-    target: 5,
-    rewardRadiantShards: 2,
-    rewardAwakeningShards: 3,
-    rewardMasteryXp: 220,
+    tiers: [
+      { id: 'ms_comm_1', title: 'First Contract', desc: 'Complete 1 Per-Wave Commission.', metric: 'bounties', target: 1, rewardRadiantShards: 1, rewardAwakeningShards: 1, rewardMasteryXp: 65 },
+      { id: 'ach_bounty_5', title: 'District Warden', desc: 'Complete 5 Per-Wave Commissions.', metric: 'bounties', target: 5, rewardRadiantShards: 2, rewardAwakeningShards: 2, rewardMasteryXp: 180 },
+      { id: 'ms_comm_12', title: 'Plaza Enforcer', desc: 'Complete 12 Per-Wave Commissions.', metric: 'bounties', target: 12, rewardRadiantShards: 3, rewardAwakeningShards: 3, rewardMasteryXp: 300 },
+      { id: 'ms_comm_25', title: 'Sovereign Contractor', desc: 'Complete 25 Per-Wave Commissions.', metric: 'bounties', target: 25, rewardRadiantShards: 4, rewardAwakeningShards: 4, rewardMasteryXp: 480 },
+    ],
   },
   {
-    id: 'ach_awaken_5',
-    title: 'Sovereign Relic',
-    desc: 'Awaken any Servant weapon to Rank 5 (R5).',
+    chainId: 'chain_kills',
+    trackName: 'Street Reaper',
+    metric: 'kills',
+    tiers: [
+      { id: 'ms_kill_25', title: 'Street Sweeper', desc: 'Purge 25 infected across Kidapawan.', metric: 'kills', target: 25, rewardRadiantShards: 1, rewardAwakeningShards: 1, rewardMasteryXp: 70 },
+      { id: 'ms_kill_100', title: 'Dawn Purger', desc: 'Purge 100 infected across Kidapawan.', metric: 'kills', target: 100, rewardRadiantShards: 2, rewardAwakeningShards: 2, rewardMasteryXp: 150 },
+      { id: 'ms_kill_300', title: 'Dusk Executioner', desc: 'Purge 300 infected across Kidapawan.', metric: 'kills', target: 300, rewardRadiantShards: 3, rewardAwakeningShards: 3, rewardMasteryXp: 280 },
+      { id: 'ms_kill_750', title: 'Plague Bane', desc: 'Purge 750 infected across Kidapawan.', metric: 'kills', target: 750, rewardRadiantShards: 5, rewardAwakeningShards: 4, rewardMasteryXp: 450 },
+    ],
+  },
+  {
+    chainId: 'chain_dodges',
+    trackName: 'Phantom Reflex',
+    metric: 'dodges',
+    tiers: [
+      { id: 'ms_dodge_3', title: 'Quickstep Novice', desc: 'Trigger 3 Perfect Dashes in combat.', metric: 'dodges', target: 3, rewardRadiantShards: 1, rewardAwakeningShards: 1, rewardMasteryXp: 70 },
+      { id: 'ms_dodge_12', title: 'Shadow Dancer', desc: 'Trigger 12 Perfect Dashes in combat.', metric: 'dodges', target: 12, rewardRadiantShards: 2, rewardAwakeningShards: 2, rewardMasteryXp: 160 },
+      { id: 'ms_dodge_30', title: 'Time-Slip Master', desc: 'Trigger 30 Perfect Dashes in combat.', metric: 'dodges', target: 30, rewardRadiantShards: 3, rewardAwakeningShards: 3, rewardMasteryXp: 290 },
+      { id: 'ms_dodge_60', title: 'Untouchable Legend', desc: 'Trigger 60 Perfect Dashes in combat.', metric: 'dodges', target: 60, rewardRadiantShards: 4, rewardAwakeningShards: 5, rewardMasteryXp: 450 },
+    ],
+  },
+  {
+    chainId: 'chain_fountain',
+    trackName: 'Sanctuary Devotee',
+    metric: 'fountainRanks',
+    tiers: [
+      { id: 'ms_fount_3', title: 'First Offering', desc: 'Reach 3 total Fountain Blessing ranks.', metric: 'fountainRanks', target: 3, rewardRadiantShards: 1, rewardAwakeningShards: 1, rewardMasteryXp: 75 },
+      { id: 'ms_fount_8', title: 'Blessing Keeper', desc: 'Reach 8 total Fountain Blessing ranks.', metric: 'fountainRanks', target: 8, rewardRadiantShards: 2, rewardAwakeningShards: 2, rewardMasteryXp: 140 },
+      { id: 'ach_fountain_15', title: 'Ascendant Devotee', desc: 'Reach 15 total Fountain Blessing ranks.', metric: 'fountainRanks', target: 15, rewardRadiantShards: 2, rewardAwakeningShards: 3, rewardMasteryXp: 220 },
+      { id: 'ms_fount_28', title: 'Apo Shrine Exemplar', desc: 'Reach 28 total Fountain Blessing ranks.', metric: 'fountainRanks', target: 28, rewardRadiantShards: 4, rewardAwakeningShards: 4, rewardMasteryXp: 380 },
+    ],
+  },
+  {
+    chainId: 'chain_awaken',
+    trackName: 'Relic Forgemaster',
     metric: 'awakenMax',
-    target: 5,
-    rewardRadiantShards: 3,
-    rewardAwakeningShards: 4,
-    rewardMasteryXp: 300,
+    tiers: [
+      { id: 'ms_awaken_2', title: 'Tempered Edge', desc: 'Awaken any Servant weapon to Rank 2 (R2).', metric: 'awakenMax', target: 2, rewardRadiantShards: 1, rewardAwakeningShards: 1, rewardMasteryXp: 80 },
+      { id: 'ms_awaken_3', title: 'Forged Resonance', desc: 'Awaken any Servant weapon to Rank 3 (R3).', metric: 'awakenMax', target: 3, rewardRadiantShards: 2, rewardAwakeningShards: 2, rewardMasteryXp: 150 },
+      { id: 'ms_awaken_4', title: 'Mythic Infusion', desc: 'Awaken any Servant weapon to Rank 4 (R4).', metric: 'awakenMax', target: 4, rewardRadiantShards: 2, rewardAwakeningShards: 3, rewardMasteryXp: 230 },
+      { id: 'ach_awaken_5', title: 'Sovereign Relic', desc: 'Awaken any Servant weapon to Rank 5 (R5).', metric: 'awakenMax', target: 5, rewardRadiantShards: 4, rewardAwakeningShards: 4, rewardMasteryXp: 340 },
+    ],
   },
 ];
+
+export const ACHIEVEMENTS: AchievementDef[] = MILESTONE_CHAINS.flatMap((c) => c.tiers);
+
+export const DAILY_STREAK_KEY = '__dq_streak';
+export const DAILY_CHEST2_KEY = '__dq_chest2';
+export const DAILY_CHEST4_KEY = '__dq_chest4';
 
 export const MASTERY_MAX_RANK = 50;
 export const masteryXpForNext = (rank: number) => 80 + (rank - 1) * 35;
@@ -407,39 +430,56 @@ export function todayDateString(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+/**
+ * Generates 4 bite-sized Daily Quests with Endowed Progress head-starts on Patrol & Purge
+ * so players immediately feel forward momentum (Endowed Progress + Zeigarnik Effect).
+ */
 export function generateDailyQuests(): DailyQuestProgress[] {
   return [
     {
-      id: 'dq_waves',
-      title: 'Clear 3 Combat Waves',
-      metric: 'waves',
-      target: 3,
-      progress: 0,
+      id: 'dq_commissions',
+      title: 'Clear 4 Wave Commissions (+1 Daily Check-In)',
+      metric: 'bounties',
+      target: 4,
+      progress: 1, // Endowed Progress head-start
+      endowedStart: 1,
       rewardApoShards: 4,
       rewardCores: 2,
-      rewardMasteryXp: 65,
+      rewardMasteryXp: 70,
       claimed: false,
     },
     {
-      id: 'dq_dodges',
-      title: 'Land 3 Perfect Dodges or Kill 35 Zombies',
+      id: 'dq_kills',
+      title: 'Purge 30 Infected (+5 Vanguard Head-Start)',
       metric: 'kills',
-      target: 35,
-      progress: 0,
+      target: 30,
+      progress: 5, // Endowed Progress head-start
+      endowedStart: 5,
       rewardApoShards: 3,
       rewardCores: 2,
       rewardMasteryXp: 55,
       claimed: false,
     },
     {
-      id: 'dq_fountain',
-      title: 'Sacrifice at the Park Fountain (2 Upgrades)',
-      metric: 'fountain',
-      target: 2,
+      id: 'dq_dodges',
+      title: 'Trigger 3 Perfect Dashes in Combat',
+      metric: 'dodges',
+      target: 3,
       progress: 0,
       rewardApoShards: 3,
-      rewardCores: 3,
+      rewardCores: 2,
       rewardMasteryXp: 60,
+      claimed: false,
+    },
+    {
+      id: 'dq_fountain',
+      title: 'Offer 1 Blessing at the Park Fountain',
+      metric: 'fountain',
+      target: 1,
+      progress: 0,
+      rewardApoShards: 3,
+      rewardCores: 2,
+      rewardMasteryXp: 55,
       claimed: false,
     },
   ];
@@ -886,7 +926,7 @@ export function applyBuildPreset(rpg: RpgState, slotId: number): { next: RpgStat
   };
 }
 
-// ---- Daily Quests, Achievements & Mastery ----
+// ---- Daily Quests, Bonus Chests, Milestone Chains & Mastery ----
 export function addMasteryXp(rpg: RpgState, xpGain: number): RpgState {
   if (xpGain <= 0) return rpg;
   let xp = rpg.masteryXp + xpGain;
@@ -898,15 +938,31 @@ export function addMasteryXp(rpg: RpgState, xpGain: number): RpgState {
   return { ...rpg, masteryXp: xp, masteryRank: rank, updatedAtMs: Date.now() };
 }
 
+export function getDailyStreak(rpg: RpgState): number {
+  return Math.max(1, rpg.achievements[DAILY_STREAK_KEY]?.progress ?? 1);
+}
+
 export function refreshDailyQuestsIfNeeded(rpg: RpgState): RpgState {
   const today = todayDateString();
   if (rpg.dailyQuestDate === today) return rpg;
   const prevIncomplete = rpg.dailyQuests.filter((q) => !q.claimed).length;
+  const prevCompleted = rpg.dailyQuests.filter((q) => q.progress >= q.target).length;
+  const prevStreak = getDailyStreak(rpg);
+  const nextStreak = prevCompleted > 0 ? Math.min(30, prevStreak + 1) : 1;
+
+  const nextAch = {
+    ...rpg.achievements,
+    [DAILY_STREAK_KEY]: { progress: nextStreak, claimed: false },
+    [DAILY_CHEST2_KEY]: { progress: 0, claimed: false },
+    [DAILY_CHEST4_KEY]: { progress: 0, claimed: false },
+  };
+
   return {
     ...rpg,
     dailyQuestDate: today,
     dailyQuests: generateDailyQuests(),
     catchUpCharges: Math.min(3, rpg.catchUpCharges + (prevIncomplete > 0 ? 1 : 0)),
+    achievements: nextAch,
     updatedAtMs: Date.now(),
   };
 }
@@ -945,30 +1001,168 @@ export function recordQuestProgress(
   return next;
 }
 
-export function claimAllDailyQuests(rpg: RpgState): { next: RpgState; claimedCount: number } {
+export function claimAllDailyQuests(rpg: RpgState): { next: RpgState; claimedCount: number; catchUpUsed: number } {
   let apo = 0;
   let cores = 0;
   let mxp = 0;
   let claimedCount = 0;
+  let catchUpCharges = rpg.catchUpCharges;
+  let catchUpUsed = 0;
+
   const updated = rpg.dailyQuests.map((q) => {
     if (!q.claimed && q.progress >= q.target) {
       claimedCount++;
-      apo += q.rewardApoShards;
+      const hasCatchUp = catchUpCharges > 0;
+      if (hasCatchUp) {
+        catchUpCharges--;
+        catchUpUsed++;
+      }
+      apo += q.rewardApoShards + (hasCatchUp ? 1 : 0);
       cores += q.rewardCores;
-      mxp += q.rewardMasteryXp;
+      mxp += q.rewardMasteryXp * (hasCatchUp ? 2 : 1);
       return { ...q, claimed: true };
     }
     return q;
   });
-  if (claimedCount === 0) return { next: rpg, claimedCount: 0 };
+  if (claimedCount === 0) return { next: rpg, claimedCount: 0, catchUpUsed: 0 };
   let next: RpgState = {
     ...rpg,
     apoShards: rpg.apoShards + apo,
+    catchUpCharges,
     materials: { ...rpg.materials, reforgeCore: rpg.materials.reforgeCore + cores },
     dailyQuests: updated,
   };
   next = addMasteryXp(next, mxp);
-  return { next, claimedCount };
+  return { next, claimedCount, catchUpUsed };
+}
+
+/**
+ * Variable Ratio Mystery Cache (Skinner variable-reward dopamine trigger)
+ * used by Apex Wave Commissions and the 4/4 Daily Grand Cache.
+ */
+export function rollMysteryCache(
+  rpg: RpgState,
+  sourceTitle: string,
+  rnd: () => number = Math.random
+): { next: RpgState; rewardLabel: string; toast: LootToastItem } {
+  const roll = rnd();
+  if (roll < 0.22) {
+    // 22%: Bonus 4★ or 5★ Artifact Drop!
+    const rarity = rnd() < 0.35 ? 5 : 4;
+    const sets = Object.keys(ARTIFACT_SETS);
+    const setId = sets[Math.floor(rnd() * sets.length)];
+    const slot = ARTIFACT_SLOTS[Math.floor(rnd() * ARTIFACT_SLOTS.length)];
+    const mult = rarity === 5 ? 1.45 : 1.18;
+    const mains: Record<ArtifactSlot, StatEntry> = {
+      flower: { stat: 'hp', value: Math.round(45 * mult) },
+      feather: { stat: 'atk', value: Math.round(7 * mult) },
+      sands: { stat: 'atkPct', value: +(0.08 * mult).toFixed(3) },
+      goblet: { stat: 'elemDmg', value: +(0.09 * mult).toFixed(3) },
+      circlet: { stat: 'critRate', value: +(0.06 * mult).toFixed(3) },
+    };
+    const subs: StatEntry[] = [
+      { stat: 'critDmg', value: rarity === 5 ? 0.1 : 0.07 },
+      { stat: 'atkPct', value: rarity === 5 ? 0.06 : 0.04 },
+    ];
+    const artName = `${ARTIFACT_SETS[setId].name} ${SLOT_LABEL[slot].split(' ')[0]}`;
+    const art = A(
+      `a_cache_${Date.now()}_${Math.floor(rnd() * 1e6)}`,
+      artName,
+      setId,
+      slot,
+      mains[slot],
+      mains[slot].stat === 'hp' ? 7 : mains[slot].stat === 'atk' ? 1.4 : 0.014,
+      subs,
+      rarity
+    );
+    return {
+      next: { ...rpg, artifacts: [...rpg.artifacts, art], updatedAtMs: Date.now() },
+      rewardLabel: `${'★'.repeat(rarity)} ${artName}`,
+      toast: { id: nextToastId++, name: artName, rarity, subtitle: `${sourceTitle} · Rare Relic Jackpot` },
+    };
+  }
+  if (roll < 0.56) {
+    // 34%: Jackpot Shard Surge
+    return {
+      next: {
+        ...rpg,
+        apoShards: rpg.apoShards + 3,
+        materials: { ...rpg.materials, reforgeCore: rpg.materials.reforgeCore + 1 },
+        updatedAtMs: Date.now(),
+      },
+      rewardLabel: '+3 Apo Shards & +1 Reforge Core',
+      toast: {
+        id: nextToastId++,
+        name: 'Shard Jackpot Cache',
+        rarity: 5,
+        subtitle: `${sourceTitle} · +3 Apo Shards & +1 Core`,
+      },
+    };
+  }
+  // 44%: Forge Supply Surge
+  return {
+    next: {
+      ...rpg,
+      materials: {
+        ...rpg.materials,
+        ore: rpg.materials.ore + 12,
+        aetherDust: rpg.materials.aetherDust + 20,
+      },
+      updatedAtMs: Date.now(),
+    },
+    rewardLabel: '+12 Ore & +20 Aether Dust',
+    toast: {
+      id: nextToastId++,
+      name: 'Forge Supply Cache',
+      rarity: 4,
+      subtitle: `${sourceTitle} · +12 Ore & +20 Dust`,
+    },
+  };
+}
+
+export function isDailyChestClaimed(rpg: RpgState, tier: 2 | 4): boolean {
+  const key = tier === 2 ? DAILY_CHEST2_KEY : DAILY_CHEST4_KEY;
+  return Boolean(rpg.achievements[key]?.claimed);
+}
+
+export function claimDailyChest(
+  rpg: RpgState,
+  tier: 2 | 4
+): { next: RpgState; ok: boolean; toast?: LootToastItem } {
+  const completedCount = rpg.dailyQuests.filter((q) => q.progress >= q.target).length;
+  if (completedCount < tier || isDailyChestClaimed(rpg, tier)) {
+    return { next: rpg, ok: false };
+  }
+  const key = tier === 2 ? DAILY_CHEST2_KEY : DAILY_CHEST4_KEY;
+  if (tier === 2) {
+    let next: RpgState = {
+      ...rpg,
+      apoShards: rpg.apoShards + 3,
+      materials: { ...rpg.materials, reforgeCore: rpg.materials.reforgeCore + 2 },
+      achievements: { ...rpg.achievements, [key]: { progress: 2, claimed: true } },
+    };
+    next = addMasteryXp(next, 65);
+    return {
+      next,
+      ok: true,
+      toast: {
+        id: nextToastId++,
+        name: 'Halfway Supply Chest',
+        rarity: 4,
+        subtitle: '+3 Apo Shards · +2 Cores · +65 MXP',
+      },
+    };
+  }
+
+  let next: RpgState = {
+    ...rpg,
+    radiantShards: rpg.radiantShards + 1,
+    materials: { ...rpg.materials, awakeningShard: rpg.materials.awakeningShard + 2 },
+    achievements: { ...rpg.achievements, [key]: { progress: 4, claimed: true } },
+  };
+  next = addMasteryXp(next, 120);
+  const rolled = rollMysteryCache(next, '4/4 Grand Vanguard Cache');
+  return { next: rolled.next, ok: true, toast: rolled.toast };
 }
 
 export function claimAchievement(rpg: RpgState, achId: string): RpgState | null {
@@ -986,6 +1180,67 @@ export function claimAchievement(rpg: RpgState, achId: string): RpgState | null 
   };
   next = addMasteryXp(next, def.rewardMasteryXp);
   return next;
+}
+
+export interface MilestoneTrackView {
+  chain: MilestoneChainDef;
+  tierIndex: number; // 0-based active tier
+  totalTiers: number;
+  currentTier: AchievementDef;
+  progress: number;
+  ready: boolean;
+  allClaimed: boolean;
+  pct: number;
+}
+
+export function getActiveMilestoneTrackViews(rpg: RpgState): MilestoneTrackView[] {
+  const views = MILESTONE_CHAINS.map((chain) => {
+    let activeIdx = chain.tiers.findIndex((t) => !rpg.achievements[t.id]?.claimed);
+    const allClaimed = activeIdx === -1;
+    if (allClaimed) activeIdx = chain.tiers.length - 1;
+    const currentTier = chain.tiers[activeIdx];
+    const progress = rpg.achievements[currentTier.id]?.progress ?? 0;
+    const ready = !allClaimed && progress >= currentTier.target;
+    const pct = allClaimed ? 100 : Math.min(100, Math.round((progress / Math.max(1, currentTier.target)) * 100));
+    return {
+      chain,
+      tierIndex: activeIdx,
+      totalTiers: chain.tiers.length,
+      currentTier,
+      progress,
+      ready,
+      allClaimed,
+      pct,
+    };
+  });
+
+  // Goal-Gradient Sorting: Ready first -> Closest to completion % -> Already maxed
+  return views.sort((a, b) => {
+    if (a.ready !== b.ready) return a.ready ? -1 : 1;
+    if (a.allClaimed !== b.allClaimed) return a.allClaimed ? 1 : -1;
+    return b.pct - a.pct;
+  });
+}
+
+export function claimAllReadyMilestones(rpg: RpgState): { next: RpgState; claimedCount: number } {
+  let cur = rpg;
+  let claimedCount = 0;
+  // Loop so cascading already-earned tiers in a chain can also be claimed if desired, or claim current ready tier per pass
+  let progressMade = true;
+  while (progressMade) {
+    progressMade = false;
+    for (const view of getActiveMilestoneTrackViews(cur)) {
+      if (view.ready) {
+        const res = claimAchievement(cur, view.currentTier.id);
+        if (res) {
+          cur = res;
+          claimedCount++;
+          progressMade = true;
+        }
+      }
+    }
+  }
+  return { next: cur, claimedCount };
 }
 
 // ---- Loot Drops ----
@@ -1177,7 +1432,22 @@ export function mergeRpgWithDefaults(partial?: Partial<RpgState>): RpgState {
     ...init.weapons.filter((w) => !existingWIds.has(w.id)),
   ];
   const mergedAch = { ...init.achievements, ...(partial.achievements ?? {}) };
-  return refreshDailyQuestsIfNeeded({
+  const hasNewDailies =
+    Array.isArray(partial.dailyQuests) && partial.dailyQuests.some((q) => q.id === 'dq_commissions');
+  const migratedDailies = hasNewDailies
+    ? (partial.dailyQuests as DailyQuestProgress[])
+    : init.dailyQuests.map((q) => {
+        const legacy = (partial.dailyQuests ?? []).find((old) => old.metric === q.metric);
+        return legacy
+          ? {
+              ...q,
+              progress: Math.min(q.target, Math.max(q.progress, legacy.progress)),
+              claimed: Boolean(legacy.claimed),
+            }
+          : q;
+      });
+
+  let merged = refreshDailyQuestsIfNeeded({
     ...init,
     ...partial,
     materials: { ...init.materials, ...(partial.materials ?? {}) },
@@ -1189,9 +1459,20 @@ export function mergeRpgWithDefaults(partial?: Partial<RpgState>): RpgState {
     unlockedRunes: Array.isArray(partial.unlockedRunes) ? Array.from(new Set([...init.unlockedRunes, ...partial.unlockedRunes])) : init.unlockedRunes,
     equippedRunes: { ...init.equippedRunes, ...(partial.equippedRunes ?? {}) },
     presets: Array.isArray(partial.presets) && partial.presets.length > 0 ? partial.presets : init.presets,
-    dailyQuests: Array.isArray(partial.dailyQuests) && partial.dailyQuests.length > 0 ? partial.dailyQuests : init.dailyQuests,
+    dailyQuests: migratedDailies,
     achievements: mergedAch,
   });
+
+  // Backfill lifetime stats across multi-tier Milestone Chains so Endowed Progress carries over
+  const totalFountain =
+    Object.values(merged.fountainRanks).reduce((a, b) => a + b, 0) + (merged.fountainStatueLevel ?? 1) * 2;
+  const maxAwaken = Math.max(1, ...merged.weapons.map((w) => w.awakeningRank ?? 1));
+  merged = updateAchievementProgress(merged, 'highestWave', merged.highestWave, true);
+  merged = updateAchievementProgress(merged, 'bounties', merged.bountiesCompleted, true);
+  merged = updateAchievementProgress(merged, 'kills', merged.totalKills, true);
+  merged = updateAchievementProgress(merged, 'fountainRanks', totalFountain, true);
+  merged = updateAchievementProgress(merged, 'awakenMax', maxAwaken, true);
+  return merged;
 }
 
 export function elevateFountainStatue(rpg: RpgState, activeZone: PlayZone = 'park_lobby'): { next: RpgState; ok: boolean; reason?: string } {

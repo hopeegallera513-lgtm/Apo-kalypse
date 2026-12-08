@@ -1,4 +1,5 @@
 import { CharacterClassId } from './characterMovesets';
+import { SIGIL_MAX_COUNT } from './constants';
 
 export interface ClassResourceState {
   stacks: number;
@@ -7,23 +8,8 @@ export interface ClassResourceState {
   label: string;
 }
 
-export function createClassResourceState(classId: CharacterClassId): ClassResourceState {
-  switch (classId) {
-    case 'saber':
-      return { stacks: 0, maxStacks: 5, timer: 0, label: 'Resolve' };
-    case 'archer':
-      return { stacks: 0, maxStacks: 3, timer: 0, label: 'Focus' };
-    case 'lancer':
-      return { stacks: 0, maxStacks: 4, timer: 0, label: 'Momentum' };
-    case 'rider':
-      return { stacks: 0, maxStacks: 5, timer: 0, label: 'Drift' };
-    case 'caster':
-      return { stacks: 0, maxStacks: 3, timer: 0, label: 'Sigils' };
-    case 'assassin':
-      return { stacks: 0, maxStacks: 1, timer: 0, label: 'Shadow Veil' };
-    case 'berserker':
-      return { stacks: 0, maxStacks: 5, timer: 0, label: 'Bloodlust' };
-  }
+export function createClassResourceState(_classId: CharacterClassId): ClassResourceState {
+  return { stacks: 0, maxStacks: SIGIL_MAX_COUNT, timer: 0, label: 'Sigils' };
 }
 
 export function computeClassDamageMultiplier(
@@ -36,40 +22,41 @@ export function computeClassDamageMultiplier(
     isMoving: boolean;
   }
 ): { multiplier: number; isSpecialTrigger: boolean } {
+  const ratio = Math.min(1, resource.stacks / Math.max(1, resource.maxStacks));
   switch (classId) {
     case 'saber': {
-      // Resolve stacks grant +6% damage per stack (up to +30%)
-      const mult = 1 + resource.stacks * 0.06;
+      // Sigils grant up to +30% sword resolve damage
+      const mult = 1 + ratio * 0.3;
       return { multiplier: mult, isSpecialTrigger: resource.stacks >= resource.maxStacks };
     }
     case 'archer': {
-      // Optimal range (>7m) grants up to +35% damage; 3rd Focus stack triggers pierce bonus
+      // Optimal range (>7m) grants up to +35% damage; high sigil focus grants up to +25%
       const rangeBonus = opts.distanceToTarget > 7 ? Math.min(0.35, (opts.distanceToTarget - 7) * 0.05) : 0;
-      const focusBonus = resource.stacks >= resource.maxStacks ? 0.25 : 0;
+      const focusBonus = ratio * 0.25;
       return {
         multiplier: 1 + rangeBonus + focusBonus,
         isSpecialTrigger: resource.stacks >= resource.maxStacks,
       };
     }
     case 'lancer': {
-      // Momentum stacks from movement/dash grant up to +32% thrust damage
-      const mult = 1 + resource.stacks * 0.08 + (opts.isMoving ? 0.06 : 0);
-      return { multiplier: mult, isSpecialTrigger: resource.stacks >= 3 };
+      // Sigils & movement grant up to +32% thrust momentum damage
+      const mult = 1 + ratio * 0.32 + (opts.isMoving ? 0.06 : 0);
+      return { multiplier: mult, isSpecialTrigger: resource.stacks >= 5 };
     }
     case 'rider': {
-      // Drift charge grants up to +30% impact damage
-      const mult = 1 + resource.stacks * 0.06;
+      // Sigils grant up to +30% impact damage
+      const mult = 1 + ratio * 0.3;
       return { multiplier: mult, isSpecialTrigger: resource.stacks >= resource.maxStacks };
     }
     case 'caster': {
-      // 3 Arcane Sigils trigger Mana Detonation (+40% AoE burst)
-      const isDetonate = resource.stacks >= resource.maxStacks;
-      return { multiplier: isDetonate ? 1.4 : 1 + resource.stacks * 0.05, isSpecialTrigger: isDetonate };
+      // Arcane Sigils amplify spell potency up to +35%
+      const mult = 1 + ratio * 0.35;
+      return { multiplier: mult, isSpecialTrigger: resource.stacks >= resource.maxStacks };
     }
     case 'assassin': {
-      // Shadow Veil or Execute (<35% target HP) grants +50% crit burst
-      const isExecute = opts.targetHpRatio <= 0.35 || resource.timer > 0;
-      return { multiplier: isExecute ? 1.5 : 1.0, isSpecialTrigger: isExecute };
+      // Execute (<35% target HP) or high sigils grants up to +50% crit burst
+      const isExecute = opts.targetHpRatio <= 0.35;
+      return { multiplier: isExecute ? 1.5 : 1 + ratio * 0.2, isSpecialTrigger: isExecute };
     }
     case 'berserker': {
       // Missing HP fuels Bloodlust up to +45% damage

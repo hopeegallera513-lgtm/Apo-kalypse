@@ -61,7 +61,7 @@ export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
   path: string | null
-): never {
+): void {
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
@@ -79,8 +79,7 @@ export function handleFirestoreError(
     operationType,
     path,
   };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  console.warn('Firestore Operation Notice (Offline/Fallback mode): ', JSON.stringify(errInfo));
 }
 
 async function testConnection() {
@@ -217,6 +216,7 @@ export async function loadCloudUserProfile(user: User): Promise<CloudLoadedData 
     };
   } catch (err) {
     handleFirestoreError(err, OperationType.GET, userPath);
+    return null;
   }
 }
 
@@ -299,6 +299,7 @@ export async function saveCloudUserProfile(
       existsInCloud ? OperationType.UPDATE : OperationType.CREATE,
       userPath
     );
+    return false;
   }
 }
 

@@ -1,5 +1,18 @@
 import React, { useState } from 'react';
-import { ArrowUpRight, Droplets, Lock, Shield, Sparkles, Swords, Wind, X, Zap, Award, Compass } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Award,
+  ChevronDown,
+  ChevronUp,
+  Droplets,
+  Lock,
+  Shield,
+  Sparkles,
+  Swords,
+  Wind,
+  X,
+  Zap,
+} from 'lucide-react';
 import {
   FOUNTAIN_CATEGORY_META,
   FOUNTAIN_TIER_LABELS,
@@ -11,7 +24,13 @@ import {
   getFountainUpgradeCost,
   purchaseFountainUpgrade,
 } from '../game/fountain';
-import { RpgState, StatBlock, elevateFountainStatue, recordQuestProgress, updateAchievementProgress } from '../game/rpg';
+import {
+  RpgState,
+  StatBlock,
+  elevateFountainStatue,
+  recordQuestProgress,
+  updateAchievementProgress,
+} from '../game/rpg';
 import { ItemArtwork } from './ItemArtwork';
 
 interface FountainModalProps {
@@ -25,11 +44,11 @@ interface FountainModalProps {
 type FountainTab = 'statue' | FountainCategory;
 
 const TABS: { id: FountainTab; label: string; icon: React.ReactNode; accent: string }[] = [
-  { id: 'statue', label: 'Statue Offering', icon: <Droplets className="h-4 w-4" />, accent: '#38bdf8' },
-  { id: 'offense', label: 'Offense', icon: <Swords className="h-4 w-4" />, accent: '#f97316' },
-  { id: 'defense', label: 'Defense', icon: <Shield className="h-4 w-4" />, accent: '#38bdf8' },
-  { id: 'survival', label: 'Survival', icon: <Wind className="h-4 w-4" />, accent: '#34d399' },
-  { id: 'special', label: 'Special Arts', icon: <Zap className="h-4 w-4" />, accent: '#a78bfa' },
+  { id: 'statue', label: 'Statue Offering', icon: <Droplets className="h-4 w-4 shrink-0" />, accent: '#38bdf8' },
+  { id: 'offense', label: 'Offense', icon: <Swords className="h-4 w-4 shrink-0" />, accent: '#f97316' },
+  { id: 'defense', label: 'Defense', icon: <Shield className="h-4 w-4 shrink-0" />, accent: '#38bdf8' },
+  { id: 'survival', label: 'Survival', icon: <Wind className="h-4 w-4 shrink-0" />, accent: '#34d399' },
+  { id: 'special', label: 'Special Arts', icon: <Zap className="h-4 w-4 shrink-0" />, accent: '#a78bfa' },
 ];
 
 export const FountainModal: React.FC<FountainModalProps> = ({
@@ -40,6 +59,7 @@ export const FountainModal: React.FC<FountainModalProps> = ({
   onClose,
 }) => {
   const [activeTab, setActiveTab] = useState<FountainTab>('statue');
+  const [roadmapOpen, setRoadmapOpen] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const statueLevel = Math.max(1, Math.min(6, rpg.fountainStatueLevel ?? 1));
@@ -56,10 +76,19 @@ export const FountainModal: React.FC<FountainModalProps> = ({
     }
     let next = res.next;
     const newLv = next.fountainStatueLevel ?? 1;
-    next = updateAchievementProgress(next, 'fountainRanks', Object.values(next.fountainRanks).reduce((a, b) => a + b, 0) + newLv * 2, true);
+    next = updateAchievementProgress(
+      next,
+      'fountainRanks',
+      Object.values(next.fountainRanks).reduce((a, b) => a + b, 0) + newLv * 2,
+      true
+    );
     next = recordQuestProgress(next, 'fountain', 1);
 
-    setFeedback(`Kidapawan Sanctuary Statue elevated to Level ${newLv} (${STATUE_LEVELS.find(s => s.level === newLv)?.name ?? ''})!`);
+    setFeedback(
+      `Kidapawan Sanctuary Statue elevated to Level ${newLv} (${
+        STATUE_LEVELS.find((s) => s.level === newLv)?.name ?? ''
+      })!`
+    );
     onRpgChange(next, true);
   };
 
@@ -100,400 +129,491 @@ export const FountainModal: React.FC<FountainModalProps> = ({
   const activeCategoryMeta = activeTab !== 'statue' ? FOUNTAIN_CATEGORY_META[activeTab] : null;
   const upgradeList = activeTab !== 'statue' ? FOUNTAIN_UPGRADES.filter((u) => u.category === activeTab) : [];
 
+  const canElevate =
+    Boolean(nextStatueDef) &&
+    inLobby &&
+    rpg.apoShards >= (nextStatueDef?.apoShardsRequired ?? 0) &&
+    rpg.bankedExp >= (nextStatueDef?.expRequired ?? 0);
+
+  const statCells: Array<{ label: string; value: string; tone: string }> = [
+    { label: 'HP', value: `${stats.hp}`, tone: 'text-emerald-300' },
+    { label: 'ATK', value: stats.atk.toFixed(0), tone: 'text-orange-300' },
+    { label: 'DEF', value: `${stats.def}`, tone: 'text-sky-300' },
+    { label: 'CRIT', value: `${(stats.critRate * 100).toFixed(1)}%`, tone: 'text-amber-300' },
+    { label: 'CDMG', value: `${((1 + stats.critDmg) * 100).toFixed(0)}%`, tone: 'text-amber-200' },
+    { label: 'STM', value: `${stats.maxStamina}`, tone: 'text-teal-300' },
+    { label: 'SPD', value: `${Math.round(stats.moveSpeedMult * 100)}%`, tone: 'text-stone-100' },
+    { label: 'ATKS', value: `${Math.round((1 / stats.attackSpeedMult) * 100)}%`, tone: 'text-stone-100' },
+  ];
+
   return (
     <div
       onPointerDown={(e) => e.stopPropagation()}
-      className="pointer-events-none fixed inset-0 z-50 flex flex-col justify-between p-3 sm:p-6"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Statue of the Seven · Kidapawan Sanctuary"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/75 backdrop-blur-sm"
+      style={{
+        paddingTop: 'max(8px, env(safe-area-inset-top, 0px))',
+        paddingRight: 'max(8px, env(safe-area-inset-right, 0px))',
+        paddingBottom: 'max(8px, env(safe-area-inset-bottom, 0px))',
+        paddingLeft: 'max(8px, env(safe-area-inset-left, 0px))',
+      }}
     >
-      {/* Top Genshin Statue Header Bar */}
-      <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-400/50 bg-stone-950/94 px-5 py-3.5 shadow-2xl backdrop-blur-md">
-        <div className="flex items-center gap-3.5">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-sky-400/60 bg-sky-500/20 text-sky-300 shadow-[0_0_20px_rgba(56,189,248,0.3)]">
-            <Droplets className="h-6 w-6 animate-pulse" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2.5">
-              <h1 className="font-display text-lg font-extrabold tracking-wide text-stone-50 sm:text-xl">
+      {/* Constrained Modal Frame (max 92vw x 88dvh) */}
+      <div className="flex h-full max-h-[88dvh] w-full max-w-[92vw] flex-col overflow-hidden rounded-2xl border border-sky-400/45 bg-stone-950/96 text-stone-100 shadow-2xl lg:max-w-5xl">
+        {/* Pinned Sticky Compact Header & Currency Row */}
+        <header className="sticky top-0 z-20 flex shrink-0 items-center justify-between gap-2 border-b border-stone-800 bg-stone-950/98 px-3 py-1.5 sm:px-4">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-sky-400/50 bg-sky-500/15 text-sky-300">
+              <Droplets className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <h1 className="font-display truncate text-xs font-extrabold tracking-wide text-stone-50 sm:text-sm">
                 Statue of the Seven · Kidapawan Sanctuary
               </h1>
-              <span className="rounded-lg bg-sky-500/25 px-2.5 py-0.5 font-mono-num text-xs font-extrabold text-sky-200 border border-sky-400/40">
-                Level {statueLevel} · {currentStatueDef?.name ?? 'Sanctuary'}
-              </span>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] leading-tight text-stone-300">
+                <span className="font-mono-num font-bold text-sky-300">
+                  Level {statueLevel} · {currentStatueDef?.name ?? 'Sanctuary'}
+                </span>
+                <span className="text-stone-600" aria-hidden="true">
+                  /
+                </span>
+                <span className="font-mono-num text-sky-200">
+                  EXP <b className="text-stone-50">{rpg.bankedExp.toLocaleString()}</b>
+                </span>
+                <span className="text-stone-600" aria-hidden="true">
+                  ·
+                </span>
+                <span className="inline-flex items-center gap-1 font-mono-num text-cyan-300">
+                  <ItemArtwork kind="shard" itemId="apo" alt="Apo Shard" sizeClass="h-3.5 w-3.5" accentColor="#22d3ee" />
+                  <span>
+                    Apo Shards <b className="text-cyan-100">{rpg.apoShards}</b>
+                  </span>
+                </span>
+                <span className="text-stone-600" aria-hidden="true">
+                  ·
+                </span>
+                <span className="inline-flex items-center gap-1 font-mono-num text-amber-300">
+                  <Sparkles className="h-3 w-3 text-amber-300" />
+                  <span>
+                    Radiant <b className="text-amber-100">{rpg.radiantShards}</b>
+                  </span>
+                </span>
+              </div>
             </div>
-            <p className="text-xs text-stone-400">
-              Sacrifice Apo Shards and Combat EXP at the Park Fountain to bestow divine blessings upon your Servant.
-            </p>
           </div>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Resource counters */}
-          <div className="flex items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-900 px-3.5 py-2">
-            <span className="text-[11px] font-bold uppercase text-sky-400">EXP</span>
-            <span className="font-mono-num text-sm font-extrabold text-stone-100">
-              {rpg.bankedExp.toLocaleString()}
-            </span>
-          </div>
-          <div className="flex items-center gap-2 rounded-xl border border-cyan-500/40 bg-cyan-950/60 px-3 py-1.5">
-            <ItemArtwork kind="shard" itemId="apo" alt="Apo Shard" sizeClass="h-6 w-6" accentColor="#22d3ee" />
-            <span className="text-[11px] font-bold uppercase text-cyan-300">Apo Shards</span>
-            <span className="font-mono-num text-sm font-extrabold text-cyan-100">
-              {rpg.apoShards}
-            </span>
-          </div>
-          <div className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-950/50 px-3 py-1.5">
-            <Sparkles className="h-4 w-4 text-amber-300" />
-            <span className="text-[11px] font-bold uppercase text-amber-300">Radiant</span>
-            <span className="font-mono-num text-sm font-extrabold text-amber-100">
-              {rpg.radiantShards}
-            </span>
-          </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close Fountain"
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-stone-600 bg-stone-900 text-stone-200 transition-colors hover:bg-stone-800 active:scale-95"
+            className="flex h-11 w-11 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-stone-700 bg-stone-900 text-stone-200 transition-colors hover:bg-stone-800 active:scale-95"
           >
             <X className="h-5 w-5" />
           </button>
-        </div>
-      </div>
+        </header>
 
-      {/* Main Spacious Content Grid */}
-      <div className="my-3 flex min-h-0 flex-1 flex-col gap-4 lg:flex-row">
-        {/* Left Column: Spacious Tab Navigation & Live Servant Stat Sheet */}
-        <div className="pointer-events-auto flex flex-col justify-between gap-4 rounded-2xl border border-stone-700/80 bg-stone-950/94 p-4 shadow-2xl lg:w-80">
-          <div>
-            <div className="mb-2 text-[11px] font-bold tracking-wider text-stone-400 uppercase">
-              Sanctuary Shrine Hub
-            </div>
-            <div className="flex flex-col gap-2">
-              {TABS.map((t) => {
-                const active = activeTab === t.id;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => {
-                      setActiveTab(t.id);
-                      setFeedback(null);
-                    }}
-                    className={`flex min-h-[48px] items-center gap-3 rounded-xl border px-4 py-2.5 text-left text-xs font-bold transition-all active:scale-98 ${
-                      active
-                        ? 'bg-stone-900 text-white shadow-lg'
-                        : 'border-stone-800 bg-stone-950/80 text-stone-400 hover:border-stone-700 hover:text-stone-200'
-                    }`}
-                    style={active ? { borderColor: t.accent, boxShadow: `0 0 16px ${t.accent}33` } : undefined}
-                  >
-                    <span style={{ color: active ? t.accent : '#78716c' }}>{t.icon}</span>
-                    <span className="flex-1 text-sm font-display">{t.label}</span>
-                    {t.id !== 'statue' && (
-                      <span className="font-mono-num rounded bg-stone-800 px-2 py-0.5 text-[11px] text-stone-300">
-                        {FOUNTAIN_UPGRADES.filter((u) => u.category === t.id).reduce(
+        {/* Responsive 2-Column Split Body (35% / 65% in Landscape & Desktop; Stacked in Portrait) */}
+        <div className="flex min-h-0 flex-1 flex-col landscape:flex-row md:flex-row">
+          {/* Left Column (35% in Landscape/Desktop): Category Tabs + Compact Stats Grid */}
+          <aside className="flex shrink-0 flex-col justify-between gap-2 border-b border-stone-800 bg-stone-950/70 p-2.5 landscape:h-full landscape:w-[35%] landscape:overflow-y-auto landscape:border-r landscape:border-b-0 landscape:[-webkit-overflow-scrolling:touch] md:h-full md:w-[35%] md:overflow-y-auto md:border-r md:border-b-0 sm:p-3">
+            <div>
+              <div className="mb-1.5 flex items-center justify-between text-[10px] font-bold tracking-wider text-stone-400">
+                <span>Sanctuary Shrine Hub</span>
+                <span className="font-mono-num text-sky-400">{bonuses.totalRanks} Ranks</span>
+              </div>
+
+              <nav
+                aria-label="Sanctuary Shrine Categories"
+                className="flex gap-1.5 overflow-x-auto pb-1 landscape:flex-col landscape:overflow-visible landscape:pb-0 md:flex-col md:overflow-visible md:pb-0"
+              >
+                {TABS.map((t) => {
+                  const active = activeTab === t.id;
+                  const catRanks =
+                    t.id !== 'statue'
+                      ? FOUNTAIN_UPGRADES.filter((u) => u.category === t.id).reduce(
                           (acc, u) => acc + (rpg.fountainRanks[u.id] ?? 0),
                           0
-                        )}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+                        )
+                      : null;
 
-          {/* Live Servant Stats Card */}
-          <div className="rounded-xl border border-stone-800 bg-stone-900/95 p-3.5 shadow-inner">
-            <div className="mb-2 flex items-center justify-between text-[11px] font-bold tracking-wider text-stone-400 uppercase">
-              <span>Sanctuary Empowered Stats</span>
-              <span className="text-sky-400">{bonuses.totalRanks} Ranks</span>
-            </div>
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
-              <div className="flex justify-between">
-                <dt className="text-stone-400">HP</dt>
-                <dd className="font-mono-num font-extrabold text-emerald-300">{stats.hp}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-stone-400">ATK</dt>
-                <dd className="font-mono-num font-extrabold text-orange-300">{stats.atk.toFixed(0)}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-stone-400">DEF</dt>
-                <dd className="font-mono-num font-extrabold text-sky-300">{stats.def}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-stone-400">CRIT Rate</dt>
-                <dd className="font-mono-num font-extrabold text-amber-300">
-                  {(stats.critRate * 100).toFixed(1)}%
-                </dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-stone-400">CRIT DMG</dt>
-                <dd className="font-mono-num font-extrabold text-amber-200">
-                  {((1 + stats.critDmg) * 100).toFixed(0)}%
-                </dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-stone-400">Max Stamina</dt>
-                <dd className="font-mono-num font-extrabold text-teal-300">{stats.maxStamina}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-stone-400">Move Spd</dt>
-                <dd className="font-mono-num font-extrabold text-stone-100">
-                  {Math.round(stats.moveSpeedMult * 100)}%
-                </dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-stone-400">Atk Cadence</dt>
-                <dd className="font-mono-num font-extrabold text-stone-100">
-                  {Math.round((1 / stats.attackSpeedMult) * 100)}%
-                </dd>
-              </div>
-            </dl>
-          </div>
-        </div>
-
-        {/* Right Column: Spacious Interactive Panel (Statue Offering or Category Blessings) */}
-        <div className="pointer-events-auto flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-stone-700/80 bg-stone-950/94 p-5 shadow-2xl">
-          {feedback && (
-            <div className="mb-3 rounded-xl border border-sky-400/50 bg-sky-950/70 px-4 py-2.5 text-sm font-semibold text-sky-200 shadow-md">
-              {feedback}
-            </div>
-          )}
-
-          {activeTab === 'statue' ? (
-            /* --- STATUE OF THE SEVEN OFFERING VIEW --- */
-            <div className="flex-1 space-y-4 overflow-y-auto pr-2">
-              <div className="flex items-center justify-between border-b border-stone-800 pb-3">
-                <div>
-                  <h2 className="font-display text-lg font-bold text-stone-100">
-                    Statue of the Seven Elevation
-                  </h2>
-                  <p className="text-xs text-stone-400">
-                    Offer accumulated Apo Shards to raise the Sanctuary Statue Rank and unlock global blessings.
-                  </p>
-                </div>
-                {!inLobby && (
-                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-950/80 px-3 py-1.5 text-xs font-bold text-red-200">
-                    <Lock className="h-3.5 w-3.5" /> Park Sanctuary Only
-                  </span>
-                )}
-              </div>
-
-              {/* Current Statue Progress Card */}
-              <div className="rounded-2xl border border-sky-500/40 bg-gradient-to-br from-stone-900 to-sky-950/40 p-5 shadow-xl">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <span className="text-xs font-bold uppercase text-sky-400">Current Sanctuary Rank</span>
-                    <div className="font-display text-xl font-extrabold text-stone-50">
-                      Level {statueLevel} · {currentStatueDef?.name}
-                    </div>
-                    <p className="mt-1 text-xs text-stone-300">
-                      Active Blessings: {currentStatueDef?.summary}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Award className="h-8 w-8 text-sky-400" />
-                  </div>
-                </div>
-
-                {nextStatueDef ? (
-                  <div className="mt-5 border-t border-stone-800/80 pt-4">
-                    <div className="mb-2 flex items-center justify-between text-xs font-bold text-stone-300">
-                      <span>Next Rank: Level {nextStatueDef.level} ({nextStatueDef.name})</span>
-                      <span className="text-sky-300">{nextStatueDef.summary}</span>
-                    </div>
-
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex flex-wrap items-center gap-3 font-mono-num text-xs">
-                        <span className={rpg.apoShards >= nextStatueDef.apoShardsRequired ? 'text-cyan-300 font-bold' : 'text-red-400 font-bold'}>
-                          {rpg.apoShards} / {nextStatueDef.apoShardsRequired} Apo Shards
-                        </span>
-                        <span className="text-stone-600">·</span>
-                        <span className={rpg.bankedExp >= nextStatueDef.expRequired ? 'text-sky-300 font-bold' : 'text-red-400 font-bold'}>
-                          {rpg.bankedExp.toLocaleString()} / {nextStatueDef.expRequired.toLocaleString()} EXP
-                        </span>
-                      </div>
-
-                      <button
-                        type="button"
-                        disabled={!inLobby || rpg.apoShards < nextStatueDef.apoShardsRequired || rpg.bankedExp < nextStatueDef.expRequired}
-                        onClick={handleElevateStatue}
-                        className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-sky-500 px-5 py-2.5 font-display text-xs font-extrabold text-stone-950 shadow-lg transition-transform active:scale-95 disabled:cursor-not-allowed disabled:bg-stone-800 disabled:text-stone-500"
-                      >
-                        {!inLobby ? (
-                          <>
-                            <Lock className="h-4 w-4" />
-                            <span>Return to Park Lobby</span>
-                          </>
-                        ) : (
-                          <>
-                            <span>Offer &amp; Elevate Statue</span>
-                            <ArrowUpRight className="h-4 w-4" />
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="mt-4 border-t border-stone-800 pt-3 text-xs font-bold text-emerald-400">
-                    Maximum Sanctuary Rank Achieved (Level 6 Divine Sanctuary)
-                  </div>
-                )}
-              </div>
-
-              {/* All Statue Ranks Roadmap */}
-              <div className="space-y-2.5 pt-2">
-                <div className="text-xs font-bold tracking-wider text-stone-400 uppercase">
-                  Sanctuary Ranks Roadmap
-                </div>
-                {STATUE_LEVELS.map((s) => {
-                  const unlocked = statueLevel >= s.level;
-                  const current = statueLevel === s.level;
                   return (
-                    <div
-                      key={s.level}
-                      className={`flex items-center justify-between rounded-xl border p-3.5 transition-colors ${
-                        current
-                          ? 'border-sky-400/60 bg-sky-950/30'
-                          : unlocked
-                          ? 'border-stone-800 bg-stone-900/80'
-                          : 'border-stone-900 bg-stone-950/50 opacity-60'
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveTab(t.id);
+                        setFeedback(null);
+                      }}
+                      className={`flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl border px-3 py-1.5 text-left text-xs font-bold whitespace-nowrap transition-colors active:scale-98 ${
+                        active
+                          ? 'bg-stone-900 text-white shadow-md'
+                          : 'border-stone-800 bg-stone-950/85 text-stone-400 hover:border-stone-700 hover:text-stone-200'
                       }`}
+                      style={
+                        active
+                          ? { borderColor: t.accent, boxShadow: `0 0 12px ${t.accent}28` }
+                          : undefined
+                      }
                     >
-                      <div className="flex items-center gap-3">
-                        <div
-                          className={`flex h-8 w-8 items-center justify-center rounded-lg font-mono text-xs font-bold ${
-                            current
-                              ? 'bg-sky-500 text-stone-950'
-                              : unlocked
-                              ? 'bg-stone-800 text-sky-300'
-                              : 'bg-stone-900 text-stone-600'
-                          }`}
-                        >
-                          {s.level}
-                        </div>
-                        <div>
-                          <div className="font-display text-sm font-bold text-stone-100">
-                            {s.name}
-                          </div>
-                          <div className="text-[11px] text-stone-400">{s.summary}</div>
-                        </div>
-                      </div>
-                      <div className="text-right font-mono-num text-xs">
-                        {unlocked ? (
-                          <span className="text-emerald-400 font-bold">Unlocked</span>
-                        ) : (
-                          <span className="text-stone-400">{s.apoShardsRequired} Shards</span>
-                        )}
-                      </div>
-                    </div>
+                      <span style={{ color: active ? t.accent : '#78716c' }}>{t.icon}</span>
+                      <span className="font-display flex-1 text-xs sm:text-[13px]">{t.label}</span>
+                      {catRanks !== null && (
+                        <span className="font-mono-num text-[11px] text-stone-300">
+                          {catRanks}
+                        </span>
+                      )}
+                    </button>
                   );
                 })}
-              </div>
+              </nav>
             </div>
-          ) : (
-            /* --- CATEGORY BLESSINGS VIEW --- */
-            <div className="flex-1 space-y-3.5 overflow-y-auto pr-2">
-              <div className="mb-2 flex items-center justify-between border-b border-stone-800 pb-3">
-                <div>
-                  <div className="font-display text-base font-bold text-stone-100" style={{ color: activeCategoryMeta?.accent }}>
-                    {activeCategoryMeta?.label} Blessings
-                  </div>
-                  <div className="text-xs text-stone-400">{activeCategoryMeta?.subtitle}</div>
-                </div>
-                {!inLobby && (
-                  <span className="inline-flex items-center gap-1 rounded-lg border border-red-500/40 bg-red-950/80 px-3 py-1.5 text-xs font-bold text-red-200">
-                    <Lock className="h-3.5 w-3.5" /> Park Lobby Only
-                  </span>
-                )}
+
+            {/* Compact 2-Column / 4-Column Empowered Stats Grid */}
+            <div className="border-t border-stone-800/80 pt-2">
+              <div className="mb-1 flex items-center justify-between text-[10px] font-bold tracking-wider text-stone-400">
+                <span>Sanctuary Empowered Stats</span>
               </div>
+              <dl className="grid grid-cols-4 gap-1.5 landscape:grid-cols-2 md:grid-cols-2">
+                {statCells.map((cell) => (
+                  <div
+                    key={cell.label}
+                    className="flex items-center justify-between rounded-lg border border-stone-800/90 bg-stone-900/80 px-2 py-1 text-[11px]"
+                  >
+                    <dt className="text-stone-400">{cell.label}</dt>
+                    <dd className={`font-mono-num font-extrabold ${cell.tone}`}>{cell.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          </aside>
 
-              <div className="space-y-3">
-                {upgradeList.map((def) => {
-                  const rank = Math.max(0, Math.floor(rpg.fountainRanks[def.id] ?? 0));
-                  const maxed = rank >= def.maxRank;
-                  const cost = getFountainUpgradeCost(def, rank);
-                  const canAfford =
-                    inLobby &&
-                    !maxed &&
-                    rpg.bankedExp >= cost.exp &&
-                    rpg.apoShards >= cost.apoShards &&
-                    rpg.radiantShards >= cost.radiantShards;
+          {/* Right Column (65% in Landscape/Desktop): Independently Scrollable Content + Pinned CTA Bar */}
+          <section className="flex min-h-0 flex-1 flex-col landscape:w-[65%] md:w-[65%]">
+            {feedback && (
+              <div className="mx-3 mt-2 shrink-0 rounded-xl border border-sky-400/50 bg-sky-950/75 px-3 py-1.5 text-xs font-semibold text-sky-200 sm:mx-4">
+                {feedback}
+              </div>
+            )}
 
-                  return (
-                    <div
-                      key={def.id}
-                      className="rounded-2xl border border-stone-800 bg-stone-900/95 p-4 transition-all hover:border-stone-600 shadow-lg"
+            <div className="min-h-0 flex-1 overflow-y-auto p-3 [-webkit-overflow-scrolling:touch] sm:p-4">
+              {activeTab === 'statue' ? (
+                <div className="space-y-3">
+                  {/* Compact Current & Next Statue Rank Summary */}
+                  <div className="rounded-xl border border-sky-500/40 bg-gradient-to-br from-stone-900 to-sky-950/35 p-3.5 shadow-lg">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-semibold text-sky-300">
+                          Current Sanctuary Rank
+                        </div>
+                        <h2 className="font-display text-base font-extrabold text-stone-50 sm:text-lg">
+                          Level {statueLevel} · {currentStatueDef?.name}
+                        </h2>
+                        <p className="mt-1 text-xs leading-snug text-stone-300">
+                          Active Blessing: {currentStatueDef?.summary}
+                        </p>
+                      </div>
+                      <Award className="h-6 w-6 shrink-0 text-sky-400" />
+                    </div>
+
+                    {!inLobby && (
+                      <div className="mt-2.5 flex items-center gap-1.5 text-xs font-semibold text-red-300">
+                        <Lock className="h-3.5 w-3.5 shrink-0" />
+                        <span>Park Sanctuary Only — return to Kidapawan Park to elevate.</span>
+                      </div>
+                    )}
+
+                    {nextStatueDef ? (
+                      <div className="mt-3 border-t border-stone-800/80 pt-2.5 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-1 text-stone-300">
+                          <span className="font-bold text-stone-100">
+                            Next: Level {nextStatueDef.level} ({nextStatueDef.name})
+                          </span>
+                          <span className="font-semibold text-sky-300">{nextStatueDef.summary}</span>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="mt-3 border-t border-stone-800/80 pt-2.5 text-xs font-bold text-emerald-400">
+                        Maximum Sanctuary Rank Achieved (Level 6 Divine Sanctuary)
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Collapsible + Horizontal-Scrollable Sanctuary Ranks Roadmap (Levels 1-6) */}
+                  <div className="rounded-xl border border-stone-800 bg-stone-900/65">
+                    <button
+                      type="button"
+                      onClick={() => setRoadmapOpen((prev) => !prev)}
+                      aria-expanded={roadmapOpen}
+                      className="flex min-h-[44px] w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs font-bold text-stone-200 transition-colors hover:bg-stone-900"
                     >
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <div className="flex items-center gap-2.5">
-                            <span className="font-display text-base font-extrabold text-stone-50">{def.name}</span>
-                            <span className="font-mono-num rounded-lg bg-stone-800 px-2 py-0.5 text-xs font-bold text-stone-200">
+                      <span>
+                        Sanctuary Ranks Roadmap{' '}
+                        <span className="font-mono-num text-sky-300">({statueLevel}/6)</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-400">
+                        <span>{roadmapOpen ? 'Hide' : 'Inspect Levels 1–6'}</span>
+                        {roadmapOpen ? (
+                          <ChevronUp className="h-4 w-4" />
+                        ) : (
+                          <ChevronDown className="h-4 w-4" />
+                        )}
+                      </span>
+                    </button>
+
+                    {roadmapOpen && (
+                      <div className="border-t border-stone-800/80 p-2.5">
+                        <div className="flex snap-x gap-2 overflow-x-auto pb-1 [-webkit-overflow-scrolling:touch]">
+                          {STATUE_LEVELS.map((s) => {
+                            const unlocked = statueLevel >= s.level;
+                            const current = statueLevel === s.level;
+                            return (
+                              <div
+                                key={s.level}
+                                className={`w-48 shrink-0 snap-start rounded-xl border p-2.5 ${
+                                  current
+                                    ? 'border-sky-400/70 bg-sky-950/35'
+                                    : unlocked
+                                    ? 'border-stone-700 bg-stone-900/90'
+                                    : 'border-stone-800/80 bg-stone-950/70 opacity-70'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span
+                                    className={`font-mono-num text-xs font-bold ${
+                                      current
+                                        ? 'text-sky-300'
+                                        : unlocked
+                                        ? 'text-emerald-300'
+                                        : 'text-stone-400'
+                                    }`}
+                                  >
+                                    Lv.{s.level}
+                                  </span>
+                                  <span className="font-mono-num text-[11px] text-stone-400">
+                                    {unlocked ? 'Unlocked' : `${s.apoShardsRequired} Shards`}
+                                  </span>
+                                </div>
+                                <div className="mt-1 truncate font-display text-xs font-bold text-stone-100">
+                                  {s.name}
+                                </div>
+                                <div className="mt-0.5 text-[11px] leading-snug text-stone-400">
+                                  {s.summary}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                /* Category Blessings List */
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-800 pb-2">
+                    <div>
+                      <h2
+                        className="font-display text-sm font-bold sm:text-base"
+                        style={{ color: activeCategoryMeta?.accent }}
+                      >
+                        {activeCategoryMeta?.label} Blessings
+                      </h2>
+                      <p className="text-[11px] text-stone-400">{activeCategoryMeta?.subtitle}</p>
+                    </div>
+                    {!inLobby && (
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-red-300">
+                        <Lock className="h-3.5 w-3.5" /> Park Lobby Only
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {upgradeList.map((def) => {
+                      const rank = Math.max(0, Math.floor(rpg.fountainRanks[def.id] ?? 0));
+                      const maxed = rank >= def.maxRank;
+                      const cost = getFountainUpgradeCost(def, rank);
+                      const canAfford =
+                        inLobby &&
+                        !maxed &&
+                        rpg.bankedExp >= cost.exp &&
+                        rpg.apoShards >= cost.apoShards &&
+                        rpg.radiantShards >= cost.radiantShards;
+
+                      return (
+                        <div
+                          key={def.id}
+                          className="rounded-xl border border-stone-800 bg-stone-900/90 p-3 shadow-md"
+                        >
+                          <div className="flex flex-wrap items-baseline justify-between gap-2">
+                            <span className="font-display text-sm font-extrabold text-stone-50">
+                              {def.name}
+                            </span>
+                            <span className="font-mono-num text-xs font-bold text-stone-300">
                               Rank {rank}/{def.maxRank}
                             </span>
                           </div>
-                          <p className="mt-1.5 text-xs leading-relaxed text-stone-300">{def.description}</p>
-                          <div className="mt-2 text-xs font-semibold" style={{ color: activeCategoryMeta?.accent }}>
+                          <p className="mt-1 text-xs leading-snug text-stone-300">{def.description}</p>
+                          <div
+                            className="mt-1.5 text-xs font-semibold"
+                            style={{ color: activeCategoryMeta?.accent }}
+                          >
                             {def.perRankSummary(rank === 0 && def.category === 'special' ? 0 : rank || 1)}
                             {!maxed && rank > 0 && (
-                              <span className="ml-2 text-stone-400 font-normal">→ Next: {def.perRankSummary(rank + 1)}</span>
+                              <span className="ml-2 font-normal text-stone-400">
+                                → Next: {def.perRankSummary(rank + 1)}
+                              </span>
                             )}
+                          </div>
+
+                          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-stone-800/80 pt-2">
+                            {maxed ? (
+                              <span className="text-xs font-bold text-emerald-400">
+                                Maximum Blessing Reached
+                              </span>
+                            ) : (
+                              <div className="font-mono-num flex flex-wrap items-center gap-2 text-xs">
+                                <span
+                                  className={
+                                    rpg.bankedExp >= cost.exp
+                                      ? 'font-bold text-sky-300'
+                                      : 'font-bold text-red-400'
+                                  }
+                                >
+                                  {cost.exp} EXP
+                                </span>
+                                <span className="text-stone-600" aria-hidden="true">
+                                  ·
+                                </span>
+                                <span
+                                  className={
+                                    rpg.apoShards >= cost.apoShards
+                                      ? 'font-bold text-cyan-300'
+                                      : 'font-bold text-red-400'
+                                  }
+                                >
+                                  {cost.apoShards} Shards
+                                </span>
+                                {cost.radiantShards > 0 && (
+                                  <>
+                                    <span className="text-stone-600" aria-hidden="true">
+                                      ·
+                                    </span>
+                                    <span
+                                      className={
+                                        rpg.radiantShards >= cost.radiantShards
+                                          ? 'font-bold text-amber-300'
+                                          : 'font-bold text-red-400'
+                                      }
+                                    >
+                                      {cost.radiantShards} Radiant
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                            )}
+
+                            <button
+                              type="button"
+                              disabled={!canAfford || maxed}
+                              onClick={() => handleBuyUpgrade(def.id)}
+                              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl px-4 py-2 font-display text-xs font-extrabold text-stone-950 shadow-md transition-transform active:scale-95 disabled:cursor-not-allowed disabled:bg-stone-800 disabled:text-stone-500"
+                              style={
+                                canAfford && !maxed
+                                  ? { backgroundColor: activeCategoryMeta?.accent }
+                                  : undefined
+                              }
+                            >
+                              {maxed ? (
+                                <span>Maxed</span>
+                              ) : !inLobby ? (
+                                <>
+                                  <Lock className="h-4 w-4" />
+                                  <span>Park Only</span>
+                                </>
+                              ) : (
+                                <>
+                                  <span>
+                                    {rank === 0 && def.category === 'special' ? 'Unlock Art' : 'Empower'}
+                                  </span>
+                                  <ArrowUpRight className="h-4 w-4" />
+                                </>
+                              )}
+                            </button>
                           </div>
                         </div>
-                      </div>
-
-                      <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3 border-t border-stone-800 pt-3">
-                        {maxed ? (
-                          <span className="text-xs font-bold text-emerald-400">Maximum Blessing Reached</span>
-                        ) : (
-                          <div className="flex flex-wrap items-center gap-2.5 font-mono-num text-xs">
-                            <span className={rpg.bankedExp >= cost.exp ? 'text-sky-300 font-bold' : 'text-red-400 font-bold'}>
-                              {cost.exp} EXP
-                            </span>
-                            <span className="text-stone-600">·</span>
-                            <span className={rpg.apoShards >= cost.apoShards ? 'text-cyan-300 font-bold' : 'text-red-400 font-bold'}>
-                              {cost.apoShards} Shards
-                            </span>
-                            {cost.radiantShards > 0 && (
-                              <>
-                                <span className="text-stone-600">·</span>
-                                <span className={rpg.radiantShards >= cost.radiantShards ? 'text-amber-300 font-bold' : 'text-red-400 font-bold'}>
-                                  {cost.radiantShards} Radiant
-                                </span>
-                              </>
-                            )}
-                          </div>
-                        )}
-
-                        <button
-                          type="button"
-                          disabled={!canAfford || maxed}
-                          onClick={() => handleBuyUpgrade(def.id)}
-                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-4 py-2 font-display text-xs font-extrabold text-stone-950 transition-transform active:scale-95 disabled:cursor-not-allowed disabled:bg-stone-800 disabled:text-stone-500 shadow-md"
-                          style={canAfford && !maxed ? { backgroundColor: activeCategoryMeta?.accent } : undefined}
-                        >
-                          {maxed ? (
-                            <span>MAXED</span>
-                          ) : !inLobby ? (
-                            <>
-                              <Lock className="h-4 w-4" />
-                              <span>Park Only</span>
-                            </>
-                          ) : (
-                            <>
-                              <span>{rank === 0 && def.category === 'special' ? 'Unlock Art' : 'Empower'}</span>
-                              <ArrowUpRight className="h-4 w-4" />
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
-          )}
+
+            {/* Pinned Bottom Action Bar for Statue Elevation */}
+            {activeTab === 'statue' && (
+              <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-stone-800 bg-stone-950/98 px-3 py-2 sm:px-4">
+                {nextStatueDef ? (
+                  <>
+                    <div className="font-mono-num flex flex-wrap items-center gap-2 text-xs">
+                      <span
+                        className={
+                          rpg.apoShards >= nextStatueDef.apoShardsRequired
+                            ? 'font-bold text-cyan-300'
+                            : 'font-bold text-red-400'
+                        }
+                      >
+                        {rpg.apoShards}/{nextStatueDef.apoShardsRequired} Apo Shards
+                      </span>
+                      <span className="text-stone-600" aria-hidden="true">
+                        ·
+                      </span>
+                      <span
+                        className={
+                          rpg.bankedExp >= nextStatueDef.expRequired
+                            ? 'font-bold text-sky-300'
+                            : 'font-bold text-red-400'
+                        }
+                      >
+                        {rpg.bankedExp.toLocaleString()}/{nextStatueDef.expRequired.toLocaleString()} EXP
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={!canElevate}
+                      onClick={handleElevateStatue}
+                      className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl bg-sky-500 px-4 py-2 font-display text-xs font-extrabold whitespace-nowrap text-stone-950 shadow-lg transition-transform active:scale-95 disabled:cursor-not-allowed disabled:bg-stone-800 disabled:text-stone-500"
+                    >
+                      {!inLobby ? (
+                        <>
+                          <Lock className="h-4 w-4" />
+                          <span>Return to Park Lobby</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>Offer &amp; Elevate Statue</span>
+                          <ArrowUpRight className="h-4 w-4" />
+                        </>
+                      )}
+                    </button>
+                  </>
+                ) : (
+                  <div className="flex min-h-[44px] w-full items-center justify-between text-xs font-bold text-emerald-400">
+                    <span>Level 6 Divine Sanctuary Fully Awakened</span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('offense')}
+                      className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-stone-700 bg-stone-900 px-3.5 text-xs font-bold text-stone-200 hover:bg-stone-800"
+                    >
+                      <span>Browse Blessings</span>
+                      <ArrowUpRight className="h-4 w-4" />
+                    </button>
+                  </div>
+                )}
+              </footer>
+            )}
+          </section>
         </div>
       </div>
     </div>
