@@ -17,6 +17,7 @@ import {
   MASTERY_MAX_RANK,
   MILESTONE_CHAINS,
   RpgState,
+  allocToastId,
   claimAchievement,
   claimAllDailyQuests,
   claimAllReadyMilestones,
@@ -356,7 +357,7 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
                     onRpgChange(next);
                     if (claimedCount > 0) {
                       onPushToast({
-                        id: Date.now(),
+                        id: allocToastId(),
                         name: `${claimedCount} Daily Quest${claimedCount > 1 ? 's' : ''} Claimed`,
                         rarity: 4,
                         subtitle:
@@ -502,7 +503,7 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
                     if (claimedCount > 0) {
                       onRpgChange(next);
                       onPushToast({
-                        id: Date.now(),
+                        id: allocToastId(),
                         name: `${claimedCount} Milestone${claimedCount > 1 ? 's' : ''} Claimed`,
                         rarity: 5,
                         subtitle: 'Next Milestone Tiers unlocked with carried progress',

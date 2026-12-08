@@ -86,6 +86,7 @@ import {
   LootToastItem,
   RpgState,
   addMasteryXp,
+  allocToastId,
   computeStats,
   getActiveMilestoneTrackViews,
   getMasteryBonuses,
@@ -466,9 +467,15 @@ function GameViewport() {
         setMpOnlineCount(w.onlineCount);
         setMpMaxPlayers(w.maxPlayers);
         setMpPlayers(w.players);
-        setMpChat(w.chatHistory);
+        setMpChat(() => {
+          const seen = new Set<string>();
+          return w.chatHistory.filter((m) => (seen.has(m.id) ? false : (seen.add(m.id), true)));
+        });
         setMpFriends(w.friends);
-        setMpFriendRequests(w.friendRequests);
+        setMpFriendRequests(() => {
+          const seen = new Set<string>();
+          return w.friendRequests.filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true)));
+        });
         setMpParty(w.party);
         setLockedItemIds(new Set(w.lockedItemIds));
         setPvpSession(w.activePvp);
@@ -500,11 +507,14 @@ function GameViewport() {
         engineRef.current?.triggerRemoteEmote(uid, emote, seq);
       },
       onChatMessage: (msg) => {
-        setMpChat((prev) => [...prev.slice(-79), msg]);
+        setMpChat((prev) => [...prev.filter((m) => m.id !== msg.id).slice(-79), msg]);
       },
       onFriendsUpdate: (friends, reqs) => {
         setMpFriends(friends);
-        setMpFriendRequests(reqs);
+        setMpFriendRequests(() => {
+          const seen = new Set<string>();
+          return reqs.filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true)));
+        });
         setSavedFriendUids(friends.map((f) => f.uid));
       },
       onPlazaInvite: (fromUid, fromName) => {
@@ -671,7 +681,7 @@ function GameViewport() {
     prevHpRef.current = hud.hp;
 
     const triggerCallout = (title: string, color: string) => {
-      setStreakCallout({ id: Date.now(), title, color });
+      setStreakCallout({ id: allocToastId(), title, color });
       if (streakTimerRef.current !== null) clearTimeout(streakTimerRef.current);
       streakTimerRef.current = window.setTimeout(() => {
         streakTimerRef.current = null;
@@ -804,7 +814,7 @@ function GameViewport() {
           onPhaseChange: (nextPhase) => setPhase(nextPhase),
           onHudUpdate: (nextHud) => setHud(nextHud),
           onFloatText: (item) => {
-            setFloats((prev) => [...prev.slice(-14), item]);
+            setFloats((prev) => [...prev.filter((f) => f.id !== item.id).slice(-14), item]);
             const tid = window.setTimeout(() => {
               floatTimers.delete(tid);
               setFloats((prev) => prev.filter((f) => f.id !== item.id));
@@ -928,7 +938,7 @@ function GameViewport() {
             setRpg((prev) => {
               const { next: afterLoot, toast } = rollKillLoot(prev, Boolean(info?.isBoss), Boolean(info?.isElite));
               if (toast) {
-                setLootToasts((cur) => [...cur.slice(-3), toast]);
+                setLootToasts((cur) => [...cur.filter((x) => x.id !== toast.id).slice(-3), toast]);
                 const tId = window.setTimeout(() => {
                   toastTimers.delete(tId);
                   setLootToasts((cur) => cur.filter((x) => x.id !== toast.id));
@@ -990,15 +1000,21 @@ function GameViewport() {
                     next = addMasteryXp(next, 55);
                     return next;
                   });
+                  const evtToastId = allocToastId();
                   setLootToasts((cur) => [
-                    ...cur.slice(-2),
+                    ...cur.filter((x) => x.id !== evtToastId).slice(-3),
                     {
-                      id: Date.now(),
+                      id: evtToastId,
                       name: `${curEvt.def.title} Cleared`,
                       rarity: 5,
                       subtitle: `+${curEvt.def.rewardApoShards} Apo Shards · +${curEvt.def.rewardExp} EXP`,
                     },
                   ]);
+                  const evtTid = window.setTimeout(() => {
+                    toastTimers.delete(evtTid);
+                    setLootToasts((cur) => cur.filter((x) => x.id !== evtToastId));
+                  }, 3800);
+                  toastTimers.add(evtTid);
                 }
                 setActiveWorldEvent({
                   ...curEvt,
@@ -1116,9 +1132,10 @@ function GameViewport() {
   };
 
   const pushLootToast = useCallback((toast: LootToastItem) => {
-    setLootToasts((cur) => [...cur.slice(-3), toast]);
+    const safeToast: LootToastItem = { ...toast, id: allocToastId() };
+    setLootToasts((cur) => [...cur.slice(-3), safeToast]);
     window.setTimeout(() => {
-      setLootToasts((cur) => cur.filter((x) => x.id !== toast.id));
+      setLootToasts((latest) => latest.filter((x) => x.id !== safeToast.id));
     }, 3800);
   }, []);
 
@@ -1157,7 +1174,7 @@ function GameViewport() {
       });
 
       pushLootToast({
-        id: Date.now() + Math.floor(Math.random() * 1000),
+        id: allocToastId(),
         name: `${def.title} Cleared!`,
         rarity: def.tier === 'apex' ? 5 : 4,
         subtitle: `+${def.rewardApoShards + streakBonusApo} Apo Shards · +${def.rewardReforgeCores} Cores${
@@ -1567,7 +1584,7 @@ function GameViewport() {
 
                 <div className="flex items-center justify-between text-stone-400">
                   <span className="truncate font-semibold text-emerald-300">
-                    MR {rpg.masteryRank} · {FOUNTAIN_TIER_LABELS[hud.fountainVisualTier].split('·')[1]?.trim() ?? 'Font'}
+                    MR {rpg.masteryRank} · {(FOUNTAIN_TIER_LABELS[hud.fountainVisualTier] ?? FOUNTAIN_TIER_LABELS[0]).split('·')[1]?.trim() ?? 'Font'}
                   </span>
                   <span className="font-mono-num text-amber-200">{hud.score.toLocaleString()}</span>
                 </div>
@@ -1856,7 +1873,7 @@ function GameViewport() {
         </div>
       )}
 
-      {/* Sacred Fountain Upgrade Modal (Park Lobby Only) */}
+      {/* Spring Water Sanctuary Upgrade Modal (Park Lobby Only) */}
       {fountainOpen && inLobby && (
         <FountainModal
           rpg={rpg}
@@ -2280,7 +2297,7 @@ function GameViewport() {
               Fallen in Combat
             </h2>
             <p className="mt-2 text-xs text-stone-300">
-              Your banked EXP ({rpg.bankedExp.toLocaleString()}) and Apo Shards ({rpg.apoShards}) are preserved. Empower at the Park Fountain before your next deployment.
+              Your banked EXP ({rpg.bankedExp.toLocaleString()}) and Apo Shards ({rpg.apoShards}) are preserved. Empower at the Spring Water Sanctuary before your next deployment.
             </p>
 
             <div className="mt-5 grid grid-cols-3 gap-2 rounded-xl border border-stone-800 bg-stone-900/90 p-3">
@@ -2305,7 +2322,7 @@ function GameViewport() {
                 className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-sky-400 px-6 py-3.5 font-display text-sm font-extrabold text-stone-950 shadow-lg transition hover:bg-sky-300 active:scale-95"
               >
                 <Droplets className="h-4 w-4" />
-                <span>Retreat to Park Fountain</span>
+                <span>Retreat to Sanctuary</span>
               </button>
               <button
                 type="button"

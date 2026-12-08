@@ -12,7 +12,7 @@ export interface AttackStep {
   arcCos?: number; // overrides class arc (-1 = full circle)
   lunge: number; // forward distance moved during the swing
   hop?: number; // vertical jump or recoil
-  slash: { sx: number; sz: number; rot: [number, number]; opacity: number };
+  slash: { sx: number; sz: number; rot: [number, number]; opacity: number; tilt?: [number, number] };
   shake: number;
   isFinisher?: boolean;
   elementalAction?: 'none' | 'prime' | 'detonate' | 'prime_and_detonate';
@@ -45,7 +45,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
       cd: 1.43,
       dmg: 1.0,
       lunge: 0.5,
-      slash: { sx: 1.05, sz: 1.0, rot: [-0.35, 0.35], opacity: 0.8 },
+      slash: { sx: 1.05, sz: 1.0, rot: [-0.35, 0.35], opacity: 0.8, tilt: [0.12, 0.32] },
     }),
     S({
       name: CHARACTER_MOVESETS.saber.steps.saber_l2.name,
@@ -55,7 +55,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
       dmg: 1.15,
       lunge: 0.65,
       elementalAction: 'prime',
-      slash: { sx: 1.1, sz: 1.08, rot: [0.45, -0.45], opacity: 0.85 },
+      slash: { sx: 1.1, sz: 1.08, rot: [0.45, -0.45], opacity: 0.85, tilt: [-0.14, -0.38] },
     }),
     S({
       name: CHARACTER_MOVESETS.saber.steps.saber_lunge_thrust.name,
@@ -66,7 +66,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
       range: 1.2,
       lunge: 1.1,
       elementalAction: 'detonate',
-      slash: { sx: 0.65, sz: 1.35, rot: [0, 0], opacity: 0.9 },
+      slash: { sx: 0.65, sz: 1.35, rot: [0, 0], opacity: 0.9, tilt: [0, 0.1] },
     }),
     S({
       name: CHARACTER_MOVESETS.saber.steps.saber_judgment_cleave.name,
@@ -81,7 +81,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
       elementalAction: 'detonate',
       spawnProjectile: 'pierce_wave',
       projectileCount: 1,
-      slash: { sx: 1.65, sz: 1.45, rot: [0, 0], opacity: 1.0 },
+      slash: { sx: 1.65, sz: 1.45, rot: [0, 0], opacity: 1.0, tilt: [0.18, 1.22] },
       shake: 0.65,
     }),
   ],
@@ -156,7 +156,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
       dmg: 1.05,
       range: 1.2,
       lunge: 0.95,
-      slash: { sx: 0.45, sz: 1.35, rot: [0, 0], opacity: 0.85 },
+      slash: { sx: 0.45, sz: 1.35, rot: [0, 0], opacity: 0.85, tilt: [0.06, 0.14] },
     }),
     S({
       name: CHARACTER_MOVESETS.lancer.steps.lancer_l2.name,
@@ -167,7 +167,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
       range: 1.22,
       lunge: 0.85,
       elementalAction: 'prime',
-      slash: { sx: 1.2, sz: 1.18, rot: [-0.45, 0.45], opacity: 0.88 },
+      slash: { sx: 1.2, sz: 1.18, rot: [-0.45, 0.45], opacity: 0.88, tilt: [-0.12, 0.36] },
     }),
     S({
       name: CHARACTER_MOVESETS.lancer.steps.lancer_l3.name,
@@ -178,7 +178,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
       range: 1.3,
       lunge: 1.35,
       hop: 0.2,
-      slash: { sx: 0.55, sz: 1.5, rot: [0, 0], opacity: 0.92 },
+      slash: { sx: 0.55, sz: 1.5, rot: [0, 0], opacity: 0.92, tilt: [0.1, -0.22] },
     }),
     S({
       name: CHARACTER_MOVESETS.lancer.steps.lancer_crimson_spiral.name,
@@ -190,7 +190,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
       lunge: 3.4,
       isFinisher: true,
       elementalAction: 'detonate',
-      slash: { sx: 0.9, sz: 1.85, rot: [0, 0], opacity: 1.0 },
+      slash: { sx: 0.9, sz: 1.85, rot: [0, 0], opacity: 1.0, tilt: [0.14, 0.48] },
       spawnProjectile: 'pierce_wave',
       projectileCount: 1,
       shake: 0.65,
@@ -205,7 +205,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
       cd: 1.43,
       dmg: 0.95,
       lunge: 1.6,
-      slash: { sx: 1.0, sz: 1.0, rot: [-0.35, 0.35], opacity: 0.8 },
+      slash: { sx: 1.0, sz: 1.0, rot: [-0.35, 0.35], opacity: 0.8, tilt: [0.1, 0.34] },
     }),
     S({
       name: CHARACTER_MOVESETS.rider.steps.rider_l2.name,
@@ -215,7 +215,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
       dmg: 1.15,
       lunge: 1.75,
       elementalAction: 'prime',
-      slash: { sx: 1.15, sz: 1.1, rot: [0.45, -0.45], opacity: 0.85 },
+      slash: { sx: 1.15, sz: 1.1, rot: [0.45, -0.45], opacity: 0.85, tilt: [-0.1, -0.36] },
     }),
     S({
       name: CHARACTER_MOVESETS.rider.steps.rider_slide_sweep.name,
@@ -225,7 +225,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
       dmg: 1.4,
       lunge: 2.2,
       hop: 0.16,
-      slash: { sx: 1.2, sz: 1.18, rot: [-0.4, 0.4], opacity: 0.9 },
+      slash: { sx: 1.2, sz: 1.18, rot: [-0.4, 0.4], opacity: 0.9, tilt: [0.05, 0.18] },
     }),
     S({
       name: CHARACTER_MOVESETS.rider.steps.rider_pouch_bomb_slam.name,
@@ -238,7 +238,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
       hop: 0.28,
       isFinisher: true,
       elementalAction: 'prime_and_detonate',
-      slash: { sx: 1.45, sz: 1.45, rot: [0, Math.PI * 2], opacity: 0.96 },
+      slash: { sx: 1.45, sz: 1.45, rot: [0, Math.PI * 2], opacity: 0.96, tilt: [0.18, 0] },
       shake: 0.6,
     }),
   ],
@@ -252,7 +252,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
       dmg: 0.95,
       arcCos: 0.3,
       elementalAction: 'prime',
-      slash: { sx: 0.8, sz: 0.9, rot: [0, 0], opacity: 0.7 },
+      slash: { sx: 0.8, sz: 0.9, rot: [0, 0], opacity: 0.7, tilt: [0.08, 0.36] },
       spawnProjectile: 'magic_orb',
       projectileCount: 1,
     }),
@@ -264,7 +264,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
       dmg: 1.1,
       arcCos: 0.2,
       elementalAction: 'prime',
-      slash: { sx: 0.92, sz: 1.0, rot: [0.4, -0.4], opacity: 0.76 },
+      slash: { sx: 0.92, sz: 1.0, rot: [0.4, -0.4], opacity: 0.76, tilt: [-0.08, -0.38] },
       spawnProjectile: 'magic_orb',
       projectileCount: 2,
       projectileSpread: 0.24,
@@ -277,7 +277,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
       dmg: 1.35,
       range: 1.3,
       lunge: -0.45,
-      slash: { sx: 1.2, sz: 1.2, rot: [0, 0], opacity: 0.86 },
+      slash: { sx: 1.2, sz: 1.2, rot: [0, 0], opacity: 0.86, tilt: [0.16, 0.14] },
       spawnProjectile: 'magic_orb',
       projectileCount: 3,
       projectileSpread: 0.32,
@@ -310,7 +310,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
       cd: 1.06,
       dmg: 0.85,
       lunge: 0.8,
-      slash: { sx: 0.88, sz: 0.92, rot: [-0.35, 0.35], opacity: 0.76 },
+      slash: { sx: 0.88, sz: 0.92, rot: [-0.35, 0.35], opacity: 0.76, tilt: [0.1, 0.36] },
     }),
     S({
       name: CHARACTER_MOVESETS.assassin.steps.assassin_l2.name,
@@ -320,7 +320,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
       dmg: 1.0,
       lunge: 1.0,
       elementalAction: 'prime',
-      slash: { sx: 0.95, sz: 1.0, rot: [0.35, -0.35], opacity: 0.82 },
+      slash: { sx: 0.95, sz: 1.0, rot: [0.35, -0.35], opacity: 0.82, tilt: [-0.1, -0.42] },
     }),
     S({
       name: CHARACTER_MOVESETS.assassin.steps.assassin_l3.name,
@@ -329,7 +329,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
       cd: 1.26,
       dmg: 1.25,
       lunge: 1.35,
-      slash: { sx: 1.05, sz: 1.12, rot: [-0.4, 0.4], opacity: 0.88 },
+      slash: { sx: 1.05, sz: 1.12, rot: [-0.4, 0.4], opacity: 0.88, tilt: [0.16, 0.22] },
     }),
     S({
       name: CHARACTER_MOVESETS.assassin.steps.assassin_shadow_eviscerate.name,
@@ -340,7 +340,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
       lunge: 3.2,
       isFinisher: true,
       elementalAction: 'detonate',
-      slash: { sx: 1.35, sz: 1.45, rot: [0, 0], opacity: 1.0 },
+      slash: { sx: 1.35, sz: 1.45, rot: [0, 0], opacity: 1.0, tilt: [0.12, -0.58] },
       shake: 0.62,
     }),
   ],
@@ -354,7 +354,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
       dmg: 1.3,
       range: 1.12,
       lunge: 0.8,
-      slash: { sx: 1.3, sz: 1.18, rot: [-0.45, 0.45], opacity: 0.88 },
+      slash: { sx: 1.3, sz: 1.18, rot: [-0.45, 0.45], opacity: 0.88, tilt: [0.1, 0.28] },
       shake: 0.4,
     }),
     S({
@@ -366,7 +366,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
       range: 1.18,
       lunge: 1.0,
       elementalAction: 'prime',
-      slash: { sx: 1.35, sz: 1.22, rot: [0.45, -0.45], opacity: 0.9 },
+      slash: { sx: 1.35, sz: 1.22, rot: [0.45, -0.45], opacity: 0.9, tilt: [-0.24, -0.78] },
       shake: 0.45,
     }),
     S({
@@ -394,7 +394,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
       lunge: 2.3,
       isFinisher: true,
       elementalAction: 'detonate',
-      slash: { sx: 1.85, sz: 1.75, rot: [0, Math.PI * 2], opacity: 1.0 },
+      slash: { sx: 1.85, sz: 1.75, rot: [0, Math.PI * 2], opacity: 1.0, tilt: [0.06, 1.36] },
       spawnProjectile: 'earth_crack',
       projectileCount: 1,
       shake: 0.9,

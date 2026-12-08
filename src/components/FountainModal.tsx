@@ -232,7 +232,7 @@ export const FountainModal: React.FC<FountainModalProps> = ({
       onPointerDown={(e) => e.stopPropagation()}
       role="dialog"
       aria-modal="true"
-      aria-label="Worship Kidapawan Fountain"
+      aria-label="Worship Spring Water Sanctuary"
       className="pointer-events-none fixed inset-0 z-50 flex justify-end"
     >
       {/* Right-Docked Genshin-Inspired Sanctuary Parchment Panel (leaves 3D Fountain & Hero clear on the left) */}
@@ -276,10 +276,10 @@ export const FountainModal: React.FC<FountainModalProps> = ({
           {/* Worship Progress Bar (matches Statue of the Seven bar) */}
           <div className="mt-2.5">
             <div className="flex items-center justify-between text-[11px] font-semibold text-[#5a4d3c]">
-              <span>Worship Fountain</span>
+              <span>Worship Sanctuary</span>
               <span className="font-mono-num">
                 {isMaxLevel
-                  ? 'Max Level (10/10)'
+                  ? `Max Level (${MAX_STATUE_LEVEL}/${MAX_STATUE_LEVEL})`
                   : `Apo Shards ${offeringProgress}/${shardsNeededForNext}`}
               </span>
             </div>

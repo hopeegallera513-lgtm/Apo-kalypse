@@ -379,10 +379,33 @@ function buildIdleClip(rig: CharacterRig, profile: ClassRigProportions): THREE.A
   const cls = profile.classId;
   const h = profile.heightScale;
 
-  const hipDip = cls === 'berserker' ? 0.028 * h : cls === 'assassin' ? 0.024 * h : 0.016 * h;
-  const chestPitch = cls === 'berserker' ? 0.065 : cls === 'caster' ? 0.025 : 0.038;
-  const headScanY = cls === 'archer' ? 0.08 : cls === 'assassin' ? 0.06 : 0.03;
-  const stanceSquat = cls === 'assassin' ? -0.055 * h : cls === 'berserker' ? -0.025 * h : 0;
+  const isCaster = cls === 'caster';
+  const hipDip = cls === 'berserker' ? 0.032 * h : cls === 'assassin' ? 0.026 * h : isCaster ? -0.055 * h : 0.018 * h;
+  const chestPitch = cls === 'berserker' ? 0.082 : isCaster ? 0.032 : 0.042;
+  const headScanY = cls === 'archer' ? 0.11 : cls === 'assassin' ? 0.08 : cls === 'rider' ? 0.065 : 0.035;
+  const stanceSquat = cls === 'assassin' ? -0.075 * h : cls === 'berserker' ? -0.03 * h : isCaster ? 0.11 * h : 0;
+
+  // Class-distinct upper-body idle poses
+  const chestYaw = cls === 'archer' ? -0.14 : cls === 'lancer' ? -0.18 : cls === 'saber' ? -0.08 : 0;
+  const armRIdle: Array<[number, number, number]> =
+    cls === 'saber'
+      ? [[-0.24, -0.12, -0.08], [-0.28, -0.1, -0.11], [-0.32, -0.08, -0.13], [-0.27, -0.1, -0.1], [-0.24, -0.12, -0.08]]
+      : cls === 'lancer'
+      ? [[0.14, -0.16, -0.12], [0.1, -0.14, -0.14], [0.06, -0.12, -0.16], [0.11, -0.14, -0.14], [0.14, -0.16, -0.12]]
+      : cls === 'berserker'
+      ? [[0.06, -0.08, -0.12], [-0.02, -0.04, -0.16], [-0.08, 0, -0.19], [-0.01, -0.05, -0.15], [0.06, -0.08, -0.12]]
+      : isCaster
+      ? [[-0.12, 0, -0.06], [-0.18, 0.05, -0.09], [-0.15, 0.02, -0.08], [-0.1, -0.03, -0.05], [-0.12, 0, -0.06]]
+      : [[0, 0, 0], [-0.04, 0, -0.025], [-0.07, 0.02, -0.045], [-0.03, 0, -0.02], [0, 0, 0]];
+
+  const armLIdle: Array<[number, number, number]> =
+    isCaster
+      ? [[-0.28, 0.18, 0.14], [-0.42, 0.28, 0.2], [-0.32, 0.12, 0.16], [-0.22, 0.22, 0.1], [-0.28, 0.18, 0.14]]
+      : cls === 'archer'
+      ? [[-0.18, 0.08, 0.06], [-0.24, 0.12, 0.09], [-0.22, 0.1, 0.08], [-0.16, 0.06, 0.05], [-0.18, 0.08, 0.06]]
+      : cls === 'saber'
+      ? [[-0.08, 0.06, 0.05], [-0.11, 0.08, 0.07], [-0.14, 0.05, 0.08], [-0.1, 0.06, 0.06], [-0.08, 0.06, 0.05]]
+      : [[0, 0, 0], [-0.035, 0, 0.025], [-0.06, -0.02, 0.04], [-0.025, 0, 0.02], [0, 0, 0]];
 
   const tracks: THREE.KeyframeTrack[] = [
     makeRelPosTrack(rig, 'Hips', t, [
@@ -393,97 +416,105 @@ function buildIdleClip(rig: CharacterRig, profile: ClassRigProportions): THREE.A
       [0, stanceSquat, 0],
     ]),
     makeRelRotTrack(rig, 'Spine', t, [
-      [profile.torsoLeanRad * 0.45, 0, 0],
-      [profile.torsoLeanRad * 0.45 + chestPitch * 0.3, 0.015, 0],
-      [profile.torsoLeanRad * 0.45 - chestPitch * 0.4, 0, 0],
-      [profile.torsoLeanRad * 0.45 - chestPitch * 0.2, -0.015, 0],
-      [profile.torsoLeanRad * 0.45, 0, 0],
+      [profile.torsoLeanRad * 0.45, chestYaw * 0.4, 0],
+      [profile.torsoLeanRad * 0.45 + chestPitch * 0.3, chestYaw * 0.4 + 0.018, 0],
+      [profile.torsoLeanRad * 0.45 - chestPitch * 0.4, chestYaw * 0.4, 0],
+      [profile.torsoLeanRad * 0.45 - chestPitch * 0.2, chestYaw * 0.4 - 0.018, 0],
+      [profile.torsoLeanRad * 0.45, chestYaw * 0.4, 0],
     ]),
     makeRelRotTrack(rig, 'Chest', t, [
-      [profile.torsoLeanRad * 0.55, 0, 0],
-      [profile.torsoLeanRad * 0.55 - chestPitch * 0.5, 0.022, 0],
-      [profile.torsoLeanRad * 0.55 - chestPitch, 0, 0],
-      [profile.torsoLeanRad * 0.55 - chestPitch * 0.4, -0.022, 0],
-      [profile.torsoLeanRad * 0.55, 0, 0],
+      [profile.torsoLeanRad * 0.55, chestYaw * 0.6, 0],
+      [profile.torsoLeanRad * 0.55 - chestPitch * 0.5, chestYaw * 0.6 + 0.026, 0],
+      [profile.torsoLeanRad * 0.55 - chestPitch, chestYaw * 0.6, 0],
+      [profile.torsoLeanRad * 0.55 - chestPitch * 0.4, chestYaw * 0.6 - 0.026, 0],
+      [profile.torsoLeanRad * 0.55, chestYaw * 0.6, 0],
     ]),
     makeRelRotTrack(rig, 'Neck', t, [
-      [-profile.torsoLeanRad * 0.4, 0, 0],
-      [-profile.torsoLeanRad * 0.4 + 0.015, headScanY * 0.5, 0],
-      [-profile.torsoLeanRad * 0.4 + 0.025, 0, 0],
-      [-profile.torsoLeanRad * 0.4 + 0.012, -headScanY * 0.5, 0],
-      [-profile.torsoLeanRad * 0.4, 0, 0],
+      [-profile.torsoLeanRad * 0.4, -chestYaw * 0.35, 0],
+      [-profile.torsoLeanRad * 0.4 + 0.015, -chestYaw * 0.35 + headScanY * 0.5, 0],
+      [-profile.torsoLeanRad * 0.4 + 0.025, -chestYaw * 0.35, 0],
+      [-profile.torsoLeanRad * 0.4 + 0.012, -chestYaw * 0.35 - headScanY * 0.5, 0],
+      [-profile.torsoLeanRad * 0.4, -chestYaw * 0.35, 0],
     ]),
     makeRelRotTrack(rig, 'Head', t, [
-      [0, 0, 0],
-      [0.02, headScanY, 0.02],
-      [0.032, 0, 0],
-      [0.018, -headScanY, -0.02],
-      [0, 0, 0],
+      [0, -chestYaw * 0.45, 0],
+      [0.02, -chestYaw * 0.45 + headScanY, 0.025],
+      [0.032, -chestYaw * 0.45, 0],
+      [0.018, -chestYaw * 0.45 - headScanY, -0.025],
+      [0, -chestYaw * 0.45, 0],
     ]),
     makeRelRotTrack(rig, 'Clavicle_L', t, [
       [0, 0, 0],
-      [0, 0, 0.025],
-      [0, 0, 0.048],
-      [0, 0, 0.022],
+      [0, 0, 0.028],
+      [0, 0, 0.055],
+      [0, 0, 0.024],
       [0, 0, 0],
     ]),
     makeRelRotTrack(rig, 'Clavicle_R', t, [
       [0, 0, 0],
-      [0, 0, -0.025],
-      [0, 0, -0.048],
-      [0, 0, -0.022],
+      [0, 0, -0.028],
+      [0, 0, -0.055],
+      [0, 0, -0.024],
       [0, 0, 0],
     ]),
-    makeRelRotTrack(rig, 'UpperArm_R', t, [
-      [0, 0, 0],
-      [-0.04, 0, -0.025],
-      [-0.07, 0.02, -0.045],
-      [-0.03, 0, -0.02],
-      [0, 0, 0],
-    ]),
-    makeRelRotTrack(rig, 'UpperArm_L', t, [
-      [0, 0, 0],
-      cls === 'caster' ? [-0.14, 0.06, 0.04] : [-0.035, 0, 0.025],
-      cls === 'caster' ? [-0.24, 0.12, 0.08] : [-0.06, -0.02, 0.04],
-      cls === 'caster' ? [-0.12, 0.04, 0.03] : [-0.025, 0, 0.02],
-      [0, 0, 0],
-    ]),
+    makeRelRotTrack(rig, 'UpperArm_R', t, armRIdle),
+    makeRelRotTrack(rig, 'UpperArm_L', t, armLIdle),
     makeRelRotTrack(rig, 'Forearm_R', t, [
       [0, 0, 0],
+      [-0.06, 0, 0],
+      [-0.11, 0, 0],
       [-0.05, 0, 0],
-      [-0.09, 0, 0],
-      [-0.04, 0, 0],
       [0, 0, 0],
     ]),
     makeRelRotTrack(rig, 'Forearm_L', t, [
       [0, 0, 0],
-      cls === 'caster' ? [-0.18, -0.08, 0] : [-0.04, 0, 0],
-      cls === 'caster' ? [-0.28, -0.14, 0] : [-0.08, 0, 0],
-      cls === 'caster' ? [-0.14, -0.06, 0] : [-0.03, 0, 0],
+      isCaster ? [-0.24, -0.12, 0.06] : [-0.04, 0, 0],
+      isCaster ? [-0.36, -0.18, 0.12] : [-0.08, 0, 0],
+      isCaster ? [-0.18, -0.08, 0.04] : [-0.03, 0, 0],
       [0, 0, 0],
     ]),
     makeRelRotTrack(rig, 'Hand_R', t, [
       [0, 0, 0],
-      [0.03, 0.04, 0],
-      [0.05, 0, 0],
-      [0.02, -0.04, 0],
+      [0.04, 0.05, 0],
+      [0.07, 0, 0],
+      [0.03, -0.05, 0],
       [0, 0, 0],
     ]),
     makeRelRotTrack(rig, 'Hand_L', t, [
       [0, 0, 0],
-      [0.03, -0.05, 0],
-      [0.06, 0, 0.03],
-      [0.02, 0.05, 0],
+      [0.04, -0.06, 0],
+      [0.08, 0, 0.05],
+      [0.03, 0.06, 0],
       [0, 0, 0],
     ]),
   ];
 
-  if (cls === 'assassin') {
+  if (cls === 'assassin' || cls === 'rider') {
+    const sq = cls === 'assassin' ? 1.0 : 0.65;
     tracks.push(
-      makeRelRotTrack(rig, 'Thigh_L', t, [[-0.14, 0, 0.05], [-0.18, 0, 0.05], [-0.21, 0, 0.05], [-0.17, 0, 0.05], [-0.14, 0, 0.05]]),
-      makeRelRotTrack(rig, 'Shin_L', t, [[0.24, 0, 0], [0.3, 0, 0], [0.35, 0, 0], [0.28, 0, 0], [0.24, 0, 0]]),
-      makeRelRotTrack(rig, 'Thigh_R', t, [[-0.1, 0, -0.05], [-0.14, 0, -0.05], [-0.16, 0, -0.05], [-0.13, 0, -0.05], [-0.1, 0, -0.05]]),
-      makeRelRotTrack(rig, 'Shin_R', t, [[0.18, 0, 0], [0.24, 0, 0], [0.28, 0, 0], [0.22, 0, 0], [0.18, 0, 0]])
+      makeRelRotTrack(rig, 'Thigh_L', t, [[-0.16 * sq, 0, 0.06], [-0.2 * sq, 0, 0.06], [-0.23 * sq, 0, 0.06], [-0.19 * sq, 0, 0.06], [-0.16 * sq, 0, 0.06]]),
+      makeRelRotTrack(rig, 'Shin_L', t, [[0.26 * sq, 0, 0], [0.33 * sq, 0, 0], [0.38 * sq, 0, 0], [0.31 * sq, 0, 0], [0.26 * sq, 0, 0]]),
+      makeRelRotTrack(rig, 'Thigh_R', t, [[-0.11 * sq, 0, -0.06], [-0.15 * sq, 0, -0.06], [-0.18 * sq, 0, -0.06], [-0.14 * sq, 0, -0.06], [-0.11 * sq, 0, -0.06]]),
+      makeRelRotTrack(rig, 'Shin_R', t, [[0.2 * sq, 0, 0], [0.26 * sq, 0, 0], [0.3 * sq, 0, 0], [0.24 * sq, 0, 0], [0.2 * sq, 0, 0]])
+    );
+  } else if (isCaster) {
+    // Graceful floating hover legs slightly trailing in air
+    tracks.push(
+      makeRelRotTrack(rig, 'Thigh_L', t, [[-0.08, 0, 0.04], [-0.14, 0, 0.05], [-0.1, 0, 0.04], [-0.06, 0, 0.03], [-0.08, 0, 0.04]]),
+      makeRelRotTrack(rig, 'Shin_L', t, [[0.22, 0, 0], [0.3, 0, 0], [0.24, 0, 0], [0.18, 0, 0], [0.22, 0, 0]]),
+      makeRelRotTrack(rig, 'Foot_L', t, [[0.28, 0, 0], [0.34, 0, 0], [0.3, 0, 0], [0.24, 0, 0], [0.28, 0, 0]]),
+      makeRelRotTrack(rig, 'Thigh_R', t, [[0.06, 0, -0.04], [0.02, 0, -0.05], [0.08, 0, -0.04], [0.1, 0, -0.03], [0.06, 0, -0.04]]),
+      makeRelRotTrack(rig, 'Shin_R', t, [[0.14, 0, 0], [0.18, 0, 0], [0.12, 0, 0], [0.1, 0, 0], [0.14, 0, 0]]),
+      makeRelRotTrack(rig, 'Foot_R', t, [[0.24, 0, 0], [0.3, 0, 0], [0.26, 0, 0], [0.22, 0, 0], [0.24, 0, 0]])
+    );
+  } else if (cls === 'saber' || cls === 'lancer' || cls === 'berserker') {
+    // Planted martial/combat stance with asymmetric front/back foot bracing
+    const wide = cls === 'berserker' ? 0.14 : 0.08;
+    tracks.push(
+      makeRelRotTrack(rig, 'Thigh_L', t, [[-0.1, 0.06, wide], [-0.12, 0.06, wide], [-0.14, 0.06, wide], [-0.11, 0.06, wide], [-0.1, 0.06, wide]]),
+      makeRelRotTrack(rig, 'Shin_L', t, [[0.14, 0, 0], [0.18, 0, 0], [0.2, 0, 0], [0.16, 0, 0], [0.14, 0, 0]]),
+      makeRelRotTrack(rig, 'Thigh_R', t, [[0.12, -0.08, -wide], [0.14, -0.08, -wide], [0.15, -0.08, -wide], [0.13, -0.08, -wide], [0.12, -0.08, -wide]]),
+      makeRelRotTrack(rig, 'Shin_R', t, [[0.08, 0, 0], [0.1, 0, 0], [0.12, 0, 0], [0.09, 0, 0], [0.08, 0, 0]])
     );
   }
 
@@ -506,102 +537,133 @@ function buildGaitClip(
 
   const cls = profile.classId;
   const isRun = strideAmp > 0.6;
+  const isCaster = cls === 'caster';
   const h = profile.heightScale;
-  const bounce = (isRun ? 0.068 : 0.03) * h;
+  const bounce = (isRun ? (isCaster ? 0.036 : 0.072) : isCaster ? 0.02 : 0.032) * h;
+  const hoverBias = isCaster ? (isRun ? 0.1 : 0.08) * h : 0;
   const sway = profile.hipSwayAmplitude;
-  const lean = profile.torsoLeanRad + (isRun ? (cls === 'assassin' ? 0.28 : 0.16) : 0.05);
+  const lean =
+    profile.torsoLeanRad +
+    (isRun
+      ? cls === 'assassin'
+        ? 0.34
+        : cls === 'lancer'
+        ? 0.24
+        : cls === 'berserker'
+        ? 0.2
+        : 0.16
+      : 0.05);
   const armSwing =
-    cls === 'archer' || cls === 'caster'
-      ? strideAmp * 0.34
+    cls === 'archer' || isCaster
+      ? strideAmp * 0.28
       : cls === 'assassin' && isRun
-      ? strideAmp * 0.24
-      : strideAmp * 0.78;
-  const assassinArmSweep = cls === 'assassin' && isRun ? 0.85 : 0;
+      ? strideAmp * 0.2
+      : cls === 'lancer' && isRun
+      ? strideAmp * 0.32
+      : strideAmp * 0.82;
+  const backArmBiasR =
+    cls === 'assassin' && isRun
+      ? 0.96
+      : cls === 'lancer' && isRun
+      ? 0.42
+      : cls === 'saber' && isRun
+      ? 0.28
+      : isCaster && isRun
+      ? -0.35
+      : 0;
+  const backArmBiasL =
+    cls === 'assassin' && isRun
+      ? 0.96
+      : cls === 'archer' && isRun
+      ? -0.25
+      : isCaster && isRun
+      ? 0.22
+      : 0;
 
   const tracks: THREE.KeyframeTrack[] = [
     // Hips vertical contact-rebound-passing-peak cycle
     makeRelPosTrack(rig, 'Hips', t, [
-      [-sway * 0.7, -bounce * 0.45, 0],
-      [-sway * 0.3, bounce * 0.85, 0],
-      [sway * 0.35, bounce * 0.35, 0],
-      [sway * 0.7, -bounce * 0.45, 0],
-      [sway * 0.3, bounce * 0.85, 0],
-      [-sway * 0.35, bounce * 0.35, 0],
-      [-sway * 0.7, -bounce * 0.45, 0],
+      [-sway * 0.7, hoverBias - bounce * 0.45, 0],
+      [-sway * 0.3, hoverBias + bounce * 0.85, 0],
+      [sway * 0.35, hoverBias + bounce * 0.35, 0],
+      [sway * 0.7, hoverBias - bounce * 0.45, 0],
+      [sway * 0.3, hoverBias + bounce * 0.85, 0],
+      [-sway * 0.35, hoverBias + bounce * 0.35, 0],
+      [-sway * 0.7, hoverBias - bounce * 0.45, 0],
     ]),
     makeRelRotTrack(rig, 'Hips', t, [
-      [0, 0.095, -sway * 0.55],
-      [0, 0.035, 0],
-      [0, -0.04, sway * 0.35],
-      [0, -0.095, sway * 0.55],
-      [0, -0.035, 0],
-      [0, 0.04, -sway * 0.35],
-      [0, 0.095, -sway * 0.55],
+      [0, 0.1, -sway * 0.6],
+      [0, 0.038, 0],
+      [0, -0.042, sway * 0.38],
+      [0, -0.1, sway * 0.6],
+      [0, -0.038, 0],
+      [0, 0.042, -sway * 0.38],
+      [0, 0.1, -sway * 0.6],
     ]),
     // Spine + Chest counter-rotation against hips
     makeRelRotTrack(rig, 'Spine', t, [
-      [lean * 0.42, -0.055, sway * 0.2],
-      [lean * 0.42 - 0.02, -0.02, 0],
-      [lean * 0.42, 0.03, -sway * 0.15],
-      [lean * 0.42, 0.055, -sway * 0.2],
-      [lean * 0.42 - 0.02, 0.02, 0],
-      [lean * 0.42, -0.03, sway * 0.15],
-      [lean * 0.42, -0.055, sway * 0.2],
+      [lean * 0.44, -0.06, sway * 0.22],
+      [lean * 0.44 - 0.022, -0.022, 0],
+      [lean * 0.44, 0.032, -sway * 0.16],
+      [lean * 0.44, 0.06, -sway * 0.22],
+      [lean * 0.44 - 0.022, 0.022, 0],
+      [lean * 0.44, -0.032, sway * 0.16],
+      [lean * 0.44, -0.06, sway * 0.22],
     ]),
     makeRelRotTrack(rig, 'Chest', t, [
-      [lean * 0.58, -0.085, 0],
-      [lean * 0.58 - 0.025, -0.025, 0],
-      [lean * 0.58, 0.04, 0],
-      [lean * 0.58, 0.085, 0],
-      [lean * 0.58 - 0.025, 0.025, 0],
-      [lean * 0.58, -0.04, 0],
-      [lean * 0.58, -0.085, 0],
+      [lean * 0.6, -0.095, 0],
+      [lean * 0.6 - 0.028, -0.028, 0],
+      [lean * 0.6, 0.045, 0],
+      [lean * 0.6, 0.095, 0],
+      [lean * 0.6 - 0.028, 0.028, 0],
+      [lean * 0.6, -0.045, 0],
+      [lean * 0.6, -0.095, 0],
     ]),
     makeRelRotTrack(rig, 'Neck', t, [
-      [-lean * 0.45, 0.04, 0],
-      [-lean * 0.45, 0.01, 0],
-      [-lean * 0.45, -0.02, 0],
-      [-lean * 0.45, -0.04, 0],
-      [-lean * 0.45, -0.01, 0],
-      [-lean * 0.45, 0.02, 0],
-      [-lean * 0.45, 0.04, 0],
+      [-lean * 0.46, 0.04, 0],
+      [-lean * 0.46, 0.01, 0],
+      [-lean * 0.46, -0.02, 0],
+      [-lean * 0.46, -0.04, 0],
+      [-lean * 0.46, -0.01, 0],
+      [-lean * 0.46, 0.02, 0],
+      [-lean * 0.46, 0.04, 0],
     ]),
     makeRelRotTrack(rig, 'Head', t, [
-      [-lean * 0.45, 0.045, 0],
-      [-lean * 0.45 + 0.02, 0.015, 0],
-      [-lean * 0.45, -0.02, 0],
-      [-lean * 0.45, -0.045, 0],
-      [-lean * 0.45 + 0.02, -0.015, 0],
-      [-lean * 0.45, 0.02, 0],
-      [-lean * 0.45, 0.045, 0],
+      [-lean * 0.46, 0.05, 0],
+      [-lean * 0.46 + 0.02, 0.015, 0],
+      [-lean * 0.46, -0.022, 0],
+      [-lean * 0.46, -0.05, 0],
+      [-lean * 0.46 + 0.02, -0.015, 0],
+      [-lean * 0.46, 0.022, 0],
+      [-lean * 0.46, 0.05, 0],
     ]),
-    // Left Leg: Heel strike -> Mid-stance -> Push-off -> Passing swing -> Extension
+    // Left Leg
     makeRelRotTrack(rig, 'Thigh_L', t, [
-      [-strideAmp, 0, 0],
-      [-strideAmp * 0.28, 0, 0],
-      [strideAmp * 0.52, 0, 0],
-      [strideAmp * 0.88, 0, 0],
+      [-strideAmp * (isCaster ? 0.62 : 1.0), 0, 0],
+      [-strideAmp * (isCaster ? 0.2 : 0.28), 0, 0],
+      [strideAmp * (isCaster ? 0.45 : 0.54), 0, 0],
+      [strideAmp * (isCaster ? 0.66 : 0.9), 0, 0],
       [strideAmp * 0.15, 0, 0],
-      [-strideAmp * 0.72, 0, 0],
-      [-strideAmp, 0, 0],
+      [-strideAmp * (isCaster ? 0.48 : 0.74), 0, 0],
+      [-strideAmp * (isCaster ? 0.62 : 1.0), 0, 0],
     ]),
     makeRelRotTrack(rig, 'Shin_L', t, [
-      [0.12, 0, 0],
+      [0.14, 0, 0],
       [0.24, 0, 0],
       [0.18, 0, 0],
       [0.44, 0, 0],
       [strideAmp * 1.15, 0, 0],
       [0.46, 0, 0],
-      [0.12, 0, 0],
+      [0.14, 0, 0],
     ]),
     makeRelRotTrack(rig, 'Foot_L', t, [
-      [-0.22, 0, 0],
+      [isCaster ? 0.12 : -0.22, 0, 0],
       [0.06, 0, 0],
       [0.18, 0, 0],
       [0.36, 0, 0],
       [-0.14, 0, 0],
-      [-0.26, 0, 0],
-      [-0.22, 0, 0],
+      [-0.24, 0, 0],
+      [isCaster ? 0.12 : -0.22, 0, 0],
     ]),
     makeRelRotTrack(rig, 'Toe_L', t, [
       [0.08, 0, 0],
@@ -614,19 +676,19 @@ function buildGaitClip(
     ]),
     // Right Leg (half-cycle offset)
     makeRelRotTrack(rig, 'Thigh_R', t, [
-      [strideAmp * 0.88, 0, 0],
+      [strideAmp * (isCaster ? 0.66 : 0.9), 0, 0],
       [strideAmp * 0.15, 0, 0],
-      [-strideAmp * 0.72, 0, 0],
-      [-strideAmp, 0, 0],
-      [-strideAmp * 0.28, 0, 0],
-      [strideAmp * 0.52, 0, 0],
-      [strideAmp * 0.88, 0, 0],
+      [-strideAmp * (isCaster ? 0.48 : 0.74), 0, 0],
+      [-strideAmp * (isCaster ? 0.62 : 1.0), 0, 0],
+      [-strideAmp * (isCaster ? 0.2 : 0.28), 0, 0],
+      [strideAmp * (isCaster ? 0.45 : 0.54), 0, 0],
+      [strideAmp * (isCaster ? 0.66 : 0.9), 0, 0],
     ]),
     makeRelRotTrack(rig, 'Shin_R', t, [
       [0.44, 0, 0],
       [strideAmp * 1.15, 0, 0],
       [0.46, 0, 0],
-      [0.12, 0, 0],
+      [0.14, 0, 0],
       [0.24, 0, 0],
       [0.18, 0, 0],
       [0.44, 0, 0],
@@ -634,8 +696,8 @@ function buildGaitClip(
     makeRelRotTrack(rig, 'Foot_R', t, [
       [0.36, 0, 0],
       [-0.14, 0, 0],
-      [-0.26, 0, 0],
-      [-0.22, 0, 0],
+      [-0.24, 0, 0],
+      [isCaster ? 0.12 : -0.22, 0, 0],
       [0.06, 0, 0],
       [0.18, 0, 0],
       [0.36, 0, 0],
@@ -649,60 +711,60 @@ function buildGaitClip(
       [-0.18, 0, 0],
       [-0.42, 0, 0],
     ]),
-    // Shoulders & Arms counter-swing
+    // Shoulders & Arms counter-swing with class weapon posture
     makeRelRotTrack(rig, 'Clavicle_L', t, [
-      [0, -0.06, 0],
-      [0, -0.02, 0.02],
-      [0, 0.03, 0],
-      [0, 0.06, 0],
-      [0, 0.02, 0.02],
-      [0, -0.03, 0],
-      [0, -0.06, 0],
+      [0, -0.065, 0],
+      [0, -0.02, 0.025],
+      [0, 0.032, 0],
+      [0, 0.065, 0],
+      [0, 0.02, 0.025],
+      [0, -0.032, 0],
+      [0, -0.065, 0],
     ]),
     makeRelRotTrack(rig, 'Clavicle_R', t, [
-      [0, 0.06, 0],
-      [0, 0.02, -0.02],
-      [0, -0.03, 0],
-      [0, -0.06, 0],
-      [0, -0.02, -0.02],
-      [0, 0.03, 0],
-      [0, 0.06, 0],
+      [0, 0.065, 0],
+      [0, 0.02, -0.025],
+      [0, -0.032, 0],
+      [0, -0.065, 0],
+      [0, -0.02, -0.025],
+      [0, 0.032, 0],
+      [0, 0.065, 0],
     ]),
     makeRelRotTrack(rig, 'UpperArm_L', t, [
-      [armSwing + assassinArmSweep, 0, 0.04],
-      [armSwing * 0.3 + assassinArmSweep, 0, 0.02],
-      [-armSwing * 0.45 + assassinArmSweep, 0, 0],
-      [-armSwing + assassinArmSweep, 0, 0.04],
-      [-armSwing * 0.3 + assassinArmSweep, 0, 0.02],
-      [armSwing * 0.45 + assassinArmSweep, 0, 0],
-      [armSwing + assassinArmSweep, 0, 0.04],
+      [armSwing + backArmBiasL, 0, 0.05],
+      [armSwing * 0.3 + backArmBiasL, 0, 0.03],
+      [-armSwing * 0.45 + backArmBiasL, 0, 0.01],
+      [-armSwing + backArmBiasL, 0, 0.05],
+      [-armSwing * 0.3 + backArmBiasL, 0, 0.03],
+      [armSwing * 0.45 + backArmBiasL, 0, 0.01],
+      [armSwing + backArmBiasL, 0, 0.05],
     ]),
     makeRelRotTrack(rig, 'Forearm_L', t, [
-      [-0.15, 0, 0],
-      [-0.24, 0, 0],
-      [-0.36, 0, 0],
-      [-0.42, 0, 0],
-      [-0.28, 0, 0],
-      [-0.18, 0, 0],
-      [-0.15, 0, 0],
+      [-0.16, 0, 0],
+      [-0.26, 0, 0],
+      [-0.38, 0, 0],
+      [-0.44, 0, 0],
+      [-0.3, 0, 0],
+      [-0.2, 0, 0],
+      [-0.16, 0, 0],
     ]),
     makeRelRotTrack(rig, 'UpperArm_R', t, [
-      [-armSwing * 0.78 + assassinArmSweep, 0, -0.04],
-      [-armSwing * 0.25 + assassinArmSweep, 0, -0.02],
-      [armSwing * 0.35 + assassinArmSweep, 0, 0],
-      [armSwing * 0.78 + assassinArmSweep, 0, -0.04],
-      [armSwing * 0.25 + assassinArmSweep, 0, -0.02],
-      [-armSwing * 0.35 + assassinArmSweep, 0, 0],
-      [-armSwing * 0.78 + assassinArmSweep, 0, -0.04],
+      [-armSwing * 0.78 + backArmBiasR, 0, -0.05],
+      [-armSwing * 0.25 + backArmBiasR, 0, -0.03],
+      [armSwing * 0.35 + backArmBiasR, 0, -0.01],
+      [armSwing * 0.78 + backArmBiasR, 0, -0.05],
+      [armSwing * 0.25 + backArmBiasR, 0, -0.03],
+      [-armSwing * 0.35 + backArmBiasR, 0, -0.01],
+      [-armSwing * 0.78 + backArmBiasR, 0, -0.05],
     ]),
     makeRelRotTrack(rig, 'Forearm_R', t, [
-      [-0.32, 0, 0],
-      [-0.22, 0, 0],
+      [-0.34, 0, 0],
+      [-0.24, 0, 0],
       [-0.14, 0, 0],
       [-0.12, 0, 0],
-      [-0.2, 0, 0],
-      [-0.28, 0, 0],
-      [-0.32, 0, 0],
+      [-0.22, 0, 0],
+      [-0.3, 0, 0],
+      [-0.34, 0, 0],
     ]),
   ];
 
@@ -1294,114 +1356,179 @@ function buildSkillActionClip(
   skill: SpecialSkillDefinition,
   isUltimate: boolean
 ): THREE.AnimationClip {
-  const d = isUltimate ? 0.5 : 0.36;
-  const t = [0, d * 0.28, d * 0.54, d * 0.78, d];
+  const d = isUltimate ? 0.54 : 0.38;
+  const t = [0, d * 0.24, d * 0.52, d * 0.78, d];
   const tag = skill.mechanicTag;
 
   if (tag === 'parry_riposte') {
-    // Saber defensive cross-guard raise -> explosive counter riposte thrust
+    // Saber: cross-guard brace -> explosive golden counter riposte lunge
     return new THREE.AnimationClip(skill.animClip, d, [
-      makeRelPosTrack(rig, 'Hips', t, [[0, 0, 0], [0, -0.08, -0.05], [0, -0.05, 0.14], [0, -0.03, 0.08], [0, 0, 0]]),
-      makeRelRotTrack(rig, 'Chest', t, [[0, 0, 0], [0.08, 0.42, 0], [0.22, -0.48, 0], [0.12, -0.25, 0], [0, 0, 0]]),
-      makeRelRotTrack(rig, 'UpperArm_R', t, [[0, 0, 0], [-1.35, 0.65, 0.35], [-1.1, -0.75, -0.25], [-0.6, -0.35, -0.1], [0, 0, 0]]),
-      makeRelRotTrack(rig, 'UpperArm_L', t, [[0, 0, 0], [-0.9, -0.35, 0.3], [0.4, 0.2, 0.25], [0.2, 0.1, 0.12], [0, 0, 0]]),
+      makeRelPosTrack(rig, 'Hips', t, [[0, 0, 0], [0, -0.09, -0.06], [0, -0.04, 0.18], [0, -0.03, 0.1], [0, 0, 0]]),
+      makeRelRotTrack(rig, 'Chest', t, [[0, 0, 0], [0.1, 0.48, -0.08], [0.24, -0.56, 0.08], [0.12, -0.28, 0.04], [0, 0, 0]]),
+      makeRelRotTrack(rig, 'UpperArm_R', t, [[0, 0, 0], [-1.42, 0.72, 0.4], [-1.08, -0.82, -0.28], [-0.55, -0.35, -0.1], [0, 0, 0]]),
+      makeRelRotTrack(rig, 'UpperArm_L', t, [[0, 0, 0], [-0.96, -0.4, 0.35], [0.46, 0.24, 0.3], [0.22, 0.12, 0.14], [0, 0, 0]]),
+      makeRelRotTrack(rig, 'Weapon_R', t, [[0, 0, 0], [-0.25, 0, 0.15], [0.32, 0, -0.1], [0.14, 0, 0], [0, 0, 0]]),
+    ]);
+  }
+
+  if (tag === 'wave_cleave') {
+    // Saber Ult: two-handed Sovereign Excalibur skyward raise -> radiant ground-cleave slam
+    return new THREE.AnimationClip(skill.animClip, d, [
+      makeRelPosTrack(rig, 'Hips', t, [[0, 0, 0], [0, 0.18, -0.08], [0, -0.14, 0.22], [0, -0.08, 0.14], [0, 0, 0]]),
+      makeRelRotTrack(rig, 'Spine', t, [[0, 0, 0], [-0.28, 0, 0], [0.36, 0, 0], [0.2, 0, 0], [0, 0, 0]]),
+      makeRelRotTrack(rig, 'Chest', t, [[0, 0, 0], [-0.36, 0, 0], [0.52, 0.2, 0], [0.28, 0.1, 0], [0, 0, 0]]),
+      makeRelRotTrack(rig, 'UpperArm_R', t, [[0, 0, 0], [-2.75, 0.22, -0.18], [-0.42, 0.26, -0.12], [-0.28, 0.14, -0.06], [0, 0, 0]]),
+      makeRelRotTrack(rig, 'UpperArm_L', t, [[0, 0, 0], [-2.55, -0.22, 0.18], [-0.46, -0.24, 0.12], [-0.28, -0.14, 0.06], [0, 0, 0]]),
+      makeRelRotTrack(rig, 'Weapon_R', t, [[0, 0, 0], [-0.2, 0, 0], [0.42, 0, 0], [0.22, 0, 0], [0, 0, 0]]),
     ]);
   }
 
   if (tag === 'arrow_volley' || tag === 'starfall_rail') {
-    // Archer skyward volley draw & starfall railgun release
-    return new THREE.AnimationClip(skill.animClip, d, [
-      makeRelPosTrack(rig, 'Hips', t, [[0, 0, 0], [0, -0.06, -0.04], [0, 0.06, 0.02], [0, -0.03, 0], [0, 0, 0]]),
-      makeRelRotTrack(rig, 'Chest', t, [[0, 0, 0], [-0.28, -0.45, 0], [-0.12, -0.35, 0], [0.05, -0.15, 0], [0, 0, 0]]),
-      makeRelRotTrack(rig, 'UpperArm_L', t, [[0, 0, 0], [-1.75, 0.3, 0.1], [-1.65, 0.3, 0.1], [-0.9, 0.2, 0.05], [0, 0, 0]]),
-      makeRelRotTrack(rig, 'UpperArm_R', t, [[0, 0, 0], [-1.6, -0.4, -0.2], [-0.85, 0.2, -0.35], [-0.4, 0.1, -0.2], [0, 0, 0]]),
-      makeRelRotTrack(rig, 'Forearm_R', t, [[0, 0, 0], [-1.05, 0, 0], [-0.12, 0, 0], [-0.15, 0, 0], [0, 0, 0]]),
-    ]);
-  }
-
-  if (tag === 'bloodlust_frenzy' || tag === 'seismic_cone') {
-    // Berserker chest-out primal roar or leaping ground-shattering cataclysm
-    const isRoar = tag === 'bloodlust_frenzy';
+    // Archer: skyward volley draw & agile leap-release
+    const isStarfall = tag === 'starfall_rail';
     return new THREE.AnimationClip(skill.animClip, d, [
       makeRelPosTrack(rig, 'Hips', t, [
         [0, 0, 0],
-        [0, isRoar ? -0.09 : 0.18, -0.06],
-        [0, isRoar ? 0.04 : -0.18, isRoar ? 0.05 : 0.2],
-        [0, -0.08, 0.1],
+        [0, isStarfall ? 0.26 : -0.06, -0.05],
+        [0, isStarfall ? 0.34 : 0.08, isStarfall ? -0.12 : 0.03],
+        [0, -0.05, 0],
         [0, 0, 0],
       ]),
-      makeRelRotTrack(rig, 'Chest', t, [
-        [0, 0, 0],
-        [isRoar ? 0.22 : -0.36, 0, 0],
-        [isRoar ? -0.42 : 0.54, 0, 0],
-        [isRoar ? -0.2 : 0.32, 0, 0],
-        [0, 0, 0],
-      ]),
-      makeRelRotTrack(rig, 'Head', t, [
-        [0, 0, 0],
-        [0.15, 0, 0],
-        [isRoar ? -0.52 : 0.1, 0, 0],
-        [-0.2, 0, 0],
-        [0, 0, 0],
-      ]),
-      makeRelRotTrack(rig, 'UpperArm_R', t, [
-        [0, 0, 0],
-        [isRoar ? 0.35 : -2.5, -0.25, -0.3],
-        [isRoar ? 0.45 : -0.2, 0.2, isRoar ? -0.85 : -0.15],
-        [0.2, 0.1, -0.4],
-        [0, 0, 0],
-      ]),
-      makeRelRotTrack(rig, 'UpperArm_L', t, [
-        [0, 0, 0],
-        [isRoar ? 0.35 : -2.3, 0.25, 0.3],
-        [isRoar ? 0.45 : -0.2, -0.2, isRoar ? 0.85 : 0.15],
-        [0.2, -0.1, 0.4],
-        [0, 0, 0],
-      ]),
+      makeRelRotTrack(rig, 'Chest', t, [[0, 0, 0], [-0.36, -0.48, 0], [-0.22, -0.38, 0], [0.06, -0.16, 0], [0, 0, 0]]),
+      makeRelRotTrack(rig, 'UpperArm_L', t, [[0, 0, 0], [-2.05, 0.32, 0.12], [-1.85, 0.3, 0.1], [-0.95, 0.2, 0.05], [0, 0, 0]]),
+      makeRelRotTrack(rig, 'UpperArm_R', t, [[0, 0, 0], [-1.82, -0.45, -0.22], [-0.9, 0.24, -0.42], [-0.42, 0.12, -0.2], [0, 0, 0]]),
+      makeRelRotTrack(rig, 'Forearm_R', t, [[0, 0, 0], [-1.15, 0, 0], [-0.1, 0, 0], [-0.15, 0, 0], [0, 0, 0]]),
+      makeRelRotTrack(rig, 'Thigh_L', t, [[0, 0, 0], [-0.3, 0, 0], [isStarfall ? -0.75 : -0.2, 0, 0], [-0.2, 0, 0], [0, 0, 0]]),
     ]);
   }
 
-  // Signature heroic release (Saber Golden Wave, Lancer Meteor/Barrage, Caster Vortex, Assassin Phantom, Rider Stampede)
+  if (tag === 'rapid_thrust_barrage' || tag === 'meteor_lunge') {
+    // Lancer: rapid lightning thrust flurry or soaring meteor plunge
+    const isMeteor = tag === 'meteor_lunge';
+    return new THREE.AnimationClip(skill.animClip, d, [
+      makeRelPosTrack(rig, 'Hips', t, [
+        [0, 0, 0],
+        [0, isMeteor ? 0.38 : -0.1, -0.08],
+        [0, isMeteor ? -0.16 : -0.06, 0.26],
+        [0, -0.08, 0.16],
+        [0, 0, 0],
+      ]),
+      makeRelRotTrack(rig, 'Spine', t, [[0, 0, 0], [-0.24, -0.28, 0], [0.36, 0.3, 0], [0.2, 0.16, 0], [0, 0, 0]]),
+      makeRelRotTrack(rig, 'Chest', t, [[0, 0, 0], [-0.26, -0.48, 0], [0.46, 0.52, 0], [0.26, 0.28, 0], [0, 0, 0]]),
+      makeRelRotTrack(rig, 'UpperArm_R', t, [
+        [0, 0, 0],
+        [isMeteor ? -2.35 : 0.72, -0.24, -0.18],
+        [-1.62, 0.26, 0.14],
+        [-1.3, 0.14, 0.06],
+        [0, 0, 0],
+      ]),
+      makeRelRotTrack(rig, 'Weapon_R', t, [[0, 0, 0], [-0.18, 0, 0], [0.36, 0, 0], [0.18, 0, 0], [0, 0, 0]]),
+      makeRelRotTrack(rig, 'Thigh_L', t, [[0, 0, 0], [0.25, 0, 0], [-0.88, 0, 0], [-0.46, 0, 0], [0, 0, 0]]),
+      makeRelRotTrack(rig, 'Shin_L', t, [[0, 0, 0], [0.3, 0, 0], [0.92, 0, 0], [0.45, 0, 0], [0, 0, 0]]),
+    ]);
+  }
+
+  if (tag === 'grapple_tether' || tag === 'spectral_stampede') {
+    // Rider: low aerodynamic slipstream hook snap or full-tilt vanguard mount surge
+    const isStampede = tag === 'spectral_stampede';
+    return new THREE.AnimationClip(skill.animClip, d, [
+      makeRelPosTrack(rig, 'Hips', t, [
+        [0, 0, 0],
+        [0, -0.14, -0.06],
+        [0, isStampede ? 0.12 : -0.08, 0.24],
+        [0, -0.06, 0.14],
+        [0, 0, 0],
+      ]),
+      makeRelRotTrack(rig, 'Spine', t, [[0, 0, 0], [0.22, -0.32, 0], [0.38, 0.36, 0], [0.2, 0.18, 0], [0, 0, 0]]),
+      makeRelRotTrack(rig, 'Chest', t, [[0, 0, 0], [0.28, -0.45, 0], [0.48, 0.48, 0], [0.24, 0.24, 0], [0, 0, 0]]),
+      makeRelRotTrack(rig, 'UpperArm_L', t, [[0, 0, 0], [-1.35, 0.35, 0.2], [-1.62, -0.25, 0.12], [-0.9, -0.1, 0.06], [0, 0, 0]]),
+      makeRelRotTrack(rig, 'UpperArm_R', t, [[0, 0, 0], [0.55, -0.2, -0.24], [-1.15, 0.3, -0.25], [-0.6, 0.16, -0.14], [0, 0, 0]]),
+      makeRelRotTrack(rig, 'Thigh_L', t, [[0, 0, 0], [-0.4, 0, 0], [-0.95, 0, 0], [-0.5, 0, 0], [0, 0, 0]]),
+      makeRelRotTrack(rig, 'Shin_L', t, [[0, 0, 0], [0.45, 0, 0], [0.95, 0, 0], [0.48, 0, 0], [0, 0, 0]]),
+    ]);
+  }
+
+  if (tag === 'runic_prime_field' || tag === 'astral_vortex') {
+    // Caster: ascending levitation + dual-arm mystic convergence gesture
+    const isNova = tag === 'astral_vortex';
+    return new THREE.AnimationClip(skill.animClip, d, [
+      makeRelPosTrack(rig, 'Hips', t, [
+        [0, 0.08, 0],
+        [0, isNova ? 0.36 : 0.22, -0.04],
+        [0, isNova ? 0.26 : 0.14, 0.04],
+        [0, 0.14, 0],
+        [0, 0.08, 0],
+      ]),
+      makeRelRotTrack(rig, 'Chest', t, [[0, 0, 0], [-0.24, 0, 0], [0.18, 0, 0], [0.08, 0, 0], [0, 0, 0]]),
+      makeRelRotTrack(rig, 'Head', t, [[0, 0, 0], [-0.28, 0, 0], [0.12, 0, 0], [0.05, 0, 0], [0, 0, 0]]),
+      makeRelRotTrack(rig, 'UpperArm_R', t, [[0, 0, 0], [-2.25, -0.25, -0.35], [-1.35, 0.3, -0.58], [-0.85, 0.18, -0.32], [0, 0, 0]]),
+      makeRelRotTrack(rig, 'UpperArm_L', t, [[0, 0, 0], [-2.15, 0.25, 0.35], [-1.25, -0.3, 0.58], [-0.75, -0.18, 0.32], [0, 0, 0]]),
+      makeRelRotTrack(rig, 'Staff_Crystal', t, [[0, 0, 0], [0, 2.2, 0], [0, 4.6, 0], [0, 5.8, 0], [0, 6.283, 0]]),
+    ]);
+  }
+
+  if (tag === 'shadow_blink' || tag === 'phantom_zigzag') {
+    // Assassin: vanished shadow-spin & crisscrossing twin-dagger execution
+    const isPhantom = tag === 'phantom_zigzag';
+    return new THREE.AnimationClip(skill.animClip, d, [
+      makeRelPosTrack(rig, 'Hips', t, [
+        [0, 0, 0],
+        [0, -0.18, -0.08],
+        [0, isPhantom ? 0.12 : -0.12, 0.26],
+        [0, -0.08, 0.14],
+        [0, 0, 0],
+      ]),
+      makeRelRotTrack(rig, 'Hips', t, [
+        [0, 0, 0],
+        [0, -0.55, 0],
+        [0, isPhantom ? 3.14 : 0.45, 0],
+        [0, isPhantom ? 5.2 : 0.22, 0],
+        [0, isPhantom ? 6.283 : 0, 0],
+      ]),
+      makeRelRotTrack(rig, 'Chest', t, [[0, 0, 0], [0.28, -0.4, 0], [0.36, 0.48, 0], [0.18, 0.24, 0], [0, 0, 0]]),
+      makeRelRotTrack(rig, 'UpperArm_R', t, [[0, 0, 0], [-0.9, -0.5, -0.4], [-1.45, 0.72, -0.65], [-0.75, 0.36, -0.32], [0, 0, 0]]),
+      makeRelRotTrack(rig, 'UpperArm_L', t, [[0, 0, 0], [-0.9, 0.5, 0.4], [-1.45, -0.72, 0.65], [-0.75, -0.36, 0.32], [0, 0, 0]]),
+    ]);
+  }
+
+  // Berserker: bloodlust_frenzy or seismic_cone
+  const isRoar = tag === 'bloodlust_frenzy';
   return new THREE.AnimationClip(skill.animClip, d, [
     makeRelPosTrack(rig, 'Hips', t, [
       [0, 0, 0],
-      [0, isUltimate ? 0.16 : -0.07, -0.07],
-      [0, -0.14, 0.18],
-      [0, -0.08, 0.12],
-      [0, 0, 0],
-    ]),
-    makeRelRotTrack(rig, 'Spine', t, [
-      [0, 0, 0],
-      [-0.2, -0.2, 0],
-      [0.28, 0.25, 0],
-      [0.16, 0.14, 0],
+      [0, isRoar ? -0.12 : 0.24, -0.07],
+      [0, isRoar ? 0.05 : -0.22, isRoar ? 0.06 : 0.22],
+      [0, -0.1, 0.12],
       [0, 0, 0],
     ]),
     makeRelRotTrack(rig, 'Chest', t, [
       [0, 0, 0],
-      [-0.28, -0.36, 0],
-      [0.44, 0.48, 0],
-      [0.26, 0.28, 0],
+      [isRoar ? 0.26 : -0.42, 0, 0],
+      [isRoar ? -0.48 : 0.62, 0, 0],
+      [isRoar ? -0.24 : 0.36, 0, 0],
       [0, 0, 0],
     ]),
-    makeRelRotTrack(rig, 'Head', t, [[0, 0, 0], [-0.15, 0.2, 0], [0.1, -0.2, 0], [0, -0.1, 0], [0, 0, 0]]),
+    makeRelRotTrack(rig, 'Head', t, [
+      [0, 0, 0],
+      [0.18, 0, 0],
+      [isRoar ? -0.58 : 0.12, 0, 0],
+      [-0.24, 0, 0],
+      [0, 0, 0],
+    ]),
     makeRelRotTrack(rig, 'UpperArm_R', t, [
       [0, 0, 0],
-      [-2.32, -0.28, 0.12],
-      [-0.48, 0.38, -0.18],
-      [-0.32, 0.2, -0.1],
+      [isRoar ? 0.4 : -2.65, -0.28, -0.34],
+      [isRoar ? 0.48 : -0.18, 0.22, isRoar ? -0.92 : -0.15],
+      [0.22, 0.12, -0.42],
       [0, 0, 0],
     ]),
-    makeRelRotTrack(rig, 'Forearm_R', t, [[0, 0, 0], [-0.45, 0, 0], [0.25, 0, 0], [0.12, 0, 0], [0, 0, 0]]),
     makeRelRotTrack(rig, 'UpperArm_L', t, [
       [0, 0, 0],
-      [-1.95, 0.28, -0.12],
-      [-0.48, -0.38, 0.18],
-      [-0.32, -0.2, 0.1],
+      [isRoar ? 0.4 : -2.45, 0.28, 0.34],
+      [isRoar ? 0.48 : -0.18, -0.22, isRoar ? 0.92 : 0.15],
+      [0.22, -0.12, 0.42],
       [0, 0, 0],
     ]),
-    makeRelRotTrack(rig, 'Thigh_L', t, [[0, 0, 0], [0.2, 0, 0], [-0.58, 0, 0], [-0.35, 0, 0], [0, 0, 0]]),
-    makeRelRotTrack(rig, 'Shin_L', t, [[0, 0, 0], [0.2, 0, 0], [0.62, 0, 0], [0.35, 0, 0], [0, 0, 0]]),
   ]);
 }
 
@@ -1534,6 +1661,9 @@ export class CharacterRigAnimator {
   private oneShotRemaining = 0;
   private loopingEmote: string | null = null;
   private elapsed = 0;
+  private smoothBankZ = 0;
+  private smoothSpeedNorm = 0;
+  private combatPulse = 0;
 
   constructor(rig: CharacterRig) {
     this.rig = rig;
@@ -1572,6 +1702,7 @@ export class CharacterRigAnimator {
     this.loopingEmote = null;
     const clip = this.rig.clips[clipName];
     if (!clip) return;
+    this.combatPulse = 1.0;
     const scale =
       targetDurationSec && targetDurationSec > 0.04 ? clip.duration / targetDurationSec : 1;
     this.play(clipName, 0.035, false, THREE.MathUtils.clamp(scale, 0.55, 2.8));
@@ -1595,8 +1726,11 @@ export class CharacterRigAnimator {
     this.loopingEmote = null;
   }
 
-  public update(deltaSec: number, planarSpeed = 0, isDashing = false): void {
+  public update(deltaSec: number, planarSpeed = 0, isDashing = false, yawDeltaRad = 0): void {
     this.elapsed += deltaSec;
+    if (this.combatPulse > 0) {
+      this.combatPulse = Math.max(0, this.combatPulse - deltaSec * 2.8);
+    }
 
     if (planarSpeed > 0.55 || isDashing) {
       this.loopingEmote = null;
@@ -1620,21 +1754,37 @@ export class CharacterRigAnimator {
     }
 
     this.mixer.update(deltaSec);
-    this.updateSecondaryBones(planarSpeed, isDashing);
+
+    // Smooth procedural turn banking & inertia lean on Hips
+    const rawSpeedNorm = isDashing ? 1.15 : Math.min(1, planarSpeed / 11.5);
+    this.smoothSpeedNorm = THREE.MathUtils.damp(this.smoothSpeedNorm, rawSpeedNorm, 10, deltaSec);
+    const turnRate = deltaSec > 0.0001 ? THREE.MathUtils.clamp(yawDeltaRad / deltaSec, -12, 12) : 0;
+    const targetBank = -turnRate * 0.022 * (0.35 + this.smoothSpeedNorm * 0.65);
+    this.smoothBankZ = THREE.MathUtils.damp(this.smoothBankZ, targetBank, 12, deltaSec);
+
+    const hips = this.rig.bones.Hips;
+    if (hips && Math.abs(this.smoothBankZ) > 0.0005 && !this.loopingEmote) {
+      hips.rotation.z += this.smoothBankZ;
+    }
+
+    this.updateSecondaryBones(this.smoothSpeedNorm, isDashing);
   }
 
-  private updateSecondaryBones(planarSpeed: number, isDashing: boolean): void {
-    const speedNorm = isDashing ? 1.0 : Math.min(1, planarSpeed / 11.5);
-    const freq = 2.6 + speedNorm * 4.0;
-    const windPitch = speedNorm * 0.36 + Math.sin(this.elapsed * freq) * (0.035 + speedNorm * 0.085);
-    const swayZ = Math.cos(this.elapsed * 2.1) * (0.025 + speedNorm * 0.05);
+  private updateSecondaryBones(speedNorm: number, isDashing: boolean): void {
+    const burstSnap = this.combatPulse * 0.36;
+    const freq = 2.8 + speedNorm * 4.6 + this.combatPulse * 4.0;
+    const windPitch =
+      speedNorm * 0.4 +
+      burstSnap +
+      Math.sin(this.elapsed * freq) * (0.04 + speedNorm * 0.095 + this.combatPulse * 0.08);
+    const swayZ = Math.cos(this.elapsed * 2.2) * (0.03 + speedNorm * 0.06) + this.smoothBankZ * 1.4;
 
     const cloakB = this.rig.bones.Cloak_B;
     const cloakL = this.rig.bones.Cloak_L;
     const cloakR = this.rig.bones.Cloak_R;
-    if (cloakB) cloakB.rotation.set(windPitch, 0, swayZ * 0.45);
-    if (cloakL) cloakL.rotation.set(windPitch * 0.82, 0, 0.1 + speedNorm * 0.14 + swayZ);
-    if (cloakR) cloakR.rotation.set(windPitch * 0.82, 0, -0.1 - speedNorm * 0.14 + swayZ);
+    if (cloakB) cloakB.rotation.set(windPitch, 0, swayZ * 0.48);
+    if (cloakL) cloakL.rotation.set(windPitch * 0.85, 0, 0.12 + speedNorm * 0.16 + swayZ);
+    if (cloakR) cloakR.rotation.set(windPitch * 0.85, 0, -0.12 - speedNorm * 0.16 + swayZ);
 
     const thighL = this.rig.bones.Thigh_L;
     const thighR = this.rig.bones.Thigh_R;
@@ -1644,23 +1794,25 @@ export class CharacterRigAnimator {
     const skirtB = this.rig.bones.Skirt_B;
     const skirtL = this.rig.bones.Skirt_L;
     const skirtR = this.rig.bones.Skirt_R;
-    if (skirtB) skirtB.rotation.set(windPitch * 0.58, 0, swayZ * 0.25);
-    if (skirtL) skirtL.rotation.set(windPitch * 0.32 - legLiftL * 0.25, 0, 0.06 + speedNorm * 0.09 + legLiftL * 0.18);
-    if (skirtR) skirtR.rotation.set(windPitch * 0.32 - legLiftR * 0.25, 0, -0.06 - speedNorm * 0.09 - legLiftR * 0.18);
+    if (skirtB) skirtB.rotation.set(windPitch * 0.62, 0, swayZ * 0.28);
+    if (skirtL) skirtL.rotation.set(windPitch * 0.34 - legLiftL * 0.28, 0, 0.07 + speedNorm * 0.11 + legLiftL * 0.2);
+    if (skirtR) skirtR.rotation.set(windPitch * 0.34 - legLiftR * 0.28, 0, -0.07 - speedNorm * 0.11 - legLiftR * 0.2);
 
     const backMount = this.rig.bones.Back_Mount;
     if (backMount) {
       const baseM = this.rig.restPositions.Back_Mount;
-      const packBounce = speedNorm * Math.abs(Math.sin(this.elapsed * freq * 0.5)) * 0.032;
+      const packBounce = (isDashing ? 1 : speedNorm) * Math.abs(Math.sin(this.elapsed * freq * 0.5)) * 0.036;
       backMount.position.set(baseM.x, baseM.y + packBounce, baseM.z);
-      backMount.rotation.set(-speedNorm * 0.08 + swayZ * 0.25, 0, swayZ * 0.35);
+      backMount.rotation.set(-speedNorm * 0.09 + swayZ * 0.28, 0, swayZ * 0.38);
     }
 
     const crystal = this.rig.bones.Staff_Crystal;
     if (crystal) {
       const baseP = this.rig.restPositions.Staff_Crystal;
-      crystal.position.set(baseP.x, baseP.y + Math.sin(this.elapsed * 3.6) * 0.04, baseP.z);
-      crystal.rotation.set(Math.sin(this.elapsed * 1.8) * 0.14, this.elapsed * 2.1, Math.cos(this.elapsed * 1.5) * 0.1);
+      const orbAmp = 0.045 + this.combatPulse * 0.06;
+      crystal.position.set(baseP.x, baseP.y + Math.sin(this.elapsed * 3.8) * orbAmp, baseP.z);
+      const spinSpeed = 2.3 + this.combatPulse * 6.5;
+      crystal.rotation.set(Math.sin(this.elapsed * 1.9) * 0.16, this.elapsed * spinSpeed, Math.cos(this.elapsed * 1.6) * 0.12);
     }
   }
 }

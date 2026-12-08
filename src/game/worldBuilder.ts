@@ -17,10 +17,14 @@ import {
   createApocalypseAshShaderMaterial,
   createFairyMistShaderMaterial,
   createFireflyShaderMaterial,
+  createFountainMistShaderMaterial,
+  createFountainRippleShaderMaterial,
+  createFountainStreamShaderMaterial,
   createPlazaAuraShaderMaterial,
   createPortalFieldShaderMaterial,
   createWaterShaderMaterial,
 } from './shaders';
+import { buildKidapawanPlazaLandmarks, createLetterBlockMaterials } from './plazaLandmarks';
 import { wasmKernels } from './wasmKernels';
 
 export interface WorldBuildResult {
@@ -738,12 +742,163 @@ export function buildKidapawanWorld(
   fWater.position.y = 1.15;
   fountainGroup.add(fWater);
 
-  // Serene sunlit jade-turquoise water ripples & caustics shader over fountain pool
-  const waterShaderMat = registry.trackMat(createWaterShaderMaterial(0x3a999d, 0xf2fcf9));
-  const fWaterSurface = new THREE.Mesh(
-    registry.trackGeo(new THREE.CircleGeometry(8.6, 40).rotateX(-Math.PI / 2)),
-    waterShaderMat
-  );
+  // Subdivided concentric disc geometry so water vertex waves undulate smoothly across the basin
+  const createRadialDiscGeo = (radius: number, radialSegs: number, thetaSegs: number): THREE.BufferGeometry => {
+    const pos: number[] = [0, 0, 0];
+    const norm: number[] = [0, 0, 1];
+    const uvs: number[] = [0.5, 0.5];
+    const idx: number[] = [];
+    for (let r = 1; r <= radialSegs; r++) {
+      const rn = r / radialSegs;
+      const rad = radius * rn;
+      for (let t = 0; t <= thetaSegs; t++) {
+        const ang = (t / thetaSegs) * Math.PI * 2;
+        const c = Math.cos(ang);
+        const s = Math.sin(ang);
+        pos.push(c * rad, s * rad, 0);
+        norm.push(0, 0, 1);
+        uvs.push(0.5 + 0.5 * rn * c, 0.5 + 0.5 * rn * s);
+      }
+    }
+    const ringStride = thetaSegs + 1;
+    for (let t = 0; t < thetaSegs; t++) {
+      idx.push(0, 1 + t, 1 + t + 1);
+    }
+    for (let r = 1; r < radialSegs; r++) {
+      const rowA = 1 + (r - 1) * ringStride;
+      const rowB = 1 + r * ringStride;
+      for (let t = 0; t < thetaSegs; t++) {
+        const a = rowA + t;
+        const b = rowA + t + 1;
+        const c = rowB + t;
+        const d = rowB + t + 1;
+        idx.push(a, c, d, a, d, b);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(idx);
+    geo.rotateX(-Math.PI / 2);
+    return registry.trackGeo(geo);
+  };
+
+  // Radial-UV ring (u = angle 0..1, v = inner->outer 0..1) for smooth ripples & mist collars
+  const createRadialRingGeo = (
+    rInner: number,
+    rOuter: number,
+    segs: number,
+    yInner = 0,
+    yMid = 0,
+    yOuter = 0
+  ): THREE.BufferGeometry => {
+    const rings = [
+      { r: rInner, y: yInner, v: 0 },
+      { r: (rInner + rOuter) * 0.5, y: yMid, v: 0.5 },
+      { r: rOuter, y: yOuter, v: 1 },
+    ];
+    const pos: number[] = [];
+    const norm: number[] = [];
+    const uvs: number[] = [];
+    const idx: number[] = [];
+    for (let j = 0; j < rings.length; j++) {
+      const rg = rings[j];
+      for (let i = 0; i <= segs; i++) {
+        const u = i / segs;
+        const ang = u * Math.PI * 2;
+        pos.push(Math.cos(ang) * rg.r, rg.y, Math.sin(ang) * rg.r);
+        norm.push(0, 1, 0);
+        uvs.push(u, rg.v);
+      }
+    }
+    const stride = segs + 1;
+    for (let j = 0; j < rings.length - 1; j++) {
+      const rowA = j * stride;
+      const rowB = (j + 1) * stride;
+      for (let i = 0; i < segs; i++) {
+        idx.push(rowA + i, rowB + i, rowB + i + 1, rowA + i, rowB + i + 1, rowA + i + 1);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(idx);
+    return registry.trackGeo(geo);
+  };
+
+  // True ballistic parabolic jet tube swept cleanly from nozzle (v=0) to pool splash entry (v=1)
+  const buildParabolicJetGeo = (
+    rStart: number,
+    yStart: number,
+    rEnd: number,
+    yEnd: number,
+    peakHeight: number,
+    tubularSegs = 22,
+    radialSegs = 10
+  ): THREE.BufferGeometry => {
+    const pos: number[] = [];
+    const norm: number[] = [];
+    const uvs: number[] = [];
+    const idx: number[] = [];
+    const b1 = peakHeight * 4 - 3 * yStart - yEnd;
+    const b2 = yEnd - yStart - b1;
+    const pAt = (s: number): [number, number] => [
+      rStart + (rEnd - rStart) * s,
+      yStart + b1 * s + b2 * s * s,
+    ];
+    for (let i = 0; i <= tubularSegs; i++) {
+      const s = i / tubularSegs;
+      const [rx, py] = pAt(s);
+      const eps = 0.01;
+      const sA = Math.max(0, s - eps);
+      const sB = Math.min(1, s + eps);
+      const [rxA, pyA] = pAt(sA);
+      const [rxB, pyB] = pAt(sB);
+      let tx = rxB - rxA;
+      let ty = pyB - pyA;
+      const tLen = Math.hypot(tx, ty) || 1;
+      tx /= tLen;
+      ty /= tLen;
+      // Normal in XY plane perpendicular to tangent
+      const nx = -ty;
+      const ny = tx;
+      // Fluid continuity taper: crisp column at launch, slightly thicker & aerated toward apex/landing
+      const tubeR = 0.075 + Math.sin(s * Math.PI) * 0.042 + s * 0.032;
+      for (let j = 0; j <= radialSegs; j++) {
+        const u = j / radialSegs;
+        const phi = u * Math.PI * 2;
+        const cp = Math.cos(phi);
+        const sp = Math.sin(phi);
+        const vx = nx * cp * tubeR;
+        const vy = ny * cp * tubeR;
+        const vz = sp * tubeR;
+        pos.push(rx + vx, py + vy, vz);
+        const nLen = Math.hypot(vx, vy, vz) || 1;
+        norm.push(vx / nLen, vy / nLen, vz / nLen);
+        uvs.push(u, s);
+      }
+    }
+    const stride = radialSegs + 1;
+    for (let i = 0; i < tubularSegs; i++) {
+      const rowA = i * stride;
+      const rowB = (i + 1) * stride;
+      for (let j = 0; j < radialSegs; j++) {
+        idx.push(rowA + j, rowB + j, rowB + j + 1, rowA + j, rowB + j + 1, rowA + j + 1);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(idx);
+    return registry.trackGeo(geo);
+  };
+
+  // Serene sunlit jade-turquoise water ripples & multi-source splash caustics over lower fountain pool
+  const waterShaderMat = registry.trackMat(createWaterShaderMaterial(0x3a999d, 0xf2fcf9, 0.362, 0.445, 12.0));
+  const fWaterSurface = new THREE.Mesh(createRadialDiscGeo(8.65, 14, 48), waterShaderMat);
   fWaterSurface.position.y = 1.23;
   fWaterSurface.renderOrder = 2;
   fountainGroup.add(fWaterSurface);
@@ -753,8 +908,8 @@ export function buildKidapawanWorld(
   fountainGlowLight.position.set(0, 4.4, 0);
   fountainGroup.add(fountainGlowLight);
 
-  // Smooth Concentric Warm-Bronze Jet Rings
-  [5.8, 3.4, 1.4].forEach((rad) => {
+  // Smooth Concentric Warm-Bronze Jet Rings (outer nozzle ring r=5.8, splash zone ring r=3.85, pedestal collar r=2.05)
+  [5.8, 3.85, 2.05].forEach((rad) => {
     const ring = new THREE.Mesh(
       colorizeGeometry(new THREE.TorusGeometry(rad, 0.14, 10, 32).rotateX(Math.PI / 2), 0xb88b5a, 0.02, registry),
       palette.metal
@@ -762,6 +917,21 @@ export function buildKidapawanWorld(
     ring.position.y = 1.24;
     fountainGroup.add(ring);
   });
+
+  // 12 Bronze Nozzles seated along the outer r=5.8 ring, aimed along the parabolic launch angle
+  const nozzleGeo = colorizeGeometry(new THREE.CylinderGeometry(0.08, 0.14, 0.28, 12), 0x9b7042, 0.02, registry);
+  const nozzleInst = new THREE.InstancedMesh(nozzleGeo, palette.metal, 12);
+  for (let i = 0; i < 12; i++) {
+    const ang = (i / 12) * Math.PI * 2;
+    dummy.position.set(Math.cos(ang) * 5.8, 1.28, Math.sin(ang) * 5.8);
+    dummy.rotation.set(0, -ang, 0.26);
+    dummy.scale.setScalar(1);
+    dummy.updateMatrix();
+    nozzleInst.setMatrixAt(i, dummy.matrix);
+  }
+  nozzleInst.instanceMatrix.needsUpdate = true;
+  nozzleInst.computeBoundingSphere();
+  fountainGroup.add(nozzleInst);
 
   const fPedestal = new THREE.Mesh(
     colorizeGeometry(new THREE.CylinderGeometry(1.15, 1.65, 1.4, 24), 0xf2e2cb, 0.025, registry),
@@ -771,21 +941,63 @@ export function buildKidapawanWorld(
   fPedestal.castShadow = true;
   fountainGroup.add(fPedestal);
 
+  // Hollow sculpted upper tier sandstone chalice bowl + central finial nozzle
+  const bowlProfile = [
+    new THREE.Vector2(1.12, 1.92),
+    new THREE.Vector2(1.78, 2.04),
+    new THREE.Vector2(2.48, 2.22),
+    new THREE.Vector2(2.78, 2.42),
+    new THREE.Vector2(2.74, 2.49),
+    new THREE.Vector2(2.56, 2.48),
+    new THREE.Vector2(2.44, 2.34),
+    new THREE.Vector2(0.55, 2.30),
+    new THREE.Vector2(0.46, 2.48),
+    new THREE.Vector2(0.24, 2.74),
+    new THREE.Vector2(0.0, 2.76),
+  ];
   const fTierBowl = new THREE.Mesh(
-    colorizeGeometry(new THREE.CylinderGeometry(2.75, 1.55, 0.52, 28), 0xf6ead6, 0.025, registry),
+    colorizeGeometry(new THREE.LatheGeometry(bowlProfile, 36), 0xf6ead6, 0.025, registry),
     palette.stone
   );
-  fTierBowl.position.y = 2.18;
   fTierBowl.castShadow = true;
+  fTierBowl.receiveShadow = true;
   fountainGroup.add(fTierBowl);
 
-  // Smooth sculpted water arcs & central plume
-  const sprayJetGeo = colorizeGeometry(new THREE.CapsuleGeometry(0.14, 1.45, 6, 12), 0xe6f8fa, 0.02, registry);
-  const sprayCrown = new THREE.InstancedMesh(sprayJetGeo, palette.water, 12);
+  // Brass upper-spire nozzle collar
+  const fUpperNozzle = new THREE.Mesh(
+    colorizeGeometry(new THREE.CylinderGeometry(0.16, 0.26, 0.24, 16), 0xb88b5a, 0.02, registry),
+    palette.metal
+  );
+  fUpperNozzle.position.y = 2.74;
+  fountainGroup.add(fUpperNozzle);
+
+  // Shimmering pool inside the upper tier bowl
+  const upperWaterShaderMat = registry.trackMat(createWaterShaderMaterial(0x45aab0, 0xf6ffff, 0.56, 0.18, 0.0));
+  const fUpperWaterSurface = new THREE.Mesh(createRadialDiscGeo(2.54, 6, 32), upperWaterShaderMat);
+  fUpperWaterSurface.position.y = 2.41;
+  fUpperWaterSurface.renderOrder = 2;
+  fountainGroup.add(fUpperWaterSurface);
+
+  // Waterfall spillover curtain flowing smoothly over the upper bowl rim into the main basin
+  const streamCurtainMat = registry.trackMat(createFountainStreamShaderMaterial(0x5ecdd2, 0xf6ffff, 2.25, 0.016));
+  const cascadePts: THREE.Vector2[] = [];
+  for (let i = 0; i <= 14; i++) {
+    const s = i / 14;
+    cascadePts.push(new THREE.Vector2(2.73 + 0.40 * s, 2.44 - 0.14 * s - 1.11 * s * s));
+  }
+  const fTierCascade = new THREE.Mesh(registry.trackGeo(new THREE.LatheGeometry(cascadePts, 40)), streamCurtainMat);
+  fTierCascade.renderOrder = 3;
+  fountainGroup.add(fTierCascade);
+
+  // 12 True Ballistic Parabolic Water Arcs shooting inward from r=5.8 nozzles into r=3.85 splash ring
+  const streamJetMat = registry.trackMat(createFountainStreamShaderMaterial(0x6ad6da, 0xf9ffff, 2.75, 0.022));
+  const sprayJetGeo = buildParabolicJetGeo(5.8, 1.27, 3.85, 1.18, 3.12, 22, 10);
+  const sprayCrown = new THREE.InstancedMesh(sprayJetGeo, streamJetMat, 12);
+  sprayCrown.renderOrder = 3;
   for (let i = 0; i < 12; i++) {
     const ang = (i / 12) * Math.PI * 2;
-    dummy.position.set(Math.cos(ang) * 4.5, 2.02, Math.sin(ang) * 4.5);
-    dummy.rotation.set(0, -ang, 0.24);
+    dummy.position.set(0, 0, 0);
+    dummy.rotation.set(0, -ang, 0);
     dummy.scale.setScalar(1);
     dummy.updateMatrix();
     sprayCrown.setMatrixAt(i, dummy.matrix);
@@ -794,22 +1006,52 @@ export function buildKidapawanWorld(
   sprayCrown.computeBoundingSphere();
   fountainGroup.add(sprayCrown);
 
-  const fCentralJet = new THREE.Mesh(
-    colorizeGeometry(new THREE.CapsuleGeometry(0.32, 2.4, 8, 16), 0xedfafa, 0.02, registry),
-    palette.water
-  );
-  fCentralJet.position.y = 3.5;
+  // Animated Central Geyser Plume anchored cleanly at nozzle y=2.76
+  const streamPlumeMat = registry.trackMat(createFountainStreamShaderMaterial(0x7be0e4, 0xffffff, 3.15, 0.022));
+  const plumePts = [
+    new THREE.Vector2(0.11, 0.0),
+    new THREE.Vector2(0.15, 0.35),
+    new THREE.Vector2(0.19, 0.95),
+    new THREE.Vector2(0.24, 1.55),
+    new THREE.Vector2(0.18, 1.95),
+    new THREE.Vector2(0.03, 2.15),
+  ];
+  const fCentralJet = new THREE.Mesh(registry.trackGeo(new THREE.LatheGeometry(plumePts, 24)), streamPlumeMat);
+  fCentralJet.position.y = 2.74;
+  fCentralJet.renderOrder = 3;
   fountainGroup.add(fCentralJet);
 
+  // Blooming Tulip / Umbrella Water Veil arcing from central plume apex down into upper bowl
+  const crownPts: THREE.Vector2[] = [];
+  for (let i = 0; i <= 14; i++) {
+    const s = i / 14;
+    const rad = 0.14 + 1.32 * s;
+    const yy = 1.72 + 0.56 * s - 2.62 * s * s; // local to fCentralJet base y=2.74 -> ends at 2.40!
+    crownPts.push(new THREE.Vector2(rad, yy));
+  }
+  const fCentralCrown = new THREE.Mesh(registry.trackGeo(new THREE.LatheGeometry(crownPts, 28)), streamPlumeMat);
+  fCentralCrown.position.y = 2.74;
+  fCentralCrown.renderOrder = 3;
+  fountainGroup.add(fCentralCrown);
+
+  // Soft aerated splash-mist collar hovering lightly where cascade & 12 jets hit the pool
+  const mistShaderMat = registry.trackMat(createFountainMistShaderMaterial(0xf5ffff));
+  const fSplashMist = new THREE.Mesh(createRadialRingGeo(2.82, 4.32, 44, 1.24, 1.46, 1.24), mistShaderMat);
+  fSplashMist.renderOrder = 4;
+  fountainGroup.add(fSplashMist);
+
+  // Smooth fading concentric ripple rings (zero wrap pop)
   const rippleDiscs: THREE.Mesh[] = [];
-  for (let i = 0; i < 2; i++) {
-    const rMesh = new THREE.Mesh(
-      colorizeGeometry(new THREE.RingGeometry(2.2, 2.55, 36).rotateX(-Math.PI / 2), 0xe8faf9, 0.015, registry),
-      palette.water
-    );
-    rMesh.position.y = 1.24;
+  const rippleMats: THREE.ShaderMaterial[] = [];
+  const rippleRingGeo = createRadialRingGeo(1.0, 1.35, 44);
+  for (let i = 0; i < 3; i++) {
+    const rMat = registry.trackMat(createFountainRippleShaderMaterial(0xf2fcfb));
+    const rMesh = new THREE.Mesh(rippleRingGeo, rMat);
+    rMesh.position.y = i === 2 ? 2.42 : 1.242;
+    rMesh.renderOrder = 3;
     fountainGroup.add(rMesh);
     rippleDiscs.push(rMesh);
+    rippleMats.push(rMat);
   }
 
   // Subtle sunlit floral sanctuary ring around fountain
@@ -887,12 +1129,25 @@ export function buildKidapawanWorld(
   surgeRing.visible = false;
   fountainGroup.add(surgeRing);
 
-  // Smooth rounded water droplets
-  const dropCount = 20;
-  const dropGeo = colorizeGeometry(new THREE.SphereGeometry(0.2, 10, 8), 0xedfafa, 0.015, registry);
-  const fountainDrops = new THREE.InstancedMesh(dropGeo, palette.water, dropCount);
+  // Smooth glistening ballistic water droplets inside fountainGroup (central crown + splash rebound beads)
+  const dropCount = 48;
+  const dropGeo = colorizeGeometry(new THREE.SphereGeometry(0.11, 10, 8), 0xf4ffff, 0.01, registry);
+  const waterDropMat = registry.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xe6fbff,
+      emissive: 0x7dd3fc,
+      emissiveIntensity: 0.22,
+      roughness: 0.1,
+      metalness: 0.08,
+      transparent: true,
+      opacity: 0.88,
+      flatShading: false,
+    })
+  );
+  const fountainDrops = new THREE.InstancedMesh(dropGeo, waterDropMat, dropCount);
   fountainDrops.frustumCulled = false;
-  parkGroup.add(fountainDrops);
+  fountainDrops.renderOrder = 4;
+  fountainGroup.add(fountainDrops);
 
   // Linear Rounded Hedge & Sunflower Planters flanking West Promenade (x = -42, z = ±24)
   const bushLobeGeo = colorizeGeometry(new THREE.SphereGeometry(0.84, 14, 10), 0x52a83d, 0.035, registry);
@@ -926,31 +1181,42 @@ export function buildKidapawanWorld(
   signGroup.rotation.y = -Math.PI * 0.25;
   plazaGroup.add(signGroup);
 
+  const { letterMats, sealFrontMat, subtitleBannerMat } = createLetterBlockMaterials(registry, palette);
+
   addBox(26, 1.35, 3.1, 0, 0.675, 0, 0xf2e2c8, palette.stone, { castShadow: true, parent: signGroup });
   addBox(25, 0.36, 2.35, 0, 1.48, 0, 0xc77d56, palette.wood, { parent: signGroup });
-  // City Seal Medallion on Left
+  const subBannerMesh = new THREE.Mesh(registry.trackGeo(new THREE.PlaneGeometry(14.5, 0.95)), subtitleBannerMat);
+  subBannerMesh.position.set(0, 0.68, 1.57);
+  signGroup.add(subBannerMesh);
+
+  // Kidapawan City Seal Medallion on Left
   const sealOuter = new THREE.Mesh(
     colorizeGeometry(new THREE.CylinderGeometry(2.0, 2.0, 0.55, 24).rotateX(Math.PI / 2), 0xfaf3e3, 0.02, registry),
     palette.stone
   );
   sealOuter.position.set(-11.4, 3.2, 0);
-  const sealMid = new THREE.Mesh(
-    colorizeGeometry(new THREE.CylinderGeometry(1.42, 1.42, 0.65, 20).rotateX(Math.PI / 2), 0x4b93c9, 0.02, registry),
-    palette.matte
-  );
-  sealMid.position.set(-11.4, 3.2, 0);
-  const sealCore = new THREE.Mesh(
-    colorizeGeometry(new THREE.CylinderGeometry(0.68, 0.68, 0.72, 16).rotateX(Math.PI / 2), 0xf6c453, 0.02, registry),
-    palette.lanternGlow
-  );
-  sealCore.position.set(-11.4, 3.2, 0);
-  signGroup.add(sealOuter, sealMid, sealCore);
+  const sealDiscFront = new THREE.Mesh(registry.trackGeo(new THREE.CircleGeometry(1.78, 28)), sealFrontMat);
+  sealDiscFront.position.set(-11.4, 3.2, 0.3);
+  const sealDiscBack = new THREE.Mesh(registry.trackGeo(new THREE.CircleGeometry(1.78, 28)), sealFrontMat);
+  sealDiscBack.position.set(-11.4, 3.2, -0.3);
+  sealDiscBack.rotation.y = Math.PI;
+  signGroup.add(sealOuter, sealDiscFront, sealDiscBack);
 
   const letterColors = [0xe06b4f, 0xf2a649, 0xf7cf52, 0x6dbb58, 0x4ea89e, 0x5696cc, 0x8f7bc9, 0xe07898, 0xe87b56];
+  const letterPlaqueGeo = registry.trackGeo(new THREE.PlaneGeometry(1.52, 2.72));
   letterColors.forEach((col, idx) => {
     const lx = -7.6 + idx * 2.25;
     addBox(1.65, 3.05, 0.76, lx, 3.2, 0, col, palette.matte, { castShadow: true, parent: signGroup });
     addBox(1.18, 0.55, 0.86, lx, 4.86, 0, 0xf6ebd6, palette.stone, { parent: signGroup });
+    const lMat = letterMats[idx];
+    if (lMat) {
+      const fPlaque = new THREE.Mesh(letterPlaqueGeo, lMat);
+      fPlaque.position.set(lx, 3.2, 0.4);
+      const bPlaque = new THREE.Mesh(letterPlaqueGeo, lMat);
+      bPlaque.position.set(lx, 3.2, -0.4);
+      bPlaque.rotation.y = Math.PI;
+      signGroup.add(fPlaque, bPlaque);
+    }
   });
   colliders.push({ cx: 22, cz: -24, halfW: 12.8, halfD: 1.7, yawRad: -Math.PI * 0.25 });
   void colliders;
@@ -1013,6 +1279,17 @@ export function buildKidapawanWorld(
     addBox(0.24, 1.6, 1.5, -5.56, 2.1, wz, 0xfff1b8, palette.windowGlow, { parent: officeGroup });
   });
   lobbyColliders.push({ cx: 28, cz: 28, halfW: 5.7, halfD: 7.2, yawRad: 0 });
+
+  // Grounded real-world Kidapawan City Plaza landmarks, jogging track, monuments & flora
+  buildKidapawanPlazaLandmarks({
+    plazaGroup,
+    parkGroup,
+    palette,
+    registry,
+    lobbyColliders,
+    terracottaWalkMat,
+    plazaPavingMat,
+  });
 
   // Warm Cream-Sandstone Garden Wall & Sage-Green Iron Fence along Park Plaza perimeter
   const addMintFenceSpan = (x1: number, z1: number, x2: number, z2: number) => {
@@ -2324,7 +2601,8 @@ export function buildKidapawanWorld(
     shardCrystalMat.color.setHex(col);
     shardCrystalMat.emissive.setHex(col);
     shardCrystalMat.emissiveIntensity = 0.42 + fountainTier * 0.14;
-    fCentralJet.scale.set(1 + fountainTier * 0.14, 1 + fountainTier * 0.22, 1 + fountainTier * 0.14);
+    fCentralJet.scale.set(1 + fountainTier * 0.10, 1 + fountainTier * 0.16, 1 + fountainTier * 0.10);
+    fCentralCrown.scale.set(1 + fountainTier * 0.05, 1 + fountainTier * 0.14, 1 + fountainTier * 0.05);
     milestoneRing.visible = fountainTier >= 2;
     milestoneRingMat.color.setHex(col);
     milestoneRingMat.opacity = fountainTier >= 4 ? 0.5 : fountainTier >= 3 ? 0.36 : 0.24;
@@ -2376,10 +2654,27 @@ export function buildKidapawanWorld(
       );
       fountainDrops.instanceMatrix.needsUpdate = true;
 
-      for (let i = 0; i < rippleDiscs.length; i++) {
-        const rp = (elapsed * 0.62 + i * 0.5) % 1;
-        rippleDiscs[i].scale.setScalar(0.65 + rp * 2.35);
+      // Smooth fading concentric ripple waves radiating from cascade & jet splash zones
+      for (let i = 0; i < 2; i++) {
+        const rp = (elapsed * 0.52 + i * 0.5) % 1;
+        rippleMats[i].uniforms.uProgress.value = rp;
+        rippleDiscs[i].scale.setScalar(2.9 + rp * 3.4);
       }
+      const upperRp = (elapsed * 0.72) % 1;
+      rippleMats[2].uniforms.uProgress.value = upperRp;
+      rippleDiscs[2].scale.setScalar(0.85 + upperRp * 1.15);
+
+      // Gentle rhythmic water-pressure breathing on central plume & tulip crown
+      const pressureWave = 1 + Math.sin(elapsed * 2.85) * 0.04 + Math.sin(elapsed * 6.2) * 0.018;
+      const baseXZ = 1 + fountainTier * 0.1;
+      const baseY = 1 + fountainTier * 0.16;
+      fCentralJet.scale.set(baseXZ, baseY * pressureWave, baseXZ);
+      fCentralCrown.scale.set(
+        1 + fountainTier * 0.05,
+        (1 + fountainTier * 0.14) * (0.98 + pressureWave * 0.02),
+        1 + fountainTier * 0.05
+      );
+      fountainGlowLight.intensity = 1.08 + Math.sin(elapsed * 3.1) * 0.09;
 
       // Orbiting Apo Shard Crystals around fountain (0, 4, 8, 12, or 16 crystals depending on tier)
       const activeShards = fountainTier * 4;
@@ -2401,6 +2696,11 @@ export function buildKidapawanWorld(
       plazaAuraMat.uniforms.uTime.value = elapsed;
       fairyMistMat.uniforms.uTime.value = elapsed;
       waterShaderMat.uniforms.uTime.value = elapsed;
+      upperWaterShaderMat.uniforms.uTime.value = elapsed;
+      streamCurtainMat.uniforms.uTime.value = elapsed;
+      streamJetMat.uniforms.uTime.value = elapsed;
+      streamPlumeMat.uniforms.uTime.value = elapsed;
+      mistShaderMat.uniforms.uTime.value = elapsed;
       exitPortalFieldMat.uniforms.uTime.value = elapsed;
       fireflyShaderMat.uniforms.uTime.value = elapsed;
     }
@@ -2443,9 +2743,14 @@ export function buildKidapawanWorld(
     pvpArenaGroup,
     arenaCloudGroup,
     ...arenaCrystals,
+    fountainGroup,
     fountainDrops,
     fountainShardsInst,
     fCentralJet,
+    fCentralCrown,
+    fTierCascade,
+    fSplashMist,
+    sprayCrown,
     milestoneRing,
     surgeRing,
     exitPortalFloorRing,

@@ -83,7 +83,7 @@ const CLASS_STYLE: Record<
 
 const LEFT_CLASSES: ServantClass[] = ['saber', 'archer', 'lancer', 'rider'];
 const RIGHT_CLASSES: ServantClass[] = ['caster', 'assassin', 'berserker'];
-const ORB_ANGLES_DEG = [202, 165, 128, 90, 52, 15, -22];
+const ORB_ANGLES_DEG = [194, 159, 125, 90, 55, 21, -14];
 
 function ClassCrestWatermark({ servantClass, stroke }: { servantClass: ServantClass; stroke: string }) {
   return (
@@ -268,21 +268,21 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
         <>
           <div className="pointer-events-none flex min-h-0 flex-1 items-center justify-between gap-2 sm:gap-4">
             {/* Left Flanking Wing */}
-            <div className="grid h-full max-h-[520px] w-[31%] max-w-[370px] min-w-[160px] grid-cols-2 grid-rows-2 gap-1.5 sm:gap-2.5">
+            <div className="grid h-full max-h-[520px] w-[25%] max-w-[350px] min-w-[138px] grid-cols-2 grid-rows-2 gap-1.5 sm:w-[26%] sm:gap-2.5 lg:w-[27%]">
               {LEFT_CLASSES.map((id) => renderPedestalCard(id))}
             </div>
 
             {/* Center Open 3D Stage */}
-            <div
-              className="pointer-events-none relative flex h-full flex-1 items-center justify-center"
-              style={
-                {
-                  '--orb-r': 'clamp(80px, min(14.5vw, 21vh), 162px)',
-                } as React.CSSProperties
-              }
-            >
+            <div className="pointer-events-none relative flex h-full flex-1 items-center justify-center">
               {selectionStep === 'element' && (
-                <div className="relative h-0 w-0">
+                <div
+                  className="pointer-events-none fixed top-1/2 left-1/2 z-[35] h-0 w-0"
+                  style={
+                    {
+                      '--orb-r': 'max(118px, calc(23.1vh + 42px))',
+                    } as React.CSSProperties
+                  }
+                >
                   {ELEMENT_ORDER.map((id, idx) => {
                     const e = ELEMENTS[id];
                     const isSel = element === id;
@@ -308,7 +308,7 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
                             ? `0 0 28px ${e.color}, 0 0 12px #ffffffaa`
                             : `0 0 16px ${e.color}88`,
                         }}
-                        className={`pointer-events-auto absolute top-0 left-0 flex h-[46px] w-[46px] items-center justify-center rounded-full border-2 text-white transition-all duration-300 hover:scale-110 active:scale-95 focus-visible:outline-2 focus-visible:outline-white sm:h-[52px] sm:w-[52px] ${
+                        className={`pointer-events-auto absolute top-0 left-0 flex h-[42px] w-[42px] items-center justify-center rounded-full border-2 text-white transition-all duration-300 hover:scale-110 active:scale-95 focus-visible:outline-2 focus-visible:outline-white sm:h-[48px] sm:w-[48px] md:h-[52px] md:w-[52px] ${
                           isSel && !reducedMotion ? 'ring-2 ring-white/70' : ''
                         }`}
                       >
@@ -322,7 +322,7 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
             </div>
 
             {/* Right Flanking Wing */}
-            <div className="grid h-full max-h-[520px] w-[31%] max-w-[370px] min-w-[160px] grid-cols-2 grid-rows-2 gap-1.5 sm:gap-2.5">
+            <div className="grid h-full max-h-[520px] w-[25%] max-w-[350px] min-w-[138px] grid-cols-2 grid-rows-2 gap-1.5 sm:w-[26%] sm:gap-2.5 lg:w-[27%]">
               {RIGHT_CLASSES.map((id) => renderPedestalCard(id))}
 
               <button

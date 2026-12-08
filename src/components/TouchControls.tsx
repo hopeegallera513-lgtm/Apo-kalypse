@@ -290,16 +290,16 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
               e.stopPropagation();
               onInteract();
             }}
-            className="pointer-events-auto absolute flex items-center gap-1.5 rounded-xl border-2 border-sky-300 bg-sky-500 font-display font-extrabold text-stone-950 shadow-[0_0_20px_rgba(56,189,248,0.65)] transition-transform active:scale-95 touch-none"
+            className="pointer-events-auto absolute flex items-center gap-1.5 rounded-xl border-2 border-sky-300 bg-sky-500 font-display font-extrabold text-stone-950 shadow-[0_0_20px_rgba(56,189,248,0.65)] transition-transform active:scale-95 touch-none opacity-50 scale-50 origin-right"
             style={{
-              right: 'calc(8 * var(--tc-u))',
-              bottom: 'calc(162 * var(--tc-u))',
-              minHeight: 'calc(42 * var(--tc-u))',
-              padding: 'calc(6 * var(--tc-u)) calc(12 * var(--tc-u))',
-              fontSize: 'calc(11.5 * var(--tc-u))',
+              right: 'calc(2 * var(--tc-u))',
+              bottom: 'calc(150 * var(--tc-u))',
+              minHeight: 'calc(21 * var(--tc-u))',
+              padding: 'calc(3 * var(--tc-u)) calc(6 * var(--tc-u))',
+              fontSize: 'calc(5.75 * var(--tc-u))',
             }}
           >
-            <Hand style={{ width: 'calc(15 * var(--tc-u))', height: 'calc(15 * var(--tc-u))' }} />
+            <Hand style={{ width: 'calc(7.5 * var(--tc-u))', height: 'calc(7.5 * var(--tc-u))' }} />
             <span className="whitespace-nowrap">{interactLabel}</span>
             {showKeyHints && (
               <span className="desktop-keyhint rounded bg-stone-950/25 px-1 font-mono text-[9px]">F</span>

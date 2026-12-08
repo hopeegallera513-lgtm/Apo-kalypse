@@ -77,6 +77,7 @@ const OP = {
   iAdd: 0x6a,
   iSub: 0x6b,
   iMul: 0x6c,
+  iRemS: 0x6f,
   iAnd: 0x71,
   iShl: 0x74,
   fNeg: 0x8c,
@@ -570,40 +571,59 @@ function buildComputeWasmBytes(): Uint8Array<ArrayBuffer> {
   ]);
 
   // Func 7: stepFountainDrops(count=0, elapsed=1)
-  // locals: i32: 2=n, 3=i
-  //         f32: 4=invN, 5=fi, 6=raw, 7=phase, 8=angle, 9=rad, 10=sinP, 11=py, 12=s
-  const bodyDrops = encodeFuncBody([[2, I32], [9, F32]], [
+  // locals: i32: 2=n, 3=i, 4=isSplash
+  //         f32: 5=invN, 6=fi, 7=raw, 8=cyc, 9=phase, 10=angle, 11=rad, 12=sinP, 13=py, 14=s
+  const bodyDrops = encodeFuncBody([[3, I32], [10, F32]], [
     OP.lGet, 0, ...ic(0), ...ic(MAX_WASM_FOUNTAIN_MATS), OP.call, FN_CLAMP, OP.lTee, 2,
     OP.iEqz, OP.if, VOID, OP.ret, OP.end,
-    ...fc(1), OP.lGet, 2, OP.fConvertIS, OP.fDiv, OP.lSet, 4, // invN
+    ...fc(1), OP.lGet, 2, OP.fConvertIS, OP.fDiv, OP.lSet, 5, // invN
     ...ic(0), OP.lSet, 3,
     OP.block, VOID, OP.loop, VOID,
     OP.lGet, 3, OP.lGet, 2, OP.iGeS, OP.brIf, 1,
-    OP.lGet, 3, OP.fConvertIS, OP.lSet, 5, // fi
-    // raw = elapsed * 1.45 + fi * invN; phase = raw - floor(raw)
-    OP.lGet, 1, ...fc(1.45), OP.fMul, OP.lGet, 5, OP.lGet, 4, OP.fMul, OP.fAdd, OP.lTee, 6,
-    OP.lGet, 6, OP.fFloor, OP.fSub, OP.lSet, 7,
-    // angle = fi * invN * TAU + elapsed * 0.42
-    OP.lGet, 5, OP.lGet, 4, OP.fMul, ...fc(Math.PI * 2), OP.fMul,
-    OP.lGet, 1, ...fc(0.42), OP.fMul, OP.fAdd, OP.lSet, 8,
-    // rad = 0.6 + phase * 4.8
-    ...fc(0.6), OP.lGet, 7, ...fc(4.8), OP.fMul, OP.fAdd, OP.lSet, 9,
-    // sinP = sin(phase * PI)
-    OP.lGet, 7, ...fc(Math.PI), OP.fMul, ...ic(0), OP.call, FN_TRIG, OP.lSet, 10,
-    // py = max(2.4, 4.2 + sinP * 1.65 - phase * 1.8)
-    ...fc(4.2), OP.lGet, 10, ...fc(1.65), OP.fMul, OP.fAdd, OP.lGet, 7, ...fc(1.8), OP.fMul, OP.fSub,
-    ...fc(2.4), OP.fMax, OP.lSet, 11,
-    // s = 0.65 + sinP * 0.55
-    ...fc(0.65), OP.lGet, 10, ...fc(0.55), OP.fMul, OP.fAdd, OP.lSet, 12,
-    // writeMat4XYZ(OFF_F_MAT + (i << 6), cos(angle)*rad, py, sin(angle)*rad, elapsed*2 + fi, elapsed*3, 0, s)
+    OP.lGet, 3, OP.fConvertIS, OP.lSet, 6, // fi
+    // isSplash = (i % 3) == 2
+    OP.lGet, 3, ...ic(3), OP.iRemS, ...ic(2), OP.iEq, OP.lTee, 4,
+    OP.if, VOID,
+    // Stream B: Lower-basin jet-impact splash rebound beads (r=3.72..4.44, y=1.23 -> 1.79 -> 1.23)
+    // raw = elapsed * 1.65 + fi * invN * 5.0
+    OP.lGet, 1, ...fc(1.65), OP.fMul, OP.lGet, 6, OP.lGet, 5, OP.fMul, ...fc(5.0), OP.fMul, OP.fAdd, OP.lTee, 7,
+    OP.fFloor, OP.lSet, 8, // cyc
+    OP.lGet, 7, OP.lGet, 8, OP.fSub, OP.lSet, 9, // phase = raw - cyc
+    // angle = fi * (TAU / 36.0) + cyc * 1.0471975
+    OP.lGet, 6, ...fc((Math.PI * 2) / 36), OP.fMul, OP.lGet, 8, ...fc(Math.PI / 3), OP.fMul, OP.fAdd, OP.lSet, 10,
+    // rad = 3.72 + phase * 0.72
+    ...fc(3.72), OP.lGet, 9, ...fc(0.72), OP.fMul, OP.fAdd, OP.lSet, 11,
+    // py = 1.23 + phase * (1.0 - phase) * 2.25
+    ...fc(1.23), OP.lGet, 9, ...fc(1.0), OP.lGet, 9, OP.fSub, OP.fMul, ...fc(2.25), OP.fMul, OP.fAdd, OP.lSet, 13,
+    // sinP = sin(phase * PI); s = 0.20 + sinP * 0.82
+    OP.lGet, 9, ...fc(Math.PI), OP.fMul, ...ic(0), OP.call, FN_TRIG, OP.lTee, 12,
+    ...fc(0.82), OP.fMul, ...fc(0.20), OP.fAdd, OP.lSet, 14,
+    OP.else,
+    // Stream A: Central plume crown droplets arcing down to upper tier bowl (r=0.20..1.92, y=4.35 -> 4.94 -> 2.40)
+    // raw = elapsed * 0.92 + fi * invN * 3.0
+    OP.lGet, 1, ...fc(0.92), OP.fMul, OP.lGet, 6, OP.lGet, 5, OP.fMul, ...fc(3.0), OP.fMul, OP.fAdd, OP.lTee, 7,
+    OP.fFloor, OP.lSet, 8, // cyc
+    OP.lGet, 7, OP.lGet, 8, OP.fSub, OP.lSet, 9, // phase = raw - cyc
+    // angle = fi * 2.399963 + elapsed * 0.28 + cyc * 1.1
+    OP.lGet, 6, ...fc(2.399963), OP.fMul, OP.lGet, 1, ...fc(0.28), OP.fMul, OP.fAdd, OP.lGet, 8, ...fc(1.1), OP.fMul, OP.fAdd, OP.lSet, 10,
+    // rad = 0.20 + phase * 1.72
+    ...fc(0.20), OP.lGet, 9, ...fc(1.72), OP.fMul, OP.fAdd, OP.lSet, 11,
+    // py = max(2.38, 4.35 + phase * (3.65 - 5.60 * phase))
+    ...fc(4.35), OP.lGet, 9, ...fc(3.65), OP.lGet, 9, ...fc(5.60), OP.fMul, OP.fSub, OP.fMul, OP.fAdd,
+    ...fc(2.38), OP.fMax, OP.lSet, 13,
+    // sinP = sin(phase * PI); s = 0.22 + sinP * 0.90
+    OP.lGet, 9, ...fc(Math.PI), OP.fMul, ...ic(0), OP.call, FN_TRIG, OP.lTee, 12,
+    ...fc(0.90), OP.fMul, ...fc(0.22), OP.fAdd, OP.lSet, 14,
+    OP.end,
+    // writeMat4XYZ(OFF_F_MAT + (i << 6), cos(angle)*rad, py, sin(angle)*rad, elapsed*2 + fi, -angle, 0, s)
     ...ic(OFF_F_MAT), OP.lGet, 3, ...ic(6), OP.iShl, OP.iAdd,
-    OP.lGet, 8, ...ic(1), OP.call, FN_TRIG, OP.lGet, 9, OP.fMul,
-    OP.lGet, 11,
-    OP.lGet, 8, ...ic(0), OP.call, FN_TRIG, OP.lGet, 9, OP.fMul,
-    OP.lGet, 1, ...fc(2), OP.fMul, OP.lGet, 5, OP.fAdd,
-    OP.lGet, 1, ...fc(3), OP.fMul,
+    OP.lGet, 10, ...ic(1), OP.call, FN_TRIG, OP.lGet, 11, OP.fMul,
+    OP.lGet, 13,
+    OP.lGet, 10, ...ic(0), OP.call, FN_TRIG, OP.lGet, 11, OP.fMul,
+    OP.lGet, 1, ...fc(2), OP.fMul, OP.lGet, 6, OP.fAdd,
+    OP.lGet, 10, OP.fNeg,
     ...fc(0),
-    OP.lGet, 12,
+    OP.lGet, 14,
     OP.call, FN_MAT4,
     OP.lGet, 3, ...ic(1), OP.iAdd, OP.lSet, 3,
     OP.br, 0,
@@ -993,20 +1013,37 @@ function createComputeKernels(): WasmComputeKernels {
     stepFountainDrops(count: number, elapsed: number): void {
       const n = Math.min(Math.max(0, count | 0), MAX_WASM_FOUNTAIN_MATS);
       if (n === 0) return;
+      const invN = 1 / n;
       for (let i = 0; i < n; i++) {
-        const phase = (elapsed * 1.45 + i / n) % 1;
-        const angle = (i / n) * Math.PI * 2 + elapsed * 0.42;
-        const rad = 0.6 + phase * 4.8;
-        const arcY = 4.2 + Math.sin(phase * Math.PI) * 1.65 - phase * 1.8;
-        const s = 0.65 + Math.sin(phase * Math.PI) * 0.55;
+        let angle: number;
+        let rad: number;
+        let py: number;
+        let s: number;
+        if (i % 3 === 2) {
+          const raw = elapsed * 1.65 + i * invN * 5.0;
+          const cyc = Math.floor(raw);
+          const phase = raw - cyc;
+          angle = i * ((Math.PI * 2) / 36) + cyc * (Math.PI / 3);
+          rad = 3.72 + phase * 0.72;
+          py = 1.23 + phase * (1.0 - phase) * 2.25;
+          s = 0.2 + Math.sin(phase * Math.PI) * 0.82;
+        } else {
+          const raw = elapsed * 0.92 + i * invN * 3.0;
+          const cyc = Math.floor(raw);
+          const phase = raw - cyc;
+          angle = i * 2.399963 + elapsed * 0.28 + cyc * 1.1;
+          rad = 0.2 + phase * 1.72;
+          py = Math.max(2.38, 4.35 + phase * (3.65 - 5.6 * phase));
+          s = 0.22 + Math.sin(phase * Math.PI) * 0.9;
+        }
         writeJsMat4XYZ(
           fMatOut,
           i * 16,
           Math.cos(angle) * rad,
-          Math.max(2.4, arcY),
+          py,
           Math.sin(angle) * rad,
           elapsed * 2 + i,
-          elapsed * 3,
+          -angle,
           0,
           s
         );

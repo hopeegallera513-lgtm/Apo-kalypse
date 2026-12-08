@@ -291,7 +291,7 @@ export class RemotePlayerManager {
       }
 
       const animSpeed = Math.max(av.targetSpeed, dist > 0.08 ? Math.min(14, dist * 7) : 0);
-      av.animator.update(dt, animSpeed, av.targetDashing);
+      av.animator.update(dt, animSpeed, av.targetDashing, dRot * rotLerp);
 
       if (av.hitFlashTimer > 0) {
         av.hitFlashTimer -= dt;

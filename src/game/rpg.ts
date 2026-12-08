@@ -1075,7 +1075,7 @@ export function rollMysteryCache(
     ];
     const artName = `${ARTIFACT_SETS[setId].name} ${SLOT_LABEL[slot].split(' ')[0]}`;
     const art = A(
-      `a_cache_${Date.now()}_${Math.floor(rnd() * 1e6)}`,
+      `a_cache_${Date.now()}_${nextToastId++}_${Math.floor(rnd() * 1e6)}`,
       artName,
       setId,
       slot,
@@ -1262,6 +1262,10 @@ export interface LootToastItem {
 
 let nextToastId = 1;
 
+export function allocToastId(): number {
+  return nextToastId++;
+}
+
 /** Zombie & Boss kill loot: materials, 3-4* street drops, and guaranteed 4-5* Boss drops. */
 export function rollKillLoot(
   rpg: RpgState,
@@ -1302,7 +1306,7 @@ export function rollKillLoot(
     ];
     const artName = `${ARTIFACT_SETS[setId].name} ${SLOT_LABEL[slot].split(' ')[0]}`;
     const art = A(
-      `a_boss_${Date.now()}_${Math.floor(rnd() * 1e6)}`,
+      `a_boss_${Date.now()}_${nextToastId++}_${Math.floor(rnd() * 1e6)}`,
       artName,
       setId,
       slot,
@@ -1341,7 +1345,7 @@ export function rollKillLoot(
     };
     const artName = `${ARTIFACT_SETS[setId].name} ${SLOT_LABEL[slot].split(' ')[0]}`;
     const art = A(
-      `a_drop_${Date.now()}_${Math.floor(rnd() * 1e6)}`,
+      `a_drop_${Date.now()}_${nextToastId++}_${Math.floor(rnd() * 1e6)}`,
       artName,
       setId,
       slot,

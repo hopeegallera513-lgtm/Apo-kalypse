@@ -13,15 +13,20 @@ import { CharacterMatBucket, CharacterTopologyBuilder } from './characterTopolog
 import { ENEMY_TIER_MODS, EnemyTier, getGroundElevation, ZombieKind } from './constants';
 import { ElementType, ServantClass } from './loadout';
 import { colorizeGeometry, MaterialPalette, ResourceRegistry } from './materials';
+import {
+  applyPolarArcUVs,
+  createArcaneRuneCircleShaderMaterial,
+  createSlashTrailShaderMaterial,
+} from './shaders';
 import { wasmKernels } from './wasmKernels';
 
 export interface PlayerRig {
   group: THREE.Group;
   slashMesh: THREE.Mesh;
-  slashMat: THREE.MeshBasicMaterial;
+  slashMat: THREE.ShaderMaterial;
   slashCoreMat: THREE.MeshBasicMaterial;
   battleAuraMesh: THREE.Mesh;
-  battleAuraMat: THREE.MeshBasicMaterial;
+  battleAuraMat: THREE.ShaderMaterial;
   elementalAuraGroup: THREE.Group;
   bodyParts: Array<{ mesh: THREE.Mesh; defaultMat: THREE.Material }>;
   triangleCount: number;
@@ -31,7 +36,7 @@ export interface PlayerRig {
   playSkillClip: (slot: 'skill1' | 'skill2') => void;
   playHitReact: () => void;
   playEmote: (emote: string) => void;
-  updateAnimation: (dt: number, planarSpeed: number, isDashing: boolean) => void;
+  updateAnimation: (dt: number, planarSpeed: number, isDashing: boolean, yawDeltaRad?: number) => void;
 }
 
 interface ClassModelBundle {
@@ -884,10 +889,10 @@ export function createPlayerRig(palette: MaterialPalette, registry: ResourceRegi
   const result: PlayerRig = {
     group,
     slashMesh: null as unknown as THREE.Mesh,
-    slashMat: null as unknown as THREE.MeshBasicMaterial,
+    slashMat: null as unknown as THREE.ShaderMaterial,
     slashCoreMat: null as unknown as THREE.MeshBasicMaterial,
     battleAuraMesh: null as unknown as THREE.Mesh,
-    battleAuraMat: null as unknown as THREE.MeshBasicMaterial,
+    battleAuraMat: null as unknown as THREE.ShaderMaterial,
     elementalAuraGroup,
     bodyParts,
     triangleCount: classBundles.saber.triangleCount,
@@ -938,34 +943,30 @@ export function createPlayerRig(palette: MaterialPalette, registry: ResourceRegi
     playEmote: (emote: string) => {
       classBundles[activeClass].animator.playEmote(emote);
     },
-    updateAnimation: (dt: number, planarSpeed: number, isDashing: boolean) => {
-      classBundles[activeClass].animator.update(dt, planarSpeed, isDashing);
+    updateAnimation: (dt: number, planarSpeed: number, isDashing: boolean, yawDeltaRad = 0) => {
+      classBundles[activeClass].animator.update(dt, planarSpeed, isDashing, yawDeltaRad);
     },
   };
 
   result.setWeaponClass('saber', 0xff5a36, 'pyro');
 
   const slashGeo = registry.trackGeo(
-    new THREE.RingGeometry(1.5, 5.2, 20, 1, -Math.PI * 0.48, Math.PI * 0.96).rotateX(-Math.PI / 2)
+    applyPolarArcUVs(
+      new THREE.RingGeometry(1.45, 5.25, 24, 1, -Math.PI * 0.48, Math.PI * 0.96),
+      1.45,
+      5.25,
+      -Math.PI * 0.48,
+      Math.PI * 0.96
+    ).rotateX(-Math.PI / 2)
   );
-  const slashMat = registry.trackMat(
-    new THREE.MeshBasicMaterial({
-      color: 0xff5a36,
-      transparent: true,
-      opacity: 0.85,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      toneMapped: false,
-    })
-  );
+  const slashMat = registry.trackMat(createSlashTrailShaderMaterial(0xff5a36));
   const slashMesh = new THREE.Mesh(slashGeo, slashMat);
-  slashMesh.position.y = 1.15;
+  slashMesh.position.y = 1.18;
   slashMesh.renderOrder = 6;
   slashMesh.visible = false;
 
   const slashCoreGeo = registry.trackGeo(
-    new THREE.RingGeometry(4.15, 5.15, 20, 1, -Math.PI * 0.44, Math.PI * 0.88).rotateX(-Math.PI / 2)
+    new THREE.RingGeometry(4.45, 5.12, 24, 1, -Math.PI * 0.42, Math.PI * 0.84).rotateX(-Math.PI / 2)
   );
   const slashCoreMat = registry.trackMat(
     new THREE.MeshBasicMaterial({
@@ -982,18 +983,9 @@ export function createPlayerRig(palette: MaterialPalette, registry: ResourceRegi
   slashCoreMesh.position.y = 0.02;
   slashMesh.add(slashCoreMesh);
 
-  const battleAuraGeo = registry.trackGeo(new THREE.RingGeometry(1.16, 1.56, 32).rotateX(-Math.PI / 2));
-  const battleAuraMat = registry.trackMat(
-    new THREE.MeshBasicMaterial({
-      color: 0xfbbf24,
-      transparent: true,
-      opacity: 0.0,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      toneMapped: false,
-    })
-  );
+  const battleAuraGeo = registry.trackGeo(new THREE.PlaneGeometry(3.5, 3.5).rotateX(-Math.PI / 2));
+  const battleAuraMat = registry.trackMat(createArcaneRuneCircleShaderMaterial(0xfbbf24));
+  battleAuraMat.uniforms.uProgress.value = 0.28;
   const battleAuraMesh = new THREE.Mesh(battleAuraGeo, battleAuraMat);
   battleAuraMesh.position.y = 0.08;
   battleAuraMesh.renderOrder = 5;
@@ -1398,6 +1390,7 @@ interface EntitySharedCache {
   projWaveGeo: THREE.BufferGeometry;
   projAcidGeo: THREE.BufferGeometry;
   projBoneShardGeo: THREE.BufferGeometry;
+  projCoreMat: THREE.MeshBasicMaterial;
   bilePoolGeo: THREE.BufferGeometry;
   bilePoolMat: THREE.MeshBasicMaterial;
   projMats: Map<number, THREE.MeshBasicMaterial>;
@@ -1509,13 +1502,23 @@ function getEntityCache(registry: ResourceRegistry): EntitySharedCache {
         })
       ),
     },
-    projArrowGeo: registry.trackGeo(new THREE.ConeGeometry(0.12, 0.8, 12).rotateX(Math.PI / 2)),
-    projOrbGeo: registry.trackGeo(new THREE.SphereGeometry(0.32, 14, 10)),
+    projArrowGeo: registry.trackGeo(new THREE.ConeGeometry(0.15, 0.96, 10).rotateX(Math.PI / 2)),
+    projOrbGeo: registry.trackGeo(new THREE.SphereGeometry(0.36, 14, 10)),
     projWaveGeo: registry.trackGeo(
-      new THREE.RingGeometry(0.8, 1.4, 24, 1, -Math.PI * 0.45, Math.PI * 0.9).rotateX(-Math.PI / 2)
+      new THREE.RingGeometry(0.76, 1.48, 24, 1, -Math.PI * 0.46, Math.PI * 0.92).rotateX(-Math.PI / 2)
     ),
-    projAcidGeo: registry.trackGeo(new THREE.SphereGeometry(0.28, 12, 10)),
-    projBoneShardGeo: registry.trackGeo(new THREE.ConeGeometry(0.14, 0.85, 10).rotateX(Math.PI / 2)),
+    projAcidGeo: registry.trackGeo(new THREE.SphereGeometry(0.3, 12, 10)),
+    projBoneShardGeo: registry.trackGeo(new THREE.ConeGeometry(0.15, 0.9, 10).rotateX(Math.PI / 2)),
+    projCoreMat: registry.trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.95,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+      })
+    ),
     bilePoolGeo: registry.trackGeo(new THREE.CircleGeometry(2.6, 28).rotateX(-Math.PI / 2)),
     bilePoolMat: registry.trackMat(
       new THREE.MeshBasicMaterial({
@@ -2208,6 +2211,7 @@ export interface ProjectileEntity {
   id: number;
   group: THREE.Group;
   mesh: THREE.Mesh;
+  coreMesh: THREE.Mesh;
   x: number;
   y: number;
   z: number;
@@ -2226,6 +2230,25 @@ export interface ProjectileEntity {
 }
 
 let nextProjId = 1;
+
+function getProjectileMat(cache: EntitySharedCache, colorHex: number, registry: ResourceRegistry): THREE.MeshBasicMaterial {
+  let mat = cache.projMats.get(colorHex);
+  if (!mat) {
+    mat = registry.trackMat(
+      new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.88,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+      })
+    );
+    cache.projMats.set(colorHex, mat);
+  }
+  return mat;
+}
 
 export function createProjectileEntity(
   x: number,
@@ -2247,57 +2270,58 @@ export function createProjectileEntity(
   const rotY = Math.atan2(dirX, dirZ);
   group.rotation.y = rotY;
 
-  let mat = cache.projMats.get(colorHex);
-  if (!mat) {
-    mat = registry.trackMat(
-      new THREE.MeshBasicMaterial({
-        color: colorHex,
-        transparent: true,
-        opacity: 0.92,
-      })
-    );
-    cache.projMats.set(colorHex, mat);
-  }
+  const mat = getProjectileMat(cache, colorHex, registry);
 
   let geo: THREE.BufferGeometry;
   let radius = 0.6;
   let life = 1.2;
   let pierceLeft = 1;
+  let coreScale: [number, number, number] = [0.58, 0.58, 0.58];
 
   if (kind === 'arrow') {
     geo = cache.projArrowGeo;
     radius = 0.55;
     life = 1.1;
     pierceLeft = 1;
+    coreScale = [0.55, 0.55, 0.82];
   } else if (kind === 'wave') {
     geo = cache.projWaveGeo;
     radius = 1.3;
     life = 0.65;
     pierceLeft = 3;
+    coreScale = [0.78, 1.0, 0.78];
   } else if (kind === 'acid') {
     geo = cache.projAcidGeo;
     radius = 0.65;
     life = 1.35;
     pierceLeft = 1;
+    coreScale = [0.54, 0.54, 0.54];
   } else if (kind === 'bone_shard') {
     geo = cache.projBoneShardGeo;
     radius = 0.55;
     life = 1.5;
     pierceLeft = 1;
+    coreScale = [0.55, 0.55, 0.75];
   } else {
     geo = cache.projOrbGeo;
     radius = 0.75;
     life = 1.3;
     pierceLeft = 1;
+    coreScale = [0.58, 0.58, 0.58];
   }
 
   const mesh = new THREE.Mesh(geo, mat);
-  group.add(mesh);
+  mesh.renderOrder = 6;
+  const coreMesh = new THREE.Mesh(geo, cache.projCoreMat);
+  coreMesh.scale.set(coreScale[0], coreScale[1], coreScale[2]);
+  coreMesh.renderOrder = 7;
+  group.add(mesh, coreMesh);
 
   return {
     id: nextProjId++,
     group,
     mesh,
+    coreMesh,
     x,
     y,
     z,
@@ -2332,48 +2356,44 @@ export function reconfigureProjectileEntity(
   spawnBilePool = false
 ): void {
   const cache = getEntityCache(registry);
-  let mat = cache.projMats.get(colorHex);
-  if (!mat) {
-    mat = registry.trackMat(
-      new THREE.MeshBasicMaterial({
-        color: colorHex,
-        transparent: true,
-        opacity: 0.92,
-      })
-    );
-    cache.projMats.set(colorHex, mat);
-  }
+  const mat = getProjectileMat(cache, colorHex, registry);
 
   let geo: THREE.BufferGeometry;
   let radius = 0.6;
   let life = 1.2;
   let pierceLeft = 1;
+  let coreScale: [number, number, number] = [0.58, 0.58, 0.58];
 
   if (kind === 'arrow') {
     geo = cache.projArrowGeo;
     radius = 0.55;
     life = 1.1;
     pierceLeft = 1;
+    coreScale = [0.55, 0.55, 0.82];
   } else if (kind === 'wave') {
     geo = cache.projWaveGeo;
     radius = 1.3;
     life = 0.65;
     pierceLeft = 3;
+    coreScale = [0.78, 1.0, 0.78];
   } else if (kind === 'acid') {
     geo = cache.projAcidGeo;
     radius = 0.65;
     life = 1.35;
     pierceLeft = 1;
+    coreScale = [0.54, 0.54, 0.54];
   } else if (kind === 'bone_shard') {
     geo = cache.projBoneShardGeo;
     radius = 0.55;
     life = 1.5;
     pierceLeft = 1;
+    coreScale = [0.55, 0.55, 0.75];
   } else {
     geo = cache.projOrbGeo;
     radius = 0.75;
     life = 1.3;
     pierceLeft = 1;
+    coreScale = [0.58, 0.58, 0.58];
   }
 
   proj.id = nextProjId++;
@@ -2398,6 +2418,8 @@ export function reconfigureProjectileEntity(
   proj.mesh.rotation.set(0, 0, 0);
   proj.mesh.geometry = geo;
   proj.mesh.material = mat;
+  proj.coreMesh.geometry = geo;
+  proj.coreMesh.scale.set(coreScale[0], coreScale[1], coreScale[2]);
 }
 
 export interface TargetReticle {
@@ -2448,7 +2470,7 @@ export function createTargetReticle(registry: ResourceRegistry): TargetReticle {
 
 export class ParticlePool {
   public readonly mesh: THREE.InstancedMesh;
-  private readonly capacity = 140;
+  private readonly capacity = 240;
   private activeCount = 0;
   private readonly colorScratch = new THREE.Color();
 
@@ -2533,6 +2555,85 @@ export class ParticlePool {
     }
   }
 
+  public burstCone(
+    x: number,
+    y: number,
+    z: number,
+    dirX: number,
+    dirZ: number,
+    spreadRad: number,
+    colorHex: number,
+    count = 10,
+    speed = 9
+  ): void {
+    let spawned = 0;
+    const { pActive, pLife, pMaxLife, pX, pY, pZ, pVx, pVy, pVz, pScale, pRx, pRy } = wasmKernels;
+    const baseAngle = Math.atan2(dirZ, dirX);
+    this.colorScratch.setHex(colorHex);
+    for (let i = 0; i < this.capacity && spawned < count; i++) {
+      if (pActive[i] === 0) {
+        pActive[i] = 1;
+        this.activeCount++;
+        const life = 0.22 + Math.random() * 0.22;
+        pLife[i] = life;
+        pMaxLife[i] = life;
+        pX[i] = x + (Math.random() - 0.5) * 0.3;
+        pY[i] = y + (Math.random() - 0.5) * 0.25;
+        pZ[i] = z + (Math.random() - 0.5) * 0.3;
+        const a = baseAngle + (Math.random() - 0.5) * spreadRad;
+        const spd = (0.55 + Math.random() * 0.65) * speed;
+        pVx[i] = Math.cos(a) * spd;
+        pVy[i] = 1.8 + Math.random() * speed * 0.5;
+        pVz[i] = Math.sin(a) * spd;
+        pScale[i] = 0.55 + Math.random() * 0.65;
+        pRx[i] = Math.random() * 6;
+        pRy[i] = Math.random() * 6;
+        this.mesh.setColorAt(i, this.colorScratch);
+        spawned++;
+      }
+    }
+    if (spawned > 0) {
+      this.mesh.visible = true;
+      if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  public spawnMote(
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    colorHex: number,
+    scale = 0.48,
+    life = 0.28
+  ): void {
+    const { pActive, pLife, pMaxLife, pX, pY, pZ, pVx, pVy, pVz, pScale, pRx, pRy } = wasmKernels;
+    for (let i = 0; i < this.capacity; i++) {
+      if (pActive[i] === 0) {
+        pActive[i] = 1;
+        this.activeCount++;
+        pLife[i] = life;
+        pMaxLife[i] = life;
+        pX[i] = x;
+        pY[i] = y;
+        pZ[i] = z;
+        pVx[i] = vx;
+        pVy[i] = vy;
+        pVz[i] = vz;
+        pScale[i] = scale;
+        pRx[i] = Math.random() * 6;
+        pRy[i] = Math.random() * 6;
+        this.colorScratch.setHex(colorHex);
+        this.mesh.setColorAt(i, this.colorScratch);
+        this.mesh.visible = true;
+        if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+        return;
+      }
+    }
+  }
+
   public update(dt: number): void {
     if (this.activeCount === 0) return;
 
@@ -2544,6 +2645,357 @@ export class ParticlePool {
     if (this.activeCount === 0) {
       this.mesh.visible = false;
     }
+  }
+}
+
+interface SparkSlot {
+  active: boolean;
+  life: number;
+  maxLife: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  gravity: number;
+  drag: number;
+  width: number;
+  length: number;
+}
+
+/**
+ * Zero-GC directional spark, centripetal arcane mote, and skyward arrow-rain pool.
+ * Uses velocity-aligned elongated diamond geometry with additive rendering.
+ */
+export class SparkStreakPool {
+  public readonly mesh: THREE.InstancedMesh;
+  private readonly capacity = 128;
+  private readonly slots: SparkSlot[] = [];
+  private activeCount = 0;
+  private readonly posVec = new THREE.Vector3();
+  private readonly dirVec = new THREE.Vector3();
+  private readonly zAxis = new THREE.Vector3(0, 0, 1);
+  private readonly quat = new THREE.Quaternion();
+  private readonly scaleVec = new THREE.Vector3();
+  private readonly mat4 = new THREE.Matrix4();
+  private readonly colorScratch = new THREE.Color();
+
+  constructor(scene: THREE.Scene, registry: ResourceRegistry) {
+    const geo = registry.trackGeo(new THREE.OctahedronGeometry(0.11, 0).scale(0.55, 0.55, 3.8));
+    const mat = registry.trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.92,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+      })
+    );
+    this.mesh = new THREE.InstancedMesh(geo, mat, this.capacity);
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 7;
+    this.mesh.visible = false;
+
+    const colors = new Float32Array(this.capacity * 3);
+    for (let i = 0; i < colors.length; i++) colors[i] = 1;
+    this.mesh.instanceColor = new THREE.InstancedBufferAttribute(colors, 3);
+    this.mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+
+    this.scaleVec.set(0, 0, 0);
+    this.posVec.set(0, -50, 0);
+    this.mat4.compose(this.posVec, this.quat, this.scaleVec);
+
+    for (let i = 0; i < this.capacity; i++) {
+      this.slots.push({
+        active: false,
+        life: 0,
+        maxLife: 0.3,
+        x: 0,
+        y: -50,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        gravity: -10,
+        drag: 1.8,
+        width: 1,
+        length: 1,
+      });
+      this.mesh.setMatrixAt(i, this.mat4);
+    }
+    this.mesh.instanceMatrix.needsUpdate = true;
+    scene.add(this.mesh);
+  }
+
+  private acquireSlot(): number {
+    let oldestIdx = 0;
+    let lowestLife = Infinity;
+    for (let i = 0; i < this.capacity; i++) {
+      if (!this.slots[i].active) return i;
+      if (this.slots[i].life < lowestLife) {
+        lowestLife = this.slots[i].life;
+        oldestIdx = i;
+      }
+    }
+    return oldestIdx;
+  }
+
+  public spawnStreak(
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    colorHex: number,
+    life = 0.28,
+    width = 0.9,
+    length = 1.0,
+    gravity = -10,
+    drag = 1.8
+  ): void {
+    const idx = this.acquireSlot();
+    const s = this.slots[idx];
+    if (!s.active) this.activeCount++;
+    s.active = true;
+    s.life = life;
+    s.maxLife = life;
+    s.x = x;
+    s.y = y;
+    s.z = z;
+    s.vx = vx;
+    s.vy = vy;
+    s.vz = vz;
+    s.gravity = gravity;
+    s.drag = drag;
+    s.width = width;
+    s.length = length;
+
+    this.colorScratch.setHex(colorHex);
+    this.mesh.setColorAt(idx, this.colorScratch);
+    this.mesh.visible = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+  }
+
+  public burstCone(
+    x: number,
+    y: number,
+    z: number,
+    dirX: number,
+    dirZ: number,
+    spreadRad: number,
+    colorHex: number,
+    count = 10,
+    speed = 16,
+    life = 0.26,
+    gravity = -9
+  ): void {
+    const baseAngle = Math.atan2(dirZ, dirX);
+    this.colorScratch.setHex(colorHex);
+    for (let k = 0; k < count; k++) {
+      const idx = this.acquireSlot();
+      const s = this.slots[idx];
+      if (!s.active) this.activeCount++;
+      const a = baseAngle + (Math.random() - 0.5) * spreadRad;
+      const spd = speed * (0.65 + Math.random() * 0.7);
+      s.active = true;
+      s.life = life * (0.8 + Math.random() * 0.45);
+      s.maxLife = s.life;
+      s.x = x + (Math.random() - 0.5) * 0.35;
+      s.y = y + (Math.random() - 0.5) * 0.3;
+      s.z = z + (Math.random() - 0.5) * 0.35;
+      s.vx = Math.cos(a) * spd;
+      s.vy = (Math.random() - 0.25) * spd * 0.45 + 2.2;
+      s.vz = Math.sin(a) * spd;
+      s.gravity = gravity;
+      s.drag = 2.0;
+      s.width = 0.75 + Math.random() * 0.5;
+      s.length = 0.85 + Math.random() * 0.65;
+      this.mesh.setColorAt(idx, this.colorScratch);
+    }
+    this.mesh.visible = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+  }
+
+  public burstRadial(
+    x: number,
+    y: number,
+    z: number,
+    colorHex: number,
+    count = 16,
+    speed = 15,
+    life = 0.34,
+    gravity = -12
+  ): void {
+    this.colorScratch.setHex(colorHex);
+    for (let k = 0; k < count; k++) {
+      const idx = this.acquireSlot();
+      const s = this.slots[idx];
+      if (!s.active) this.activeCount++;
+      const a = (k / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+      const spd = speed * (0.65 + Math.random() * 0.65);
+      s.active = true;
+      s.life = life * (0.8 + Math.random() * 0.45);
+      s.maxLife = s.life;
+      s.x = x;
+      s.y = y;
+      s.z = z;
+      s.vx = Math.cos(a) * spd;
+      s.vy = 2.0 + Math.random() * spd * 0.45;
+      s.vz = Math.sin(a) * spd;
+      s.gravity = gravity;
+      s.drag = 1.9;
+      s.width = 0.85 + Math.random() * 0.45;
+      s.length = 1.0 + Math.random() * 0.6;
+      this.mesh.setColorAt(idx, this.colorScratch);
+    }
+    this.mesh.visible = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+  }
+
+  public burstImplode(
+    cx: number,
+    cy: number,
+    cz: number,
+    radius: number,
+    colorHex: number,
+    count = 8,
+    life = 0.32
+  ): void {
+    this.colorScratch.setHex(colorHex);
+    for (let k = 0; k < count; k++) {
+      const idx = this.acquireSlot();
+      const s = this.slots[idx];
+      if (!s.active) this.activeCount++;
+      const a = Math.random() * Math.PI * 2;
+      const elev = (Math.random() - 0.3) * 1.4;
+      const r = radius * (0.75 + Math.random() * 0.45);
+      const sx = cx + Math.cos(a) * r;
+      const sy = cy + elev;
+      const sz = cz + Math.sin(a) * r;
+      const invT = 1 / Math.max(0.16, life);
+      const swirlX = -Math.sin(a) * r * 0.55;
+      const swirlZ = Math.cos(a) * r * 0.55;
+      s.active = true;
+      s.life = life;
+      s.maxLife = life;
+      s.x = sx;
+      s.y = sy;
+      s.z = sz;
+      s.vx = (cx - sx + swirlX) * invT;
+      s.vy = (cy - sy) * invT;
+      s.vz = (cz - sz + swirlZ) * invT;
+      s.gravity = 0;
+      s.drag = 0.3;
+      s.width = 0.65 + Math.random() * 0.35;
+      s.length = 0.75 + Math.random() * 0.45;
+      this.mesh.setColorAt(idx, this.colorScratch);
+    }
+    this.mesh.visible = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+  }
+
+  public burstRain(
+    cx: number,
+    cz: number,
+    radius: number,
+    colorHex: number,
+    count = 16,
+    height = 13,
+    speed = 32,
+    life = 0.42
+  ): void {
+    this.colorScratch.setHex(colorHex);
+    for (let k = 0; k < count; k++) {
+      const idx = this.acquireSlot();
+      const s = this.slots[idx];
+      if (!s.active) this.activeCount++;
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.sqrt(Math.random()) * radius;
+      s.active = true;
+      s.life = life * (0.8 + Math.random() * 0.35);
+      s.maxLife = s.life;
+      s.x = cx + Math.cos(a) * r;
+      s.y = height + Math.random() * 4.5;
+      s.z = cz + Math.sin(a) * r;
+      s.vx = (Math.random() - 0.5) * 3.5;
+      s.vy = -speed * (0.85 + Math.random() * 0.3);
+      s.vz = (Math.random() - 0.5) * 3.5;
+      s.gravity = -18;
+      s.drag = 0.2;
+      s.width = 0.95;
+      s.length = 1.65;
+      this.mesh.setColorAt(idx, this.colorScratch);
+    }
+    this.mesh.visible = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+  }
+
+  public update(dt: number): void {
+    if (this.activeCount === 0) return;
+    const dampBase = Math.max(0, 1 - dt * 1.6);
+    let remaining = 0;
+    for (let i = 0; i < this.capacity; i++) {
+      const s = this.slots[i];
+      if (!s.active) continue;
+      s.life -= dt;
+      if (s.life <= 0) {
+        s.active = false;
+        this.posVec.set(0, -50, 0);
+        this.scaleVec.set(0, 0, 0);
+        this.mat4.compose(this.posVec, this.quat, this.scaleVec);
+        this.mesh.setMatrixAt(i, this.mat4);
+        continue;
+      }
+      remaining++;
+      const dragFactor = s.drag > 0 ? Math.max(0, 1 - s.drag * dt) : dampBase;
+      s.vy += s.gravity * dt;
+      s.vx *= dragFactor;
+      s.vz *= dragFactor;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.z += s.vz * dt;
+      if (s.y < 0.08) {
+        s.y = 0.08;
+        s.vy = Math.abs(s.vy) * 0.35;
+      }
+
+      const t = s.life / s.maxLife;
+      const spd = Math.hypot(s.vx, s.vy, s.vz);
+      if (spd > 0.05) {
+        this.dirVec.set(s.vx / spd, s.vy / spd, s.vz / spd);
+      } else {
+        this.dirVec.set(0, 1, 0);
+      }
+      this.quat.setFromUnitVectors(this.zAxis, this.dirVec);
+      this.posVec.set(s.x, s.y, s.z);
+      const lenScale = s.length * (0.45 + Math.min(1.8, spd * 0.085)) * t;
+      const wScale = s.width * (0.5 + 0.5 * t);
+      this.scaleVec.set(wScale, wScale, lenScale);
+      this.mat4.compose(this.posVec, this.quat, this.scaleVec);
+      this.mesh.setMatrixAt(i, this.mat4);
+    }
+    this.activeCount = remaining;
+    this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.activeCount === 0) {
+      this.mesh.visible = false;
+    }
+  }
+
+  public clear(): void {
+    this.activeCount = 0;
+    this.posVec.set(0, -50, 0);
+    this.scaleVec.set(0, 0, 0);
+    this.mat4.compose(this.posVec, this.quat, this.scaleVec);
+    for (let i = 0; i < this.capacity; i++) {
+      this.slots[i].active = false;
+      this.mesh.setMatrixAt(i, this.mat4);
+    }
+    this.mesh.instanceMatrix.needsUpdate = true;
+    this.mesh.visible = false;
   }
 }
 

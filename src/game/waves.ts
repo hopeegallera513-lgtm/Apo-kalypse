@@ -123,14 +123,15 @@ export function generateWaveDefinition(waveNumber: number): WaveDefinition {
   const reinforcements: WaveEnemySpec[] = [];
 
   if (w <= 3) {
-    const baseShamblers = 4 + w;
+    const baseShamblers = 7 + w * 2;
     for (let i = 0; i < baseShamblers; i++) {
       initial.push({ kind: 'shambler', tier: i === 0 && w >= 2 ? 'standard' : w === 1 && i > 2 ? 'runt' : 'standard' });
     }
     if (w >= 2) {
       initial.push({ kind: 'stalker', tier: 'runt' });
+      initial.push({ kind: 'stalker', tier: 'standard' });
     }
-    for (let i = 0; i < 2 + w; i++) {
+    for (let i = 0; i < 4 + w * 2; i++) {
       reinforcements.push({ kind: i % 3 === 0 && w === 3 ? 'stalker' : 'shambler', tier: 'standard' });
     }
     return {
@@ -143,14 +144,14 @@ export function generateWaveDefinition(waveNumber: number): WaveDefinition {
   }
 
   if (w <= 6) {
-    const count = 5 + Math.floor(w * 0.7);
+    const count = 9 + Math.floor(w * 1.3);
     for (let i = 0; i < count; i++) {
       const kind: ZombieKind =
         i === 0 ? (w === 5 ? 'boss' : 'husk') : i % 3 === 1 ? 'stalker' : i % 4 === 2 ? 'bloat' : 'shambler';
       const tier: EnemyTier = kind === 'boss' ? 'boss' : 'standard';
       initial.push({ kind, tier, elemental: kind === 'boss' });
     }
-    const rCount = 3 + Math.floor(w * 0.6);
+    const rCount = 6 + Math.floor(w * 1.0);
     for (let i = 0; i < rCount; i++) {
       reinforcements.push({
         kind: i % 2 === 0 ? 'stalker' : i === 1 ? 'bloat' : 'shambler',
@@ -172,7 +173,7 @@ export function generateWaveDefinition(waveNumber: number): WaveDefinition {
   if (w <= 10) {
     const isBoss = profile.isBossWave;
     if (isBoss) initial.push({ kind: 'boss', tier: 'boss', elemental: true });
-    const count = 7 + (w - 6);
+    const count = 12 + Math.floor((w - 6) * 1.4);
     for (let i = 0; i < count; i++) {
       const mod = i % 5;
       const kind: ZombieKind =
@@ -183,7 +184,7 @@ export function generateWaveDefinition(waveNumber: number): WaveDefinition {
         elemental: i % 3 === 0,
       });
     }
-    for (let i = 0; i < 4 + (w - 6); i++) {
+    for (let i = 0; i < 7 + Math.floor((w - 6) * 1.2); i++) {
       reinforcements.push({
         kind: i % 3 === 0 ? 'stalker' : i % 3 === 1 ? 'shrieker' : 'husk',
         tier: 'standard',
@@ -202,7 +203,7 @@ export function generateWaveDefinition(waveNumber: number): WaveDefinition {
   if (w <= 15) {
     const isBoss = profile.isBossWave;
     if (isBoss) initial.push({ kind: 'boss', tier: 'boss', elemental: true });
-    const count = 9 + (w - 10);
+    const count = 15 + Math.floor((w - 10) * 1.5);
     for (let i = 0; i < count; i++) {
       const mod = i % 5;
       const kind: ZombieKind =
@@ -213,7 +214,7 @@ export function generateWaveDefinition(waveNumber: number): WaveDefinition {
         elemental: true,
       });
     }
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 10; i++) {
       reinforcements.push({
         kind: i % 2 === 0 ? 'stalker' : i === 1 ? 'shrieker' : 'husk',
         tier: i === 0 ? 'alpha' : 'standard',
@@ -234,7 +235,7 @@ export function generateWaveDefinition(waveNumber: number): WaveDefinition {
   if (profile.isBossWave) {
     initial.push({ kind: 'boss', tier: 'boss', elemental: true });
   }
-  const initCount = 11 + Math.floor(extra * 0.8);
+  const initCount = 18 + Math.floor(extra * 1.5);
   for (let i = 0; i < initCount; i++) {
     const mod = i % 5;
     const kind: ZombieKind =
@@ -245,7 +246,7 @@ export function generateWaveDefinition(waveNumber: number): WaveDefinition {
       elemental: true,
     });
   }
-  const reinfCount = 6 + Math.floor(extra * 0.6);
+  const reinfCount = 12 + Math.floor(extra * 1.2);
   for (let i = 0; i < reinfCount; i++) {
     reinforcements.push({
       kind: i % 4 === 0 ? 'husk' : i % 4 === 1 ? 'stalker' : i % 4 === 2 ? 'shrieker' : 'bloat',
@@ -287,7 +288,8 @@ export function claimWaveRewardOnce(
   claimedKeys.add(key);
 
   const profile = getWaveDifficultyProfile(waveNumber);
-  const apoShards = 2 + Math.floor(waveNumber * 0.85) + (profile.isBossWave ? 3 : 0);
+  // Decreased apo crystal/shard reward drop rate from waves/enemies (~50% reduction)
+  const apoShards = Math.max(1, Math.floor((1 + Math.floor(waveNumber * 0.45) + (profile.isBossWave ? 2 : 0))));
   const radiantShards =
     waveNumber >= 16
       ? 1 + Math.floor((waveNumber - 14) / 3) + (profile.isBossWave ? 1 : 0)

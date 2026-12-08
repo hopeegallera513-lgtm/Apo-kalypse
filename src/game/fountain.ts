@@ -2,7 +2,7 @@ export type PlayZone = 'park_lobby' | 'combat_zone' | 'pvp_arena';
 
 export type FountainCategory = 'offense' | 'defense' | 'survival' | 'special';
 
-export const MAX_STATUE_LEVEL = 10;
+export const MAX_STATUE_LEVEL = 30;
 
 export interface FountainUpgradeDef {
   id: string;
@@ -256,7 +256,7 @@ export interface StatueLevelDef {
 export const STATUE_LEVELS: StatueLevelDef[] = [
   {
     level: 1,
-    name: 'Dormant Basin',
+    name: 'Spring Water Sanctuary',
     shardsToNext: 2,
     rewardRadiant: 0,
     rewardReforgeCores: 0,
@@ -269,7 +269,7 @@ export const STATUE_LEVELS: StatueLevelDef[] = [
   },
   {
     level: 2,
-    name: 'Awakened Spring',
+    name: 'Spring Water Sanctuary',
     shardsToNext: 3,
     rewardRadiant: 1,
     rewardReforgeCores: 1,
@@ -282,7 +282,7 @@ export const STATUE_LEVELS: StatueLevelDef[] = [
   },
   {
     level: 3,
-    name: 'Resonant Well',
+    name: 'Spring Water Sanctuary',
     shardsToNext: 4,
     rewardRadiant: 1,
     rewardReforgeCores: 0,
@@ -295,7 +295,7 @@ export const STATUE_LEVELS: StatueLevelDef[] = [
   },
   {
     level: 4,
-    name: 'Verdant Basin',
+    name: 'Spring Water Sanctuary',
     shardsToNext: 5,
     rewardRadiant: 2,
     rewardReforgeCores: 2,
@@ -308,7 +308,7 @@ export const STATUE_LEVELS: StatueLevelDef[] = [
   },
   {
     level: 5,
-    name: 'Ascendant Font',
+    name: 'Spring Water Sanctuary',
     shardsToNext: 6,
     rewardRadiant: 2,
     rewardReforgeCores: 0,
@@ -321,7 +321,7 @@ export const STATUE_LEVELS: StatueLevelDef[] = [
   },
   {
     level: 6,
-    name: 'Radiant Spire',
+    name: 'Spring Water Sanctuary',
     shardsToNext: 8,
     rewardRadiant: 2,
     rewardReforgeCores: 2,
@@ -334,7 +334,7 @@ export const STATUE_LEVELS: StatueLevelDef[] = [
   },
   {
     level: 7,
-    name: 'Sovereign Cascade',
+    name: 'Spring Water Sanctuary',
     shardsToNext: 10,
     rewardRadiant: 3,
     rewardReforgeCores: 0,
@@ -347,7 +347,7 @@ export const STATUE_LEVELS: StatueLevelDef[] = [
   },
   {
     level: 8,
-    name: 'Apo Sanctum',
+    name: 'Spring Water Sanctuary',
     shardsToNext: 12,
     rewardRadiant: 3,
     rewardReforgeCores: 3,
@@ -360,7 +360,7 @@ export const STATUE_LEVELS: StatueLevelDef[] = [
   },
   {
     level: 9,
-    name: 'Celestial Wellspring',
+    name: 'Spring Water Sanctuary',
     shardsToNext: 15,
     rewardRadiant: 4,
     rewardReforgeCores: 0,
@@ -373,8 +373,8 @@ export const STATUE_LEVELS: StatueLevelDef[] = [
   },
   {
     level: 10,
-    name: 'Divine Apo Sanctuary',
-    shardsToNext: 0,
+    name: 'Spring Water Sanctuary',
+    shardsToNext: 18,
     rewardRadiant: 5,
     rewardReforgeCores: 4,
     rewardAwakeningShards: 3,
@@ -383,6 +383,266 @@ export const STATUE_LEVELS: StatueLevelDef[] = [
     stats: { hpFlat: 370, atkPct: 0.52, defFlat: 84, maxStamina: 75, critRate: 0.16, critDmg: 0.6, combatHpRegen: 4.0, dmgResist: 0.15, moveSpeedPct: 0.1, runeTier: 3 },
     statDeltaLabel: '+65 HP · +7% ATK · +14 DEF · +10% CDMG · +1.0/s Regen',
     summary: '+370 HP, +52% ATK, +84 DEF, +16% Crit, +60% CDMG, 15% Resist, +10% SPD',
+  },
+  {
+    level: 11,
+    name: 'Spring Water Sanctuary',
+    shardsToNext: 20,
+    rewardRadiant: 5,
+    rewardReforgeCores: 2,
+    rewardAwakeningShards: 2,
+    rewardMastery: 850,
+    blessingCapRatio: 1.0,
+    stats: { hpFlat: 440, atkPct: 0.60, defFlat: 98, maxStamina: 85, critRate: 0.18, critDmg: 0.7, combatHpRegen: 4.8, dmgResist: 0.17, moveSpeedPct: 0.12, runeTier: 3 },
+    statDeltaLabel: '+70 HP · +8% ATK · +14 DEF · +10% CDMG',
+    summary: '+440 HP, +60% ATK, +98 DEF, +18% Crit, +70% CDMG, 17% Resist',
+  },
+  {
+    level: 12,
+    name: 'Spring Water Sanctuary',
+    shardsToNext: 22,
+    rewardRadiant: 6,
+    rewardReforgeCores: 3,
+    rewardAwakeningShards: 2,
+    rewardMastery: 960,
+    blessingCapRatio: 1.0,
+    stats: { hpFlat: 515, atkPct: 0.68, defFlat: 113, maxStamina: 95, critRate: 0.20, critDmg: 0.8, combatHpRegen: 5.6, dmgResist: 0.19, moveSpeedPct: 0.14, runeTier: 3 },
+    statDeltaLabel: '+75 HP · +8% ATK · +15 DEF · +10% CDMG',
+    summary: '+515 HP, +68% ATK, +113 DEF, +20% Crit, +80% CDMG, 19% Resist',
+  },
+  {
+    level: 13,
+    name: 'Spring Water Sanctuary',
+    shardsToNext: 25,
+    rewardRadiant: 6,
+    rewardReforgeCores: 3,
+    rewardAwakeningShards: 3,
+    rewardMastery: 1080,
+    blessingCapRatio: 1.0,
+    stats: { hpFlat: 595, atkPct: 0.77, defFlat: 129, maxStamina: 106, critRate: 0.22, critDmg: 0.9, combatHpRegen: 6.5, dmgResist: 0.21, moveSpeedPct: 0.16, runeTier: 3 },
+    statDeltaLabel: '+80 HP · +9% ATK · +16 DEF · +10% CDMG',
+    summary: '+595 HP, +77% ATK, +129 DEF, +22% Crit, +90% CDMG, 21% Resist',
+  },
+  {
+    level: 14,
+    name: 'Spring Water Sanctuary',
+    shardsToNext: 28,
+    rewardRadiant: 7,
+    rewardReforgeCores: 4,
+    rewardAwakeningShards: 3,
+    rewardMastery: 1210,
+    blessingCapRatio: 1.0,
+    stats: { hpFlat: 680, atkPct: 0.87, defFlat: 146, maxStamina: 118, critRate: 0.24, critDmg: 1.0, combatHpRegen: 7.5, dmgResist: 0.23, moveSpeedPct: 0.18, runeTier: 3 },
+    statDeltaLabel: '+85 HP · +10% ATK · +17 DEF · +10% CDMG',
+    summary: '+680 HP, +87% ATK, +146 DEF, +24% Crit, +100% CDMG, 23% Resist',
+  },
+  {
+    level: 15,
+    name: 'Spring Water Sanctuary',
+    shardsToNext: 32,
+    rewardRadiant: 8,
+    rewardReforgeCores: 5,
+    rewardAwakeningShards: 4,
+    rewardMastery: 1350,
+    blessingCapRatio: 1.0,
+    stats: { hpFlat: 770, atkPct: 0.98, defFlat: 164, maxStamina: 130, critRate: 0.26, critDmg: 1.12, combatHpRegen: 8.6, dmgResist: 0.25, moveSpeedPct: 0.20, runeTier: 3 },
+    statDeltaLabel: '+90 HP · +11% ATK · +18 DEF · +12% CDMG',
+    summary: '+770 HP, +98% ATK, +164 DEF, +26% Crit, +112% CDMG, 25% Resist',
+  },
+  {
+    level: 16,
+    name: 'Spring Water Sanctuary',
+    shardsToNext: 36,
+    rewardRadiant: 8,
+    rewardReforgeCores: 5,
+    rewardAwakeningShards: 4,
+    rewardMastery: 1500,
+    blessingCapRatio: 1.0,
+    stats: { hpFlat: 865, atkPct: 1.10, defFlat: 183, maxStamina: 143, critRate: 0.28, critDmg: 1.25, combatHpRegen: 9.8, dmgResist: 0.27, moveSpeedPct: 0.22, runeTier: 3 },
+    statDeltaLabel: '+95 HP · +12% ATK · +19 DEF · +13% CDMG',
+    summary: '+865 HP, +110% ATK, +183 DEF, +28% Crit, +125% CDMG, 27% Resist',
+  },
+  {
+    level: 17,
+    name: 'Spring Water Sanctuary',
+    shardsToNext: 40,
+    rewardRadiant: 9,
+    rewardReforgeCores: 6,
+    rewardAwakeningShards: 5,
+    rewardMastery: 1660,
+    blessingCapRatio: 1.0,
+    stats: { hpFlat: 965, atkPct: 1.23, defFlat: 203, maxStamina: 156, critRate: 0.30, critDmg: 1.38, combatHpRegen: 11.1, dmgResist: 0.29, moveSpeedPct: 0.24, runeTier: 3 },
+    statDeltaLabel: '+100 HP · +13% ATK · +20 DEF · +13% CDMG',
+    summary: '+965 HP, +123% ATK, +203 DEF, +30% Crit, +138% CDMG, 29% Resist',
+  },
+  {
+    level: 18,
+    name: 'Spring Water Sanctuary',
+    shardsToNext: 45,
+    rewardRadiant: 10,
+    rewardReforgeCores: 6,
+    rewardAwakeningShards: 5,
+    rewardMastery: 1830,
+    blessingCapRatio: 1.0,
+    stats: { hpFlat: 1070, atkPct: 1.37, defFlat: 224, maxStamina: 170, critRate: 0.32, critDmg: 1.52, combatHpRegen: 12.5, dmgResist: 0.31, moveSpeedPct: 0.26, runeTier: 3 },
+    statDeltaLabel: '+105 HP · +14% ATK · +21 DEF · +14% CDMG',
+    summary: '+1070 HP, +137% ATK, +224 DEF, +32% Crit, +152% CDMG, 31% Resist',
+  },
+  {
+    level: 19,
+    name: 'Spring Water Sanctuary',
+    shardsToNext: 50,
+    rewardRadiant: 11,
+    rewardReforgeCores: 7,
+    rewardAwakeningShards: 6,
+    rewardMastery: 2010,
+    blessingCapRatio: 1.0,
+    stats: { hpFlat: 1180, atkPct: 1.52, defFlat: 246, maxStamina: 185, critRate: 0.34, critDmg: 1.66, combatHpRegen: 14.0, dmgResist: 0.33, moveSpeedPct: 0.28, runeTier: 3 },
+    statDeltaLabel: '+110 HP · +15% ATK · +22 DEF · +14% CDMG',
+    summary: '+1180 HP, +152% ATK, +246 DEF, +34% Crit, +166% CDMG, 33% Resist',
+  },
+  {
+    level: 20,
+    name: 'Spring Water Sanctuary',
+    shardsToNext: 56,
+    rewardRadiant: 12,
+    rewardReforgeCores: 8,
+    rewardAwakeningShards: 7,
+    rewardMastery: 2200,
+    blessingCapRatio: 1.0,
+    stats: { hpFlat: 1300, atkPct: 1.68, defFlat: 270, maxStamina: 200, critRate: 0.36, critDmg: 1.82, combatHpRegen: 15.6, dmgResist: 0.35, moveSpeedPct: 0.30, runeTier: 3 },
+    statDeltaLabel: '+120 HP · +16% ATK · +24 DEF · +16% CDMG',
+    summary: '+1300 HP, +168% ATK, +270 DEF, +36% Crit, +182% CDMG, 35% Resist',
+  },
+  {
+    level: 21,
+    name: 'Spring Water Sanctuary',
+    shardsToNext: 62,
+    rewardRadiant: 13,
+    rewardReforgeCores: 8,
+    rewardAwakeningShards: 7,
+    rewardMastery: 2400,
+    blessingCapRatio: 1.0,
+    stats: { hpFlat: 1430, atkPct: 1.85, defFlat: 295, maxStamina: 216, critRate: 0.38, critDmg: 1.98, combatHpRegen: 17.3, dmgResist: 0.37, moveSpeedPct: 0.32, runeTier: 3 },
+    statDeltaLabel: '+130 HP · +17% ATK · +25 DEF · +16% CDMG',
+    summary: '+1430 HP, +185% ATK, +295 DEF, +38% Crit, +198% CDMG, 37% Resist',
+  },
+  {
+    level: 22,
+    name: 'Spring Water Sanctuary',
+    shardsToNext: 68,
+    rewardRadiant: 14,
+    rewardReforgeCores: 9,
+    rewardAwakeningShards: 8,
+    rewardMastery: 2620,
+    blessingCapRatio: 1.0,
+    stats: { hpFlat: 1570, atkPct: 2.03, defFlat: 321, maxStamina: 233, critRate: 0.40, critDmg: 2.15, combatHpRegen: 19.1, dmgResist: 0.39, moveSpeedPct: 0.34, runeTier: 3 },
+    statDeltaLabel: '+140 HP · +18% ATK · +26 DEF · +17% CDMG',
+    summary: '+1570 HP, +203% ATK, +321 DEF, +40% Crit, +215% CDMG, 39% Resist',
+  },
+  {
+    level: 23,
+    name: 'Spring Water Sanctuary',
+    shardsToNext: 75,
+    rewardRadiant: 15,
+    rewardReforgeCores: 10,
+    rewardAwakeningShards: 8,
+    rewardMastery: 2850,
+    blessingCapRatio: 1.0,
+    stats: { hpFlat: 1720, atkPct: 2.22, defFlat: 348, maxStamina: 251, critRate: 0.42, critDmg: 2.33, combatHpRegen: 21.0, dmgResist: 0.41, moveSpeedPct: 0.36, runeTier: 3 },
+    statDeltaLabel: '+150 HP · +19% ATK · +27 DEF · +18% CDMG',
+    summary: '+1720 HP, +222% ATK, +348 DEF, +42% Crit, +233% CDMG, 41% Resist',
+  },
+  {
+    level: 24,
+    name: 'Spring Water Sanctuary',
+    shardsToNext: 82,
+    rewardRadiant: 16,
+    rewardReforgeCores: 10,
+    rewardAwakeningShards: 9,
+    rewardMastery: 3100,
+    blessingCapRatio: 1.0,
+    stats: { hpFlat: 1880, atkPct: 2.42, defFlat: 376, maxStamina: 270, critRate: 0.44, critDmg: 2.52, combatHpRegen: 23.0, dmgResist: 0.43, moveSpeedPct: 0.38, runeTier: 3 },
+    statDeltaLabel: '+160 HP · +20% ATK · +28 DEF · +19% CDMG',
+    summary: '+1880 HP, +242% ATK, +376 DEF, +44% Crit, +252% CDMG, 43% Resist',
+  },
+  {
+    level: 25,
+    name: 'Spring Water Sanctuary',
+    shardsToNext: 90,
+    rewardRadiant: 18,
+    rewardReforgeCores: 12,
+    rewardAwakeningShards: 10,
+    rewardMastery: 3400,
+    blessingCapRatio: 1.0,
+    stats: { hpFlat: 2050, atkPct: 2.64, defFlat: 405, maxStamina: 290, critRate: 0.46, critDmg: 2.72, combatHpRegen: 25.1, dmgResist: 0.45, moveSpeedPct: 0.40, runeTier: 3 },
+    statDeltaLabel: '+170 HP · +22% ATK · +29 DEF · +20% CDMG',
+    summary: '+2050 HP, +264% ATK, +405 DEF, +46% Crit, +272% CDMG, 45% Resist',
+  },
+  {
+    level: 26,
+    name: 'Spring Water Sanctuary',
+    shardsToNext: 98,
+    rewardRadiant: 19,
+    rewardReforgeCores: 13,
+    rewardAwakeningShards: 11,
+    rewardMastery: 3720,
+    blessingCapRatio: 1.0,
+    stats: { hpFlat: 2230, atkPct: 2.87, defFlat: 435, maxStamina: 311, critRate: 0.48, critDmg: 2.93, combatHpRegen: 27.3, dmgResist: 0.47, moveSpeedPct: 0.42, runeTier: 3 },
+    statDeltaLabel: '+180 HP · +23% ATK · +30 DEF · +21% CDMG',
+    summary: '+2230 HP, +287% ATK, +435 DEF, +48% Crit, +293% CDMG, 47% Resist',
+  },
+  {
+    level: 27,
+    name: 'Spring Water Sanctuary',
+    shardsToNext: 106,
+    rewardRadiant: 20,
+    rewardReforgeCores: 14,
+    rewardAwakeningShards: 12,
+    rewardMastery: 4060,
+    blessingCapRatio: 1.0,
+    stats: { hpFlat: 2420, atkPct: 3.11, defFlat: 466, maxStamina: 333, critRate: 0.50, critDmg: 3.15, combatHpRegen: 29.6, dmgResist: 0.49, moveSpeedPct: 0.44, runeTier: 3 },
+    statDeltaLabel: '+190 HP · +24% ATK · +31 DEF · +22% CDMG',
+    summary: '+2420 HP, +311% ATK, +466 DEF, +50% Crit, +315% CDMG, 49% Resist',
+  },
+  {
+    level: 28,
+    name: 'Spring Water Sanctuary',
+    shardsToNext: 115,
+    rewardRadiant: 22,
+    rewardReforgeCores: 15,
+    rewardAwakeningShards: 13,
+    rewardMastery: 4420,
+    blessingCapRatio: 1.0,
+    stats: { hpFlat: 2620, atkPct: 3.36, defFlat: 498, maxStamina: 356, critRate: 0.53, critDmg: 3.38, combatHpRegen: 32.0, dmgResist: 0.51, moveSpeedPct: 0.46, runeTier: 3 },
+    statDeltaLabel: '+200 HP · +25% ATK · +32 DEF · +23% CDMG',
+    summary: '+2620 HP, +336% ATK, +498 DEF, +53% Crit, +338% CDMG, 51% Resist',
+  },
+  {
+    level: 29,
+    name: 'Spring Water Sanctuary',
+    shardsToNext: 125,
+    rewardRadiant: 24,
+    rewardReforgeCores: 16,
+    rewardAwakeningShards: 14,
+    rewardMastery: 4800,
+    blessingCapRatio: 1.0,
+    stats: { hpFlat: 2830, atkPct: 3.62, defFlat: 531, maxStamina: 380, critRate: 0.56, critDmg: 3.62, combatHpRegen: 34.5, dmgResist: 0.53, moveSpeedPct: 0.48, runeTier: 3 },
+    statDeltaLabel: '+210 HP · +26% ATK · +33 DEF · +24% CDMG',
+    summary: '+2830 HP, +362% ATK, +531 DEF, +56% Crit, +362% CDMG, 53% Resist',
+  },
+  {
+    level: 30,
+    name: 'Spring Water Sanctuary',
+    shardsToNext: 0,
+    rewardRadiant: 30,
+    rewardReforgeCores: 20,
+    rewardAwakeningShards: 18,
+    rewardMastery: 5500,
+    blessingCapRatio: 1.0,
+    stats: { hpFlat: 3100, atkPct: 4.0, defFlat: 580, maxStamina: 420, critRate: 0.60, critDmg: 4.0, combatHpRegen: 40.0, dmgResist: 0.58, moveSpeedPct: 0.55, runeTier: 3 },
+    statDeltaLabel: 'Ultimate Apex Awakening · Max Sanctuary Power',
+    summary: '+3100 HP, +400% ATK, +580 DEF, +60% Crit, +400% CDMG, 58% Resist, +55% SPD',
   },
 ];
 
@@ -469,9 +729,10 @@ export function getTotalFountainRanks(ranks: Record<string, number>): number {
 export function getFountainVisualTier(ranks: Record<string, number>, statueLevel = 1): number {
   const stLv = Math.max(1, Math.min(MAX_STATUE_LEVEL, Math.floor(statueLevel || 1)));
   const totalRanks = getTotalFountainRanks(ranks);
-  const statueTier = Math.min(4, Math.floor((stLv - 1) / 2));
-  const rankTier = totalRanks >= 36 ? 4 : totalRanks >= 22 ? 3 : totalRanks >= 12 ? 2 : totalRanks >= 4 ? 1 : 0;
-  return Math.max(statueTier, Math.min(4, Math.floor((statueTier + rankTier + 1) / 2)));
+  const maxTierIdx = FOUNTAIN_TIER_LABELS.length - 1;
+  const statueTier = Math.min(maxTierIdx, Math.floor((stLv - 1) / 7));
+  const rankTier = totalRanks >= 36 ? maxTierIdx : totalRanks >= 20 ? 2 : totalRanks >= 8 ? 1 : 0;
+  return Math.max(0, Math.min(maxTierIdx, Math.floor((statueTier + rankTier + 1) / 2)));
 }
 
 export const FOUNTAIN_TIER_LABELS = [
@@ -479,7 +740,6 @@ export const FOUNTAIN_TIER_LABELS = [
   'Tier I · Awakened Spring',
   'Tier II · Resonant Well',
   'Tier III · Ascendant Font',
-  'Tier IV · Apo Sovereign Spire',
 ] as const;
 
 export function computeFountainBonuses(ranks: Record<string, number>, statueLevel = 1): FountainBonusBlock {
@@ -635,7 +895,7 @@ export function offerFountainShards(input: FountainOfferInput): FountainOfferRes
   }
   let level = Math.max(1, Math.min(MAX_STATUE_LEVEL, Math.floor(input.statueLevel || 1)));
   if (level >= MAX_STATUE_LEVEL) {
-    return { ok: false, reason: 'Fountain Statue is already at maximum Level 10.' };
+    return { ok: false, reason: `Fountain Statue is already at maximum Level ${MAX_STATUE_LEVEL}.` };
   }
   if (input.apoShards <= 0) {
     return { ok: false, reason: 'No Apo Shards owned. Clear waves or commissions to earn Apo Shards.' };

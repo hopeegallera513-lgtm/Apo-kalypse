@@ -18,77 +18,143 @@ import {
 } from './entities';
 import { ElementType } from './loadout';
 import { MaterialPalette, ResourceRegistry } from './materials';
+import {
+  applyPolarArcUVs,
+  createArcaneRuneCircleShaderMaterial,
+  createEnergyBeamShaderMaterial,
+  createImpactDomeShaderMaterial,
+  createShockwaveRippleShaderMaterial,
+  createSlashTrailShaderMaterial,
+} from './shaders';
+
+export type FxKind = 'ring' | 'beam' | 'rune' | 'dome' | 'slashArc';
+
+export interface FxSpawnOptions {
+  kind: FxKind;
+  x: number;
+  y?: number;
+  z: number;
+  rotY?: number;
+  tiltX?: number;
+  tiltZ?: number;
+  spinY?: number;
+  s0: number;
+  s1: number;
+  hex: number;
+  life: number;
+  width?: number;
+  delaySec?: number;
+}
 
 interface PooledFxSlot {
-  kind: 'ring' | 'beam';
+  kind: FxKind;
   mesh: THREE.Mesh;
-  mat: THREE.MeshBasicMaterial;
+  mat: THREE.ShaderMaterial;
   active: boolean;
+  delay: number;
   life: number;
   max: number;
   s0: number;
   s1: number;
   width: number;
+  spinY: number;
 }
 
 /**
- * Zero-Shader-Churn Visual FX Pool for shockwave rings and directional beams.
- * Eliminates mid-combat `new THREE.MeshBasicMaterial()` allocations and `.dispose()` calls.
+ * Zero-Shader-Churn Visual FX Pool for shockwave ripples, plasma beams,
+ * rotating arcane rune circles, impact domes, and multi-angle slash smears.
  */
 export class FxPool {
   private readonly group = new THREE.Group();
-  private readonly ringGeo: THREE.BufferGeometry;
-  private readonly beamGeo: THREE.BufferGeometry;
+  private readonly geos: Record<FxKind, THREE.BufferGeometry>;
   private readonly registry: ResourceRegistry;
-  private readonly ringSlots: PooledFxSlot[] = [];
-  private readonly beamSlots: PooledFxSlot[] = [];
+  private readonly pools: Record<FxKind, PooledFxSlot[]> = {
+    ring: [],
+    beam: [],
+    rune: [],
+    dome: [],
+    slashArc: [],
+  };
   private readonly activeSlots: PooledFxSlot[] = [];
-  private readonly maxPerKind = 40;
+  private readonly maxPerKind = 36;
+  private elapsed = 0;
 
-  constructor(scene: THREE.Scene, registry: ResourceRegistry, prewarmPerKind = 12) {
+  constructor(scene: THREE.Scene, registry: ResourceRegistry, prewarmPerKind = 10) {
     this.registry = registry;
-    this.ringGeo = registry.trackGeo(new THREE.RingGeometry(0.82, 1, 48).rotateX(-Math.PI / 2));
-    this.beamGeo = registry.trackGeo(
-      new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5)
-    );
+    const flatDisc = registry.trackGeo(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2));
+    this.geos = {
+      ring: flatDisc,
+      rune: flatDisc,
+      beam: registry.trackGeo(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5)),
+      dome: registry.trackGeo(new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.54)),
+      slashArc: registry.trackGeo(
+        applyPolarArcUVs(
+          new THREE.RingGeometry(0.42, 1.05, 22, 1, -Math.PI * 0.55, Math.PI * 1.1),
+          0.42,
+          1.05,
+          -Math.PI * 0.55,
+          Math.PI * 1.1
+        ).rotateX(-Math.PI / 2)
+      ),
+    };
     scene.add(this.group);
 
     for (let i = 0; i < prewarmPerKind; i++) {
-      this.ringSlots.push(this.createSlot('ring'));
-      this.beamSlots.push(this.createSlot('beam'));
+      this.pools.ring.push(this.createSlot('ring'));
+      this.pools.beam.push(this.createSlot('beam'));
+      if (i < 6) {
+        this.pools.rune.push(this.createSlot('rune'));
+        this.pools.dome.push(this.createSlot('dome'));
+        this.pools.slashArc.push(this.createSlot('slashArc'));
+      }
     }
   }
 
-  private createSlot(kind: 'ring' | 'beam'): PooledFxSlot {
-    const mat = this.registry.trackMat(
-      new THREE.MeshBasicMaterial({
-        color: 0xffffff,
-        transparent: true,
-        opacity: 0.9,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        toneMapped: false,
-      })
-    );
-    const mesh = new THREE.Mesh(kind === 'ring' ? this.ringGeo : this.beamGeo, mat);
+  private createMatForKind(kind: FxKind): THREE.ShaderMaterial {
+    let mat: THREE.ShaderMaterial;
+    switch (kind) {
+      case 'rune':
+        mat = createArcaneRuneCircleShaderMaterial();
+        break;
+      case 'beam':
+        mat = createEnergyBeamShaderMaterial();
+        break;
+      case 'dome':
+        mat = createImpactDomeShaderMaterial();
+        break;
+      case 'slashArc':
+        mat = createSlashTrailShaderMaterial();
+        break;
+      default:
+        mat = createShockwaveRippleShaderMaterial();
+        break;
+    }
+    return this.registry.trackMat(mat);
+  }
+
+  private createSlot(kind: FxKind): PooledFxSlot {
+    const mat = this.createMatForKind(kind);
+    const mesh = new THREE.Mesh(this.geos[kind], mat);
     mesh.visible = false;
+    mesh.renderOrder = kind === 'dome' || kind === 'slashArc' ? 7 : 5;
     this.group.add(mesh);
     return {
       kind,
       mesh,
       mat,
       active: false,
+      delay: 0,
       life: 0,
       max: 0.4,
       s0: 1,
       s1: 1,
       width: 1,
+      spinY: 0,
     };
   }
 
-  private acquireSlot(kind: 'ring' | 'beam'): PooledFxSlot {
-    const pool = kind === 'ring' ? this.ringSlots : this.beamSlots;
+  private acquireSlot(kind: FxKind): PooledFxSlot {
+    const pool = this.pools[kind];
     for (let i = 0; i < pool.length; i++) {
       if (!pool[i].active) return pool[i];
     }
@@ -97,7 +163,6 @@ export class FxPool {
       pool.push(fresh);
       return fresh;
     }
-    // Recycle oldest active slot of matching kind
     let oldest = pool[0];
     for (let i = 1; i < pool.length; i++) {
       if (pool[i].life < oldest.life) oldest = pool[i];
@@ -108,7 +173,7 @@ export class FxPool {
   }
 
   public spawn(
-    kind: 'ring' | 'beam',
+    kind: FxKind,
     x: number,
     z: number,
     rotY: number,
@@ -118,28 +183,48 @@ export class FxPool {
     life: number,
     width = 1
   ): void {
-    const slot = this.acquireSlot(kind);
+    this.spawnExt({ kind, x, z, rotY, s0, s1, hex, life, width });
+  }
+
+  public spawnExt(opts: FxSpawnOptions): void {
+    const slot = this.acquireSlot(opts.kind);
     slot.active = true;
-    slot.life = life;
-    slot.max = Math.max(0.01, life);
-    slot.s0 = s0;
-    slot.s1 = s1;
-    slot.width = width;
+    slot.delay = Math.max(0, opts.delaySec ?? 0);
+    slot.life = Math.max(0.02, opts.life);
+    slot.max = slot.life;
+    slot.s0 = opts.s0;
+    slot.s1 = opts.s1;
+    slot.width = opts.width ?? 1;
+    slot.spinY = opts.spinY ?? (opts.kind === 'rune' ? 1.8 : 0);
 
-    slot.mat.color.setHex(hex);
-    slot.mat.opacity = 0.85;
-    slot.mesh.position.set(x, getGroundElevation(x, z) + 0.18, z);
-    slot.mesh.rotation.y = rotY;
-    if (width !== 1) slot.mesh.scale.set(width, 1, s0);
-    else slot.mesh.scale.set(s0, 1, s0);
-    slot.mesh.visible = true;
+    slot.mat.uniforms.uColor.value.setHex(opts.hex);
+    slot.mat.uniforms.uProgress.value = 0;
+    slot.mat.uniforms.uTime.value = this.elapsed;
 
+    const py = opts.y ?? getGroundElevation(opts.x, opts.z) + (opts.kind === 'dome' ? 0.02 : 0.16);
+    slot.mesh.position.set(opts.x, py, opts.z);
+    slot.mesh.rotation.set(opts.tiltX ?? 0, opts.rotY ?? 0, opts.tiltZ ?? 0, 'YXZ');
+    if (slot.width !== 1 && opts.kind === 'beam') {
+      slot.mesh.scale.set(slot.width, 1, opts.s0);
+    } else {
+      slot.mesh.scale.setScalar(opts.s0);
+    }
+    slot.mesh.visible = slot.delay <= 0;
     this.activeSlots.push(slot);
   }
 
   public update(dt: number): void {
+    this.elapsed += dt;
     for (let i = this.activeSlots.length - 1; i >= 0; i--) {
       const f = this.activeSlots[i];
+      if (f.delay > 0) {
+        f.delay -= dt;
+        if (f.delay <= 0) {
+          f.mesh.visible = true;
+        } else {
+          continue;
+        }
+      }
       f.life -= dt;
       if (f.life <= 0) {
         f.active = false;
@@ -148,10 +233,20 @@ export class FxPool {
         continue;
       }
       const t = 1 - Math.max(0, f.life) / f.max;
-      const sc = f.s0 + (f.s1 - f.s0) * (1 - (1 - t) * (1 - t));
-      if (f.width !== 1) f.mesh.scale.set(f.width, 1, sc);
-      else f.mesh.scale.set(sc, 1, sc);
-      f.mat.opacity = 0.85 * (1 - t);
+      const ease = 1 - (1 - t) * (1 - t);
+      const sc = f.s0 + (f.s1 - f.s0) * ease;
+      if (f.width !== 1 && f.kind === 'beam') {
+        f.mesh.scale.set(f.width, 1, sc);
+      } else if (f.kind === 'dome') {
+        f.mesh.scale.set(sc, sc * (0.85 + 0.35 * (1 - t)), sc);
+      } else {
+        f.mesh.scale.setScalar(sc);
+      }
+      if (f.spinY !== 0) {
+        f.mesh.rotation.y += f.spinY * dt;
+      }
+      f.mat.uniforms.uTime.value = this.elapsed;
+      f.mat.uniforms.uProgress.value = t;
     }
   }
 
@@ -166,7 +261,12 @@ export class FxPool {
   public getStats(): { active: number; pooled: number } {
     return {
       active: this.activeSlots.length,
-      pooled: this.ringSlots.length + this.beamSlots.length,
+      pooled:
+        this.pools.ring.length +
+        this.pools.beam.length +
+        this.pools.rune.length +
+        this.pools.dome.length +
+        this.pools.slashArc.length,
     };
   }
 }
