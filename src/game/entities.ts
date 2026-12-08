@@ -9,7 +9,7 @@ import {
   CLASS_RIG_PROPORTIONS,
   HumanoidBoneName,
 } from './characterRig';
-import { ENEMY_TIER_MODS, EnemyTier, ZombieKind } from './constants';
+import { ENEMY_TIER_MODS, EnemyTier, getGroundElevation, ZombieKind } from './constants';
 import { ElementType, ServantClass } from './loadout';
 import { colorizeGeometry, MaterialPalette, ResourceRegistry } from './materials';
 
@@ -17,6 +17,9 @@ export interface PlayerRig {
   group: THREE.Group;
   slashMesh: THREE.Mesh;
   slashMat: THREE.MeshBasicMaterial;
+  slashCoreMat: THREE.MeshBasicMaterial;
+  battleAuraMesh: THREE.Mesh;
+  battleAuraMat: THREE.MeshBasicMaterial;
   elementalAuraGroup: THREE.Group;
   bodyParts: Array<{ mesh: THREE.Mesh; defaultMat: THREE.Material }>;
   setWeaponClass: (cls: ServantClass, elementHex: number, element?: ElementType) => void;
@@ -1046,27 +1049,68 @@ export function createPlayerRig(palette: MaterialPalette, registry: ResourceRegi
   };
 
   const slashGeo = registry.trackGeo(
-    new THREE.RingGeometry(1.6, 5.2, 18, 1, -Math.PI * 0.48, Math.PI * 0.96).rotateX(-Math.PI / 2)
+    new THREE.RingGeometry(1.5, 5.2, 20, 1, -Math.PI * 0.48, Math.PI * 0.96).rotateX(-Math.PI / 2)
   );
   const slashMat = registry.trackMat(
     new THREE.MeshBasicMaterial({
       color: 0xff5a36,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.85,
       side: THREE.DoubleSide,
       depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
     })
   );
   const slashMesh = new THREE.Mesh(slashGeo, slashMat);
   slashMesh.position.y = 1.15;
+  slashMesh.renderOrder = 6;
   slashMesh.visible = false;
 
-  group.add(slashMesh, elementalAuraGroup);
+  const slashCoreGeo = registry.trackGeo(
+    new THREE.RingGeometry(4.15, 5.15, 20, 1, -Math.PI * 0.44, Math.PI * 0.88).rotateX(-Math.PI / 2)
+  );
+  const slashCoreMat = registry.trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    })
+  );
+  const slashCoreMesh = new THREE.Mesh(slashCoreGeo, slashCoreMat);
+  slashCoreMesh.position.y = 0.02;
+  slashMesh.add(slashCoreMesh);
+
+  const battleAuraGeo = registry.trackGeo(new THREE.RingGeometry(1.16, 1.56, 32).rotateX(-Math.PI / 2));
+  const battleAuraMat = registry.trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
+      transparent: true,
+      opacity: 0.0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    })
+  );
+  const battleAuraMesh = new THREE.Mesh(battleAuraGeo, battleAuraMat);
+  battleAuraMesh.position.y = 0.08;
+  battleAuraMesh.renderOrder = 5;
+  battleAuraMesh.visible = false;
+
+  group.add(slashMesh, battleAuraMesh, elementalAuraGroup);
 
   return {
     group,
     slashMesh,
     slashMat,
+    slashCoreMat,
+    battleAuraMesh,
+    battleAuraMat,
     elementalAuraGroup,
     bodyParts,
     setWeaponClass,
@@ -1432,6 +1476,8 @@ export interface ZombieEntity {
   attackCd: number;
   windupTimer: number;
   hitFlash: number;
+  hitRecoilTimer?: number;
+  hitRecoilDir?: number;
   walkPhase: number;
 }
 
@@ -1746,18 +1792,18 @@ export function createZombieEntity(
   group.add(leftLeg, rightLeg, torso, leftArm, rightArm, head, accent);
   group.scale.setScalar(baseScale);
 
-  // Calibrated baseline stats per archetype (Section 1.2 + Section 4.3 of spec)
+  // Calibrated baseline stats per archetype (grounded tactical pace)
   const baseStats = isStalker
-    ? { hp: 28, stagger: 28, speed: 13.0, damage: 11, radius: 0.68, scoreValue: 150, role: 'flanker' as const }
+    ? { hp: 28, stagger: 28, speed: 7.6, damage: 11, radius: 0.68, scoreValue: 150, role: 'flanker' as const }
     : isBloat
-    ? { hp: 56, stagger: 48, speed: 6.4, damage: 18, radius: 0.96, scoreValue: 240, role: 'zoner' as const }
+    ? { hp: 56, stagger: 48, speed: 3.9, damage: 18, radius: 0.96, scoreValue: 240, role: 'zoner' as const }
     : isShrieker
-    ? { hp: 40, stagger: 38, speed: 9.8, damage: 14, radius: 0.78, scoreValue: 260, role: 'controller' as const }
+    ? { hp: 40, stagger: 38, speed: 5.8, damage: 14, radius: 0.78, scoreValue: 260, role: 'controller' as const }
     : kind === 'husk'
-    ? { hp: 105, stagger: 125, speed: 5.8, damage: 24, radius: 1.15, scoreValue: 340, role: 'bruiser' as const }
+    ? { hp: 105, stagger: 125, speed: 3.6, damage: 24, radius: 1.15, scoreValue: 340, role: 'bruiser' as const }
     : isBoss
-    ? { hp: 260, stagger: 165, speed: 6.8, damage: 28, radius: 1.72, scoreValue: 1800, role: 'bruiser' as const }
-    : { hp: 34, stagger: 32, speed: 7.4, damage: 10, radius: 0.74, scoreValue: 110, role: 'rusher' as const };
+    ? { hp: 260, stagger: 165, speed: 4.2, damage: 28, radius: 1.72, scoreValue: 1800, role: 'bruiser' as const }
+    : { hp: 34, stagger: 32, speed: 4.4, damage: 10, radius: 0.74, scoreValue: 110, role: 'rusher' as const };
 
   const eliteMult = eliteElement && !isBoss ? 1.2 : 1.0;
   const maxHp = Math.round(baseStats.hp * tierMod.hp * eliteMult);
@@ -1819,6 +1865,8 @@ export function createZombieEntity(
     attackCd: 0.35 + Math.random() * 0.4,
     windupTimer: 0,
     hitFlash: 0,
+    hitRecoilTimer: 0,
+    hitRecoilDir: 1,
     walkPhase: Math.random() * Math.PI * 2,
   };
 }
@@ -1851,22 +1899,22 @@ export function updateZombieAnimation(z: ZombieEntity, dt: number, moveSpd: numb
 
   // Spectral hover & shroud ribbon wave for Wraith Shrieker
   if (isShrieker) {
-    const hoverWave = Math.sin(elapsed * 3.4 + z.id) * 0.16;
+    const hoverWave = Math.sin(elapsed * 2.4 + z.id) * 0.14;
     z.torso.position.y = 1.48 + z.hoverOffset + hoverWave;
     z.head.position.y = 2.38 + z.hoverOffset + hoverWave;
     z.leftArm.position.y = 1.82 + z.hoverOffset + hoverWave;
     z.rightArm.position.y = 1.82 + z.hoverOffset + hoverWave;
     z.accent.position.y = 1.7 + z.hoverOffset + hoverWave;
-    z.accent.rotation.z = elapsed * 2.6;
-    z.leftLeg.rotation.x = 0.28 + Math.sin(elapsed * 4.2 + z.id) * 0.22;
-    z.rightLeg.rotation.x = 0.28 + Math.cos(elapsed * 4.2 + z.id) * 0.22;
+    z.accent.rotation.z = elapsed * 1.8;
+    z.leftLeg.rotation.x = 0.28 + Math.sin(elapsed * 2.8 + z.id) * 0.2;
+    z.rightLeg.rotation.x = 0.28 + Math.cos(elapsed * 2.8 + z.id) * 0.2;
     if (z.state === 'windup') {
       z.leftArm.rotation.x = -2.45;
       z.rightArm.rotation.x = -2.45;
-      z.accent.scale.setScalar(1.35 + Math.sin(elapsed * 18) * 0.18);
+      z.accent.scale.setScalar(1.35 + Math.sin(elapsed * 14) * 0.16);
     } else {
-      z.leftArm.rotation.x = -1.05 + Math.sin(elapsed * 3) * 0.12;
-      z.rightArm.rotation.x = -1.05 - Math.sin(elapsed * 3) * 0.12;
+      z.leftArm.rotation.x = -1.05 + Math.sin(elapsed * 2.2) * 0.12;
+      z.rightArm.rotation.x = -1.05 - Math.sin(elapsed * 2.2) * 0.12;
       z.accent.scale.setScalar(1);
     }
     return;
@@ -1923,7 +1971,7 @@ export function updateZombieAnimation(z: ZombieEntity, dt: number, moveSpd: numb
   }
 
   if (moveSpd > 0.05) {
-    const rate = isStalker ? 1.45 : isHusk ? 0.85 : isBloat ? 0.9 : 1.1;
+    const rate = isStalker ? 1.18 : isHusk ? 0.72 : isBloat ? 0.78 : 0.92;
     z.walkPhase += dt * (moveSpd * rate);
     const swing = Math.sin(z.walkPhase) * (isStalker ? 0.78 : isHusk ? 0.42 : 0.54);
     z.leftLeg.rotation.x = swing;
@@ -1960,6 +2008,22 @@ export function updateZombieAnimation(z: ZombieEntity, dt: number, moveSpd: numb
     z.torso.rotation.x = isStalker ? 0.28 : z.kind === 'shambler' ? 0.16 : 0.06;
     z.leftArm.rotation.x = isStalker ? -1.1 : -1.3;
     z.rightArm.rotation.x = isStalker ? -1.1 : -1.3;
+  }
+
+  // Smoothly recover squash/stretch and apply visceral hit recoil snap
+  if (Math.abs(z.group.scale.x - 1) > 0.004 || Math.abs(z.group.scale.y - 1) > 0.004) {
+    const k = Math.min(1, dt * 16);
+    z.group.scale.x += (1 - z.group.scale.x) * k;
+    z.group.scale.y += (1 - z.group.scale.y) * k;
+    z.group.scale.z += (1 - z.group.scale.z) * k;
+  }
+  if (z.hitRecoilTimer && z.hitRecoilTimer > 0) {
+    z.hitRecoilTimer = Math.max(0, z.hitRecoilTimer - dt);
+    const recoil = Math.min(1, z.hitRecoilTimer / 0.16);
+    const dir = z.hitRecoilDir ?? 1;
+    z.torso.rotation.x -= 0.46 * recoil;
+    z.torso.rotation.z += 0.24 * recoil * dir;
+    z.head.rotation.x -= 0.38 * recoil;
   }
 }
 
@@ -2367,3 +2431,323 @@ export class ParticlePool {
     }
   }
 }
+
+export class ZombieThreatIndicators {
+  private mesh: THREE.InstancedMesh;
+  private dummy: THREE.Object3D;
+  private colorScratch: THREE.Color;
+  private capacity: number = 32;
+  private candidateIndices: number[] = [];
+
+  constructor(scene: THREE.Scene, registry: ResourceRegistry) {
+    this.dummy = new THREE.Object3D();
+    this.colorScratch = new THREE.Color();
+
+    // Sharp chevron / arrowhead geometry pointing forward (+Y in 2D shape)
+    const shape = new THREE.Shape();
+    shape.moveTo(0, 0.32);
+    shape.lineTo(0.18, -0.16);
+    shape.lineTo(0.08, -0.09);
+    shape.lineTo(0, -0.02);
+    shape.lineTo(-0.08, -0.09);
+    shape.lineTo(-0.18, -0.16);
+    shape.closePath();
+
+    const extrudeSettings: THREE.ExtrudeGeometryOptions = {
+      depth: 0.04,
+      bevelEnabled: true,
+      bevelThickness: 0.012,
+      bevelSize: 0.012,
+      bevelSegments: 1,
+    };
+    // rotateX(Math.PI / 2) turns the tip from +Y to +Z, matching atan2(dx, dz) yaw
+    const geo = registry.trackGeo(
+      new THREE.ExtrudeGeometry(shape, extrudeSettings).rotateX(Math.PI / 2)
+    );
+
+    const mat = registry.trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.95,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
+
+    this.mesh = new THREE.InstancedMesh(geo, mat, this.capacity);
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 8;
+    this.mesh.count = 0;
+
+    const colors = new Float32Array(this.capacity * 3);
+    for (let i = 0; i < this.capacity * 3; i++) {
+      colors[i] = 1.0;
+    }
+    this.mesh.instanceColor = new THREE.InstancedBufferAttribute(colors, 3);
+    this.mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+
+    scene.add(this.mesh);
+  }
+
+  public update(
+    playerPos: THREE.Vector3,
+    zombies: ZombieEntity[],
+    inLobby: boolean,
+    elapsed: number
+  ): void {
+    if (inLobby || zombies.length === 0) {
+      if (this.mesh.count !== 0) {
+        this.mesh.count = 0;
+      }
+      return;
+    }
+
+    this.candidateIndices.length = 0;
+    for (let i = 0; i < zombies.length; i++) {
+      if (zombies[i].hp > 0) {
+        this.candidateIndices.push(i);
+      }
+    }
+
+    const aliveCount = this.candidateIndices.length;
+    if (aliveCount === 0) {
+      if (this.mesh.count !== 0) {
+        this.mesh.count = 0;
+      }
+      return;
+    }
+
+    const px = playerPos.x;
+    const pz = playerPos.z;
+
+    if (aliveCount > this.capacity) {
+      this.candidateIndices.sort((a, b) => {
+        const za = zombies[a];
+        const zb = zombies[b];
+        const da = (za.group.position.x - px) ** 2 + (za.group.position.z - pz) ** 2;
+        const db = (zb.group.position.x - px) ** 2 + (zb.group.position.z - pz) ** 2;
+        return da - db;
+      });
+    }
+
+    const count = Math.min(aliveCount, this.capacity);
+    this.mesh.count = count;
+
+    const orbitRadius = 2.35;
+    const groundElevation = getGroundElevation(px, pz);
+
+    for (let i = 0; i < count; i++) {
+      const z = zombies[this.candidateIndices[i]];
+      const zx = z.group.position.x;
+      const zz = z.group.position.z;
+
+      const dx = zx - px;
+      const dz = zz - pz;
+      const dist = Math.hypot(dx, dz);
+
+      let dirX = 0;
+      let dirZ = 1;
+      if (dist > 0.001) {
+        dirX = dx / dist;
+        dirZ = dz / dist;
+      }
+
+      const yaw = Math.atan2(dirX, dirZ);
+      const hover = Math.sin(elapsed * 5.2 + i * 0.9) * 0.025;
+      const arrowY = groundElevation + 0.18 + hover;
+
+      const posX = px + dirX * orbitRadius;
+      const posZ = pz + dirZ * orbitRadius;
+
+      this.dummy.position.set(posX, arrowY, posZ);
+      this.dummy.rotation.set(0, yaw, 0);
+
+      const isUrgent = dist < 7.5 || z.state === 'windup' || z.state === 'charge';
+      const isDistant = dist > 18.0;
+      const isBoss = z.tier === 'boss' || z.tier === 'alpha';
+
+      let scale = 1.0;
+      if (isUrgent) {
+        const pulse = 1.0 + Math.sin(elapsed * 12.0 + i) * 0.18;
+        scale = (isBoss ? 1.45 : 1.22) * pulse;
+        this.colorScratch.setHex(0xff1e27);
+      } else if (isDistant) {
+        scale = isBoss ? 1.15 : 0.82;
+        this.colorScratch.setHex(0xfb923c);
+      } else {
+        const pulse = 1.0 + Math.sin(elapsed * 4.5 + i) * 0.08;
+        scale = (isBoss ? 1.3 : 1.0) * pulse;
+        this.colorScratch.setHex(0xf97316);
+      }
+
+      this.dummy.scale.set(scale, scale, scale);
+      this.dummy.updateMatrix();
+
+      this.mesh.setMatrixAt(i, this.dummy.matrix);
+      this.mesh.setColorAt(i, this.colorScratch);
+    }
+
+    this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor) {
+      this.mesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  public clear(): void {
+    this.mesh.count = 0;
+  }
+
+  public dispose(): void {
+    this.clear();
+    if (this.mesh.parent) {
+      this.mesh.parent.remove(this.mesh);
+    }
+  }
+}
+
+interface AfterimageSlot {
+  active: boolean;
+  life: number;
+  maxLife: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  scaleXZ: number;
+  scaleY: number;
+}
+
+export class DashAfterimagePool {
+  private mesh: THREE.InstancedMesh;
+  private dummy: THREE.Object3D;
+  private colorScratch: THREE.Color;
+  private capacity = 16;
+  private slots: AfterimageSlot[] = [];
+
+  constructor(scene: THREE.Scene, registry: ResourceRegistry) {
+    this.dummy = new THREE.Object3D();
+    this.colorScratch = new THREE.Color();
+
+    // Sleek vertical spirit silhouette blade (Zero-GC InstancedMesh)
+    const geo = registry.trackGeo(new THREE.OctahedronGeometry(0.62, 1));
+    geo.scale(0.82, 1.95, 0.58);
+    geo.translate(0, 1.15, 0);
+
+    const mat = registry.trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+      })
+    );
+
+    this.mesh = new THREE.InstancedMesh(geo, mat, this.capacity);
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 6;
+
+    const colors = new Float32Array(this.capacity * 3);
+    for (let i = 0; i < this.capacity * 3; i++) colors[i] = 1.0;
+    this.mesh.instanceColor = new THREE.InstancedBufferAttribute(colors, 3);
+    this.mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+
+    for (let i = 0; i < this.capacity; i++) {
+      this.slots.push({
+        active: false,
+        life: 0,
+        maxLife: 0.25,
+        x: 0,
+        y: -50,
+        z: 0,
+        yaw: 0,
+        scaleXZ: 1,
+        scaleY: 1,
+      });
+      this.dummy.position.set(0, -50, 0);
+      this.dummy.scale.setScalar(0);
+      this.dummy.updateMatrix();
+      this.mesh.setMatrixAt(i, this.dummy.matrix);
+    }
+
+    scene.add(this.mesh);
+  }
+
+  public spawn(x: number, y: number, z: number, yaw: number, hex: number, scale = 1.0, life = 0.26): void {
+    let slotIdx = -1;
+    let lowestLife = Infinity;
+    for (let i = 0; i < this.capacity; i++) {
+      if (!this.slots[i].active) {
+        slotIdx = i;
+        break;
+      }
+      if (this.slots[i].life < lowestLife) {
+        lowestLife = this.slots[i].life;
+        slotIdx = i;
+      }
+    }
+    if (slotIdx < 0) return;
+
+    const s = this.slots[slotIdx];
+    s.active = true;
+    s.life = life;
+    s.maxLife = life;
+    s.x = x;
+    s.y = y;
+    s.z = z;
+    s.yaw = yaw;
+    s.scaleXZ = scale;
+    s.scaleY = scale;
+
+    this.colorScratch.setHex(hex);
+    this.mesh.setColorAt(slotIdx, this.colorScratch);
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+  }
+
+  public update(dt: number): void {
+    let dirty = false;
+    for (let i = 0; i < this.capacity; i++) {
+      const s = this.slots[i];
+      if (!s.active) continue;
+      dirty = true;
+      s.life -= dt;
+      if (s.life <= 0) {
+        s.active = false;
+        this.dummy.position.set(0, -50, 0);
+        this.dummy.scale.setScalar(0);
+        this.dummy.updateMatrix();
+        this.mesh.setMatrixAt(i, this.dummy.matrix);
+        continue;
+      }
+
+      const t = s.life / s.maxLife;
+      s.y += dt * 0.45;
+      this.dummy.position.set(s.x, s.y, s.z);
+      this.dummy.rotation.set(0, s.yaw, 0);
+      this.dummy.scale.set(s.scaleXZ * t, s.scaleY * (0.65 + 0.45 * t), s.scaleXZ * t);
+      this.dummy.updateMatrix();
+      this.mesh.setMatrixAt(i, this.dummy.matrix);
+    }
+    if (dirty) {
+      this.mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  public clear(): void {
+    for (let i = 0; i < this.capacity; i++) {
+      this.slots[i].active = false;
+      this.dummy.position.set(0, -50, 0);
+      this.dummy.scale.setScalar(0);
+      this.dummy.updateMatrix();
+      this.mesh.setMatrixAt(i, this.dummy.matrix);
+    }
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
+

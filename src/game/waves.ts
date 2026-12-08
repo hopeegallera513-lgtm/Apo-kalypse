@@ -80,7 +80,7 @@ export function getWaveDifficultyProfile(wave: number): WaveDifficultyProfile {
 
   const hpMult = 1 + (w - 1) * 0.22 + Math.max(0, w - 10) * 0.14;
   const damageMult = 1 + (w - 1) * 0.12 + Math.max(0, w - 10) * 0.06;
-  const speedMult = Math.min(1.55, 1 + Math.max(0, w - 3) * 0.035);
+  const speedMult = Math.min(1.38, 1 + Math.max(0, w - 3) * 0.025);
   const poiseMult = 1 + Math.max(0, w - 3) * 0.12;
 
   return {

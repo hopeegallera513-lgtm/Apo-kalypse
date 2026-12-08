@@ -6,6 +6,7 @@ import {
   Crosshair,
   DoorOpen,
   Droplets,
+  Music,
   Navigation,
   Pause,
   Play,
@@ -25,6 +26,7 @@ import { CharacterMenu, MenuTab } from './components/CharacterMenu';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FountainModal } from './components/FountainModal';
 import { ClassEmblem, ElementEmblem } from './components/GameEmblems';
+import { ItemArtwork } from './components/ItemArtwork';
 import { TitleSelectionStage } from './components/TitleSelectionStage';
 import { TouchControls } from './components/TouchControls';
 import {
@@ -95,6 +97,7 @@ const INITIAL_HUD: HudSnapshot = {
   combo: 0,
   comboRank: 'C',
   comboMult: 1.0,
+  comboTimerRatio: 0,
   wave: 1,
   totalWaves: 99,
   waveName: 'First Dusk Patrol',
@@ -128,6 +131,7 @@ const INITIAL_HUD: HudSnapshot = {
   fps: 60,
   zoom: DEFAULT_GAMEPLAY_ZOOM,
   isMuted: false,
+  isMusicMuted: false,
   skillCooldownRatio: 0,
   skillCooldownSec: 0,
   skillName: 'Skill',
@@ -157,9 +161,15 @@ function GameViewport() {
   const [element, setElement] = useState<ElementType>('pyro');
   const [titleViewMode, setTitleViewMode] = useState<'hero' | 'map'>('hero');
   const [waveBanner, setWaveBanner] = useState<{ wave: number; subtitle: string } | null>(null);
+  const [streakCallout, setStreakCallout] = useState<{ id: number; title: string; color: string } | null>(null);
+  const [damageFlashKey, setDamageFlashKey] = useState(0);
   const prevZoneRef = useRef(hud.activeZone);
   const prevWaveRef = useRef<number>(1);
+  const prevHpRef = useRef<number>(PLAYER_MAX_HP);
+  const prevComboRef = useRef<number>(0);
+  const prevOverdriveRef = useRef<number>(0);
   const waveBannerTimerRef = useRef<number | null>(null);
+  const streakTimerRef = useRef<number | null>(null);
 
   const [rpg, setRpg] = useState<RpgState>(() => initialSave.rpg);
   const rpgRef = useRef(rpg);
@@ -287,8 +297,45 @@ function GameViewport() {
       if (waveBannerTimerRef.current !== null) {
         clearTimeout(waveBannerTimerRef.current);
       }
+      if (streakTimerRef.current !== null) {
+        clearTimeout(streakTimerRef.current);
+      }
     };
   }, []);
+
+  // Dopamine damage flash, overdrive surge, and combo milestone callouts
+  useEffect(() => {
+    if (phase !== 'playing') {
+      prevHpRef.current = hud.hp;
+      prevComboRef.current = 0;
+      prevOverdriveRef.current = 0;
+      return;
+    }
+    if (hud.hp < prevHpRef.current - 1 && hud.activeZone === 'combat_zone') {
+      setDamageFlashKey((k) => k + 1);
+    }
+    prevHpRef.current = hud.hp;
+
+    const triggerCallout = (title: string, color: string) => {
+      setStreakCallout({ id: Date.now(), title, color });
+      if (streakTimerRef.current !== null) clearTimeout(streakTimerRef.current);
+      streakTimerRef.current = window.setTimeout(() => {
+        streakTimerRef.current = null;
+        setStreakCallout(null);
+      }, 1700);
+    };
+
+    if (hud.overdriveActiveSec > 0 && prevOverdriveRef.current <= 0) {
+      triggerCallout('OVERDRIVE SURGE', '#fbbf24');
+    } else if (hud.combo > prevComboRef.current) {
+      if (hud.combo === 6) triggerCallout('BRUTAL · A RANK', '#38bdf8');
+      else if (hud.combo === 10) triggerCallout('SAVAGE · S RANK', '#f97316');
+      else if (hud.combo === 16) triggerCallout('SHOWSTOPPER · SS RANK', '#ec4899');
+      else if (hud.combo === 25) triggerCallout('APO-KALYPSE · SSS!', '#fbbf24');
+    }
+    prevComboRef.current = hud.combo;
+    prevOverdriveRef.current = hud.overdriveActiveSec;
+  }, [phase, hud.hp, hud.combo, hud.overdriveActiveSec, hud.activeZone]);
 
   // Wave announcement banner when deploying or advancing wave in Combat Zone
   useEffect(() => {
@@ -553,6 +600,10 @@ function GameViewport() {
     engineRef.current?.setTitleViewMode(titleViewMode);
   }, [titleViewMode]);
 
+  useEffect(() => {
+    engineRef.current?.setCharacterFocus(Boolean(menu));
+  }, [menu]);
+
   const handleSelectClass = (id: ServantClass) => {
     setServantClass(id);
     if (titleViewMode !== 'hero') {
@@ -710,6 +761,32 @@ function GameViewport() {
       {/* Isolated WebGL Canvas Container */}
       <div ref={mountRef} className="fixed inset-0 z-0 h-full w-full" />
 
+      {/* Adrenaline & Damage Edge Vignettes (Pure radial shadow, zero backdrop-filter) */}
+      {phase === 'playing' && !inLobby && (
+        <>
+          {(hud.overdriveActiveSec > 0 || hud.counterReadySec > 0 || hud.combo >= 10) && (
+            <div
+              className="pointer-events-none fixed inset-0 z-5 transition-opacity duration-200"
+              style={{
+                boxShadow:
+                  hud.counterReadySec > 0
+                    ? 'inset 0 0 95px rgba(56, 189, 248, 0.36)'
+                    : hud.overdriveActiveSec > 0
+                    ? 'inset 0 0 95px rgba(251, 191, 36, 0.32)'
+                    : 'inset 0 0 75px rgba(249, 115, 22, 0.22)',
+              }}
+            />
+          )}
+          {damageFlashKey > 0 && (
+            <div
+              key={damageFlashKey}
+              className="animate-damage-flash pointer-events-none fixed inset-0 z-5"
+              style={{ boxShadow: 'inset 0 0 110px rgba(239, 68, 68, 0.62)' }}
+            />
+          )}
+        </>
+      )}
+
       {/* Twilight Teleport Transition Veil */}
       {hud.zoneTransitionAlpha > 0.01 && (
         <div
@@ -782,7 +859,12 @@ function GameViewport() {
                   : 'border-purple-400/80 bg-stone-950/96 text-purple-200 shadow-[0_0_16px_rgba(192,132,252,0.25)]'
               }`}
             >
-              <Sparkles className={`h-4 w-4 ${t.rarity >= 5 ? 'text-amber-300' : 'text-purple-300'}`} />
+              <ItemArtwork
+                kind={t.name.toLowerCase().includes('shard') ? 'shard' : t.name.toLowerCase().includes('ore') || t.name.toLowerCase().includes('core') || t.name.toLowerCase().includes('dust') ? 'material' : 'artifact'}
+                rarity={t.rarity}
+                alt={t.name}
+                sizeClass="h-9 w-9"
+              />
               <div>
                 <div className="font-display text-xs font-extrabold">
                   {'★'.repeat(t.rarity)} {t.name}
@@ -798,7 +880,7 @@ function GameViewport() {
       {waveBanner && phase === 'playing' && !anyModalOpen && (
         <div className="pointer-events-none fixed top-24 left-1/2 z-25 -translate-x-1/2 px-3">
           <div
-            className="rounded-2xl border bg-stone-950/94 px-6 py-2.5 text-center shadow-2xl"
+            className="animate-banner-slam rounded-2xl border bg-stone-950/94 px-6 py-2.5 text-center shadow-2xl"
             style={{
               borderColor: `${accent}99`,
               boxShadow: `0 0 28px ${accent}44`,
@@ -814,6 +896,26 @@ function GameViewport() {
         </div>
       )}
 
+      {/* Dopamine Killstreak & Overdrive Callout */}
+      {streakCallout && !waveBanner && phase === 'playing' && !inLobby && !anyModalOpen && (
+        <div key={streakCallout.id} className="pointer-events-none fixed top-24 left-1/2 z-25 -translate-x-1/2 px-3">
+          <div
+            className="animate-banner-slam rounded-xl border bg-stone-950/92 px-5 py-1.5 text-center shadow-2xl"
+            style={{
+              borderColor: `${streakCallout.color}aa`,
+              boxShadow: `0 0 24px ${streakCallout.color}44`,
+            }}
+          >
+            <div
+              className="font-display text-sm font-black tracking-[0.2em] uppercase sm:text-base"
+              style={{ color: streakCallout.color }}
+            >
+              {streakCallout.title}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Wave Completed Notification + Extraction / Next Wave Choice */}
       {phase === 'playing' && !inLobby && hud.waveCleared && !anyModalOpen && (
         <div className="pointer-events-auto fixed top-24 left-1/2 z-30 w-[92vw] max-w-md -translate-x-1/2 rounded-2xl border-2 border-cyan-400/75 bg-stone-950/95 p-4 text-center shadow-[0_0_32px_rgba(56,189,248,0.28)]">
@@ -821,16 +923,18 @@ function GameViewport() {
             Wave {hud.wave} Cleared
           </div>
           {waveClearNotice && (
-            <div className="mt-1.5 flex flex-wrap items-center justify-center gap-2 font-mono-num text-xs font-bold">
-              <span className="rounded bg-cyan-950/70 px-2 py-0.5 text-cyan-200 border border-cyan-500/40">
-                +{waveClearNotice.apoShards} Apo Shards
+            <div className="mt-2 flex flex-wrap items-center justify-center gap-2 font-mono-num text-xs font-bold">
+              <span className="inline-flex items-center gap-1.5 rounded bg-cyan-950/70 px-2.5 py-1 text-cyan-200 border border-cyan-500/40">
+                <ItemArtwork kind="shard" itemId="apo" alt="Apo Shard" sizeClass="h-5 w-5" accentColor="#22d3ee" />
+                <span>+{waveClearNotice.apoShards} Apo Shards</span>
               </span>
               {waveClearNotice.radiantShards > 0 && (
-                <span className="rounded bg-amber-950/70 px-2 py-0.5 text-amber-200 border border-amber-500/40">
-                  +{waveClearNotice.radiantShards} Radiant
+                <span className="inline-flex items-center gap-1.5 rounded bg-amber-950/70 px-2.5 py-1 text-amber-200 border border-amber-500/40">
+                  <ItemArtwork kind="shard" itemId="radiant" alt="Radiant Shard" sizeClass="h-5 w-5" accentColor="#fbbf24" />
+                  <span>+{waveClearNotice.radiantShards} Radiant</span>
                 </span>
               )}
-              <span className="rounded bg-sky-950/70 px-2 py-0.5 text-sky-200 border border-sky-500/40">
+              <span className="rounded bg-sky-950/70 px-2.5 py-1 text-sky-200 border border-sky-500/40">
                 +{waveClearNotice.bonusExp} EXP
               </span>
             </div>
@@ -877,6 +981,22 @@ function GameViewport() {
                 <span className="font-mono-num text-[11px] font-bold text-amber-300">
                   {hud.score.toLocaleString()}
                 </span>
+              </div>
+
+              {/* Integrated Vital Health Bar */}
+              <div className="mt-1.5">
+                <div className="flex items-center justify-between text-[10px] font-bold text-stone-300">
+                  <span>HP</span>
+                  <span className="font-mono-num">
+                    {Math.ceil(hud.hp)} / {hud.maxHp}
+                  </span>
+                </div>
+                <div className="mt-0.5 h-2 w-full overflow-hidden rounded-full border border-stone-800 bg-stone-900">
+                  <div
+                    className={`h-full transition-all duration-150 ${hpColor}`}
+                    style={{ width: `${hpPercent}%` }}
+                  />
+                </div>
               </div>
 
               {/* Resource Bank Strip (EXP + Apo Shards + Radiant) */}
@@ -1038,133 +1158,122 @@ function GameViewport() {
               )}
             </div>
 
-            {/* Top-Right Utility, Fountain (Park Only), Operations & Portal Bar */}
-            <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5">
-              {inLobby && (
-                <>
-                  <button
-                    type="button"
-                    onClick={openFountain}
-                    className="flex min-h-[44px] items-center gap-1.5 rounded-lg border border-sky-400/65 bg-sky-500/20 px-3 text-xs font-extrabold text-sky-100 shadow-md transition hover:bg-sky-500/30 active:scale-95 whitespace-nowrap"
-                  >
-                    <Droplets className="h-4 w-4 text-sky-300" />
-                    <span className="hidden sm:inline">Fountain</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => engineRef.current?.enterCombatZone()}
-                    className="flex min-h-[44px] items-center gap-1.5 rounded-lg bg-amber-400 px-3 text-xs font-extrabold text-stone-950 shadow-md transition hover:bg-amber-300 active:scale-95 whitespace-nowrap"
-                  >
-                    <Swords className="h-4 w-4" />
-                    <span className="hidden md:inline">Deploy Wave {hud.wave}</span>
-                  </button>
-                </>
+            {/* Top-Right Utility & Operations Bar + Live Combo Style Meter */}
+            <div className="flex flex-col items-end gap-2">
+              <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenu(null);
+                    setFountainOpen(false);
+                    setBountyOpen((v) => !v);
+                  }}
+                  aria-label="District Bounties & Quests"
+                  className="flex min-h-[44px] items-center gap-1.5 rounded-lg border border-amber-400/45 bg-stone-950/94 px-2.5 text-xs font-bold text-amber-200 shadow-md hover:bg-stone-800 whitespace-nowrap"
+                >
+                  <Compass className="h-4 w-4 text-amber-300" />
+                  <span className="hidden lg:inline">Bounties</span>
+                  {claimableOpCount > 0 && (
+                    <span className="rounded bg-emerald-400 px-1.5 py-0.5 font-mono-num text-[10px] font-extrabold text-stone-950">
+                      {claimableOpCount}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openMenu('character')}
+                  aria-label="Character & Runes (C)"
+                  className="flex min-h-[44px] items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-950/94 px-2.5 text-xs font-bold text-stone-200 shadow-md hover:border-amber-400/60 hover:bg-stone-800 whitespace-nowrap"
+                >
+                  <Backpack className="h-4 w-4 text-sky-300" />
+                  <span className="hidden sm:inline">Gear</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openMenu('settings')}
+                  aria-label="Settings & Cloud Save"
+                  className="flex h-11 w-11 items-center justify-center rounded-lg border border-stone-700 bg-stone-950/94 text-stone-200 shadow-md hover:bg-stone-800"
+                >
+                  <Settings className="h-4 w-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.toggleMusicMute()}
+                  aria-label={hud.isMusicMuted ? 'Enable Background Music' : 'Mute Background Music'}
+                  title={hud.isMusicMuted ? 'Music Off' : 'Music On'}
+                  className="flex h-11 w-11 items-center justify-center rounded-lg border border-stone-700 bg-stone-950/94 text-stone-200 shadow-md hover:bg-stone-800"
+                >
+                  <Music className={`h-4 w-4 ${hud.isMusicMuted || hud.isMuted ? 'text-stone-500' : 'text-amber-300'}`} />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.toggleMute()}
+                  aria-label={hud.isMuted ? 'Unmute Audio (M)' : 'Mute Audio (M)'}
+                  className="flex h-11 w-11 items-center justify-center rounded-lg border border-stone-700 bg-stone-950/94 text-stone-200 shadow-md hover:bg-stone-800"
+                >
+                  {hud.isMuted ? <VolumeX className="h-4 w-4 text-red-400" /> : <Volume2 className="h-4 w-4" />}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.resetZoom()}
+                  aria-label="Reset Camera Zoom"
+                  className="hidden h-11 w-11 items-center justify-center rounded-lg border border-stone-700 bg-stone-950/94 text-stone-200 shadow-md hover:bg-stone-800 sm:flex"
+                >
+                  <ZoomIn className="h-4 w-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    phase === 'paused' ? engineRef.current?.resumeGame() : engineRef.current?.pauseGame()
+                  }
+                  aria-label={phase === 'paused' ? 'Resume Game' : 'Pause Game'}
+                  className="flex h-11 w-11 items-center justify-center rounded-lg border border-stone-700 bg-stone-950/94 text-stone-200 shadow-md hover:bg-stone-800"
+                >
+                  {phase === 'paused' ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
+                </button>
+              </div>
+
+              {/* Live Style / Combo Rank Card in Combat */}
+              {phase === 'playing' && !inLobby && hud.combo > 0 && !anyModalOpen && (
+                <div
+                  key={hud.combo}
+                  className="animate-combo-pop w-44 rounded-xl border border-amber-400/50 bg-stone-950/92 px-3 py-2 text-right shadow-xl"
+                >
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span
+                      className={`font-display text-2xl font-black leading-none ${
+                        hud.comboRank === 'SSS'
+                          ? 'text-amber-300'
+                          : hud.comboRank === 'SS'
+                          ? 'text-pink-400'
+                          : hud.comboRank === 'S'
+                          ? 'text-orange-400'
+                          : hud.comboRank === 'A'
+                          ? 'text-sky-300'
+                          : 'text-stone-200'
+                      }`}
+                    >
+                      {hud.comboRank}
+                    </span>
+                    <div className="font-mono-num text-xs font-extrabold text-amber-200">
+                      {hud.combo} HIT{hud.combo > 1 ? 'S' : ''} · {hud.comboMult.toFixed(1)}x
+                    </div>
+                  </div>
+                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-stone-800">
+                    <div
+                      className="h-full bg-amber-400 transition-transform duration-75 origin-left"
+                      style={{ transform: `scaleX(${hud.comboTimerRatio})` }}
+                    />
+                  </div>
+                </div>
               )}
-
-              <button
-                type="button"
-                onClick={() => {
-                  setMenu(null);
-                  setFountainOpen(false);
-                  setBountyOpen((v) => !v);
-                }}
-                aria-label="District Bounties & Quests"
-                className="flex min-h-[44px] items-center gap-1.5 rounded-lg border border-amber-400/45 bg-stone-950/94 px-2.5 text-xs font-bold text-amber-200 shadow-md hover:bg-stone-800 whitespace-nowrap"
-              >
-                <Compass className="h-4 w-4 text-amber-300" />
-                <span className="hidden lg:inline">Bounties</span>
-                {claimableOpCount > 0 && (
-                  <span className="rounded bg-emerald-400 px-1.5 py-0.5 font-mono-num text-[10px] font-extrabold text-stone-950">
-                    {claimableOpCount}
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => openMenu('character')}
-                aria-label="Character & Runes (C)"
-                className="flex min-h-[44px] items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-950/94 px-2.5 text-xs font-bold text-stone-200 shadow-md hover:border-amber-400/60 hover:bg-stone-800 whitespace-nowrap"
-              >
-                <Backpack className="h-4 w-4 text-sky-300" />
-                <span className="hidden sm:inline">Gear</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => openMenu('settings')}
-                aria-label="Settings & Cloud Save"
-                className="flex h-11 w-11 items-center justify-center rounded-lg border border-stone-700 bg-stone-950/94 text-stone-200 shadow-md hover:bg-stone-800"
-              >
-                <Settings className="h-4 w-4" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => engineRef.current?.toggleMute()}
-                aria-label={hud.isMuted ? 'Unmute Audio (M)' : 'Mute Audio (M)'}
-                className="flex h-11 w-11 items-center justify-center rounded-lg border border-stone-700 bg-stone-950/94 text-stone-200 shadow-md hover:bg-stone-800"
-              >
-                {hud.isMuted ? <VolumeX className="h-4 w-4 text-red-400" /> : <Volume2 className="h-4 w-4" />}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => engineRef.current?.resetZoom()}
-                aria-label="Reset Camera Zoom"
-                className="hidden h-11 w-11 items-center justify-center rounded-lg border border-stone-700 bg-stone-950/94 text-stone-200 shadow-md hover:bg-stone-800 sm:flex"
-              >
-                <ZoomIn className="h-4 w-4" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  phase === 'paused' ? engineRef.current?.resumeGame() : engineRef.current?.pauseGame()
-                }
-                aria-label={phase === 'paused' ? 'Resume Game' : 'Pause Game'}
-                className="flex h-11 w-11 items-center justify-center rounded-lg border border-stone-700 bg-stone-950/94 text-stone-200 shadow-md hover:bg-stone-800"
-              >
-                {phase === 'paused' ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
-              </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Bottom-Center Vital Bar (Desktop) */}
-      {phase !== 'title' && phase !== 'gameover' && phase !== 'victory' && !anyModalOpen && (
-        <div className="pointer-events-none fixed bottom-3 left-1/2 z-15 hidden w-[clamp(220px,30vw,360px)] -translate-x-1/2 flex-col gap-1 rounded-xl border border-stone-700/80 bg-stone-950/94 px-3.5 py-2 shadow-xl md:flex">
-          <div className="flex items-center justify-between text-[11px] font-bold text-stone-200">
-            <span className="inline-flex items-center gap-1.5">
-              <span style={{ color: el.color }}>
-                <ElementEmblem element={activeLoadout.element} className="h-3.5 w-3.5" />
-              </span>
-              <span>
-                {cls.name} · {el.name}
-              </span>
-            </span>
-            <span className="font-mono-num">
-              {Math.ceil(hud.hp)} / {hud.maxHp} HP
-            </span>
-          </div>
-          <div className="h-2.5 w-full overflow-hidden rounded-full border border-stone-700 bg-stone-800">
-            <div className={`h-full transition-all duration-150 ${hpColor}`} style={{ width: `${hpPercent}%` }} />
-          </div>
-        </div>
-      )}
-
-      {/* Mobile Compact HP Bar */}
-      {phase !== 'title' && phase !== 'gameover' && phase !== 'victory' && !anyModalOpen && (
-        <div className="pointer-events-none fixed top-24 left-3 z-15 flex w-64 flex-col gap-1 rounded-lg border border-stone-700/80 bg-stone-950/94 px-3 py-1.5 shadow-md md:hidden">
-          <div className="flex justify-between text-[10px] font-bold text-stone-200">
-            <span>HP</span>
-            <span className="font-mono-num">
-              {Math.ceil(hud.hp)}/{hud.maxHp}
-            </span>
-          </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-stone-800">
-            <div className={`h-full transition-all duration-150 ${hpColor}`} style={{ width: `${hpPercent}%` }} />
           </div>
         </div>
       )}
@@ -1199,8 +1308,6 @@ function GameViewport() {
       )}
 
       {/* Character, Forge, Runes & Settings Modal */}
-      {menu && (() => { engineRef.current?.setCharacterFocus(true); return null; })()}
-      {!menu && (() => { engineRef.current?.setCharacterFocus(false); return null; })()}
       {menu && (
         <CharacterMenu
           tab={menu}

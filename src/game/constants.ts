@@ -99,6 +99,7 @@ export interface HudSnapshot {
   combo: number;
   comboRank: string;
   comboMult: number;
+  comboTimerRatio: number;
   wave: number;
   totalWaves: number;
   waveName: string;
@@ -132,6 +133,7 @@ export interface HudSnapshot {
   fps: number;
   zoom: number;
   isMuted: boolean;
+  isMusicMuted: boolean;
   skillCooldownRatio: number; // 0 = ready, 1 = full cooldown
   skillCooldownSec: number;
   skillName: string;
@@ -181,10 +183,10 @@ export const MAX_ZOOM = 3.2;
 export const FIXED_DT = 1 / 60;
 export const MAX_FRAME_DT = 0.05;
 
-export const PLAYER_SPEED = 20;
-export const PLAYER_DASH_SPEED = 44;
-export const PLAYER_DASH_DURATION = 0.16;
-export const PLAYER_DASH_COOLDOWN = 0.95;
+export const PLAYER_SPEED = 11.5;
+export const PLAYER_DASH_SPEED = 26;
+export const PLAYER_DASH_DURATION = 0.20;
+export const PLAYER_DASH_COOLDOWN = 1.0;
 export const PLAYER_RADIUS = 0.85;
 export const PLAYER_MAX_HP = 100;
 export const PLAZA_HEAL_RATE = 14.0; // HP per second inside Park Lobby Safe Zone
@@ -200,7 +202,7 @@ export const SLOWMO_DURATION_SEC = 0.35;
 export const COUNTER_WINDOW_SEC = 1.6;
 export const POISE_BREAK_DURATION_SEC = 4.0;
 
-export const ATTACK_COOLDOWN = 0.34;
+export const ATTACK_COOLDOWN = 0.45;
 export const ATTACK_RANGE = 5.6;
 export const ATTACK_ARC_COS = -0.15;
 export const ATTACK_BASE_DAMAGE = 20;
@@ -386,7 +388,7 @@ export const ENEMY_TIER_MODS: Record<
   EnemyTier,
   { scale: number; hp: number; atk: number; stagger: number; speed: number }
 > = {
-  runt: { scale: 0.78, hp: 0.7, atk: 0.85, stagger: 0.65, speed: 1.25 },
+  runt: { scale: 0.78, hp: 0.7, atk: 0.85, stagger: 0.65, speed: 1.15 },
   standard: { scale: 1.0, hp: 1.0, atk: 1.0, stagger: 1.0, speed: 1.0 },
   alpha: { scale: 1.42, hp: 1.85, atk: 1.35, stagger: 1.75, speed: 0.9 },
   boss: { scale: 1.55, hp: 2.2, atk: 1.4, stagger: 1.5, speed: 1.0 },

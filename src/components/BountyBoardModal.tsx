@@ -10,6 +10,7 @@ import {
   masteryXpForNext,
 } from '../game/rpg';
 import { ActiveBountyState, DISTRICT_BOUNTIES, DistrictBountyDef } from '../game/waves';
+import { ItemArtwork } from './ItemArtwork';
 
 interface BountyBoardModalProps {
   rpg: RpgState;
@@ -197,12 +198,18 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
                         </div>
                         <div className="mt-2 font-display text-sm font-bold text-stone-100">{def.title}</div>
                         <p className="mt-1 text-xs text-stone-400">{def.description}</p>
-                        <div className="mt-2.5 flex flex-wrap gap-2 font-mono-num text-[11px] text-cyan-200">
-                          <span>+{def.rewardApoShards} Shards</span>
+                        <div className="mt-2.5 flex flex-wrap items-center gap-2 font-mono-num text-[11px] text-cyan-200">
+                          <span className="inline-flex items-center gap-1.5">
+                            <ItemArtwork kind="shard" itemId="apo" alt="Apo Shard" sizeClass="h-5 w-5" accentColor="#22d3ee" />
+                            <span>+{def.rewardApoShards} Shards</span>
+                          </span>
                           {def.rewardRadiantShards > 0 && (
                             <span className="text-amber-300">+{def.rewardRadiantShards} Radiant</span>
                           )}
-                          <span className="text-purple-300">+{def.rewardReforgeCores} Cores</span>
+                          <span className="inline-flex items-center gap-1.5 text-purple-300">
+                            <ItemArtwork kind="material" itemId="reforgeCore" alt="Reforge Core" sizeClass="h-5 w-5" />
+                            <span>+{def.rewardReforgeCores} Cores</span>
+                          </span>
                           <span className="text-emerald-300">+{def.rewardAwakeningShards} Awaken</span>
                         </div>
                       </div>

@@ -347,6 +347,7 @@ export function compileCharacterAnimationClips(
   clips.Dash = buildDashClip(rig, profile);
   clips.HitReact = buildHitReactClip(rig, profile);
   clips.Death = buildDeathClip(rig);
+  clips.finisher = buildFinisherClip(rig, profile);
 
   const stepEntries = Object.values(moveset.steps);
   stepEntries.forEach((step, idx) => {
@@ -819,6 +820,58 @@ function buildDeathClip(rig: CharacterRig): THREE.AnimationClip {
       [-0.15, -0.2, 0],
       [-0.3, -0.28, 0],
     ]),
+  ]);
+}
+
+function buildFinisherClip(rig: CharacterRig, profile: ClassRigProportions): THREE.AnimationClip {
+  const d = 0.38;
+  const t = [0, 0.11, 0.22, 0.3, d];
+  const h = profile.heightScale;
+  return new THREE.AnimationClip('finisher', d, [
+    makeRelPosTrack(rig, 'Hips', t, [
+      [0, 0, 0],
+      [0, 0.22 * h, -0.06],
+      [0, -0.18 * h, 0.24],
+      [0, -0.1 * h, 0.14],
+      [0, 0, 0],
+    ]),
+    makeRelRotTrack(rig, 'Spine', t, [
+      [0, 0, 0],
+      [-0.34, -0.25, 0],
+      [0.48, 0.32, 0],
+      [0.26, 0.16, 0],
+      [0, 0, 0],
+    ]),
+    makeRelRotTrack(rig, 'Chest', t, [
+      [0, 0, 0],
+      [-0.42, -0.35, 0],
+      [0.62, 0.45, 0],
+      [0.32, 0.22, 0],
+      [0, 0, 0],
+    ]),
+    makeRelRotTrack(rig, 'UpperArm_R', t, [
+      [0, 0, 0],
+      [-2.55, -0.2, 0.24],
+      [-0.25, 0.42, -0.25],
+      [-0.18, 0.25, -0.15],
+      [0, 0, 0],
+    ]),
+    makeRelRotTrack(rig, 'Forearm_R', t, [
+      [0, 0, 0],
+      [-0.35, 0, 0],
+      [0.28, 0, 0],
+      [0.14, 0, 0],
+      [0, 0, 0],
+    ]),
+    makeRelRotTrack(rig, 'UpperArm_L', t, [
+      [0, 0, 0],
+      [-2.15, 0.2, -0.24],
+      [-0.25, -0.42, 0.25],
+      [-0.18, -0.25, 0.15],
+      [0, 0, 0],
+    ]),
+    makeRelRotTrack(rig, 'Thigh_L', t, [[0, 0, 0], [0.22, 0, 0], [-0.72, 0, 0], [-0.4, 0, 0], [0, 0, 0]]),
+    makeRelRotTrack(rig, 'Shin_L', t, [[0, 0, 0], [0.24, 0, 0], [0.76, 0, 0], [0.4, 0, 0], [0, 0, 0]]),
   ]);
 }
 
@@ -1388,7 +1441,7 @@ export class CharacterRigAnimator {
     if (!clip) return;
     const scale =
       targetDurationSec && targetDurationSec > 0.04 ? clip.duration / targetDurationSec : 1;
-    this.play(clipName, 0.05, false, THREE.MathUtils.clamp(scale, 0.55, 2.6));
+    this.play(clipName, 0.035, false, THREE.MathUtils.clamp(scale, 0.55, 2.8));
   }
 
   public update(deltaSec: number, planarSpeed = 0, isDashing = false): void {
@@ -1400,12 +1453,12 @@ export class CharacterRigAnimator {
 
     if (this.oneShotRemaining <= 0) {
       if (isDashing) {
-        this.play('Dash', 0.05, true, 1.15);
-      } else if (planarSpeed > 9.5) {
-        const runScale = THREE.MathUtils.clamp(planarSpeed / 18, 0.85, 1.45);
+        this.play('Dash', 0.05, true, 1.0);
+      } else if (planarSpeed > 5.8) {
+        const runScale = THREE.MathUtils.clamp(planarSpeed / 11.5, 0.78, 1.32);
         this.play('Run', 0.12, true, runScale);
-      } else if (planarSpeed > 0.6) {
-        this.play('Walk', 0.14, true, 1.05);
+      } else if (planarSpeed > 0.45) {
+        this.play('Walk', 0.14, true, 0.92);
       } else {
         this.play('Idle', 0.16, true, 1.0);
       }
@@ -1416,10 +1469,10 @@ export class CharacterRigAnimator {
   }
 
   private updateSecondaryBones(planarSpeed: number, isDashing: boolean): void {
-    const speedNorm = isDashing ? 1.0 : Math.min(1, planarSpeed / 18);
-    const freq = 3.4 + speedNorm * 5.8;
-    const windPitch = speedNorm * 0.4 + Math.sin(this.elapsed * freq) * (0.04 + speedNorm * 0.1);
-    const swayZ = Math.cos(this.elapsed * 2.8) * (0.03 + speedNorm * 0.06);
+    const speedNorm = isDashing ? 1.0 : Math.min(1, planarSpeed / 11.5);
+    const freq = 2.6 + speedNorm * 4.0;
+    const windPitch = speedNorm * 0.36 + Math.sin(this.elapsed * freq) * (0.035 + speedNorm * 0.085);
+    const swayZ = Math.cos(this.elapsed * 2.1) * (0.025 + speedNorm * 0.05);
 
     const cloakB = this.rig.bones.Cloak_B;
     const cloakL = this.rig.bones.Cloak_L;

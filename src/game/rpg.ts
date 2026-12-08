@@ -1,5 +1,5 @@
 import { CLASSES, ElementType, Loadout, ServantClass, combineMods } from './loadout';
-import { PlayZone, computeFountainBonuses } from './fountain';
+import { PlayZone, STATUE_LEVELS, computeFountainBonuses } from './fountain';
 
 export type StatKey = 'hp' | 'atk' | 'def' | 'hpPct' | 'atkPct' | 'defPct' | 'critRate' | 'critDmg' | 'er' | 'elemDmg';
 export interface StatEntry { stat: StatKey; value: number }
@@ -454,6 +454,7 @@ export interface RpgState {
   totalKills: number;
   bountiesCompleted: number;
   fountainRanks: Record<string, number>;
+  fountainStatueLevel: number;
   materials: Materials;
   weapons: Weapon[];
   artifacts: Artifact[];
@@ -516,6 +517,7 @@ export function createInitialRpg(): RpgState {
     totalKills: 0,
     bountiesCompleted: 0,
     fountainRanks: {},
+    fountainStatueLevel: 1,
     materials: { book: 8, ore: 16, aetherDust: 20, reforgeCore: 2, awakeningShard: 1 },
     weapons,
     artifacts,
@@ -1180,6 +1182,7 @@ export function mergeRpgWithDefaults(partial?: Partial<RpgState>): RpgState {
     ...partial,
     materials: { ...init.materials, ...(partial.materials ?? {}) },
     fountainRanks: { ...(partial.fountainRanks ?? {}) },
+    fountainStatueLevel: typeof partial.fountainStatueLevel === 'number' ? Math.max(1, Math.min(6, partial.fountainStatueLevel)) : 1,
     weapons: mergedWeapons,
     artifacts: Array.isArray(partial.artifacts) ? partial.artifacts : init.artifacts,
     equippedArtifacts: { ...init.equippedArtifacts, ...(partial.equippedArtifacts ?? {}) },
@@ -1189,6 +1192,36 @@ export function mergeRpgWithDefaults(partial?: Partial<RpgState>): RpgState {
     dailyQuests: Array.isArray(partial.dailyQuests) && partial.dailyQuests.length > 0 ? partial.dailyQuests : init.dailyQuests,
     achievements: mergedAch,
   });
+}
+
+export function elevateFountainStatue(rpg: RpgState, activeZone: PlayZone = 'park_lobby'): { next: RpgState; ok: boolean; reason?: string } {
+  if (activeZone !== 'park_lobby') {
+    return { next: rpg, ok: false, reason: 'Return to Kidapawan Park Fountain to offer shards.' };
+  }
+  const curLevel = Math.max(1, Math.min(6, rpg.fountainStatueLevel ?? 1));
+  if (curLevel >= STATUE_LEVELS.length) {
+    return { next: rpg, ok: false, reason: 'Sacred Fountain is already at maximum Divine Sanctuary rank.' };
+  }
+  const def = STATUE_LEVELS.find((s) => s.level === curLevel);
+  if (!def) return { next: rpg, ok: false, reason: 'Invalid statue level.' };
+
+  if (rpg.apoShards < def.apoShardsRequired) {
+    return { next: rpg, ok: false, reason: `Need ${def.apoShardsRequired - rpg.apoShards} more Apo Shards to elevate Statue.` };
+  }
+  if (rpg.bankedExp < def.expRequired) {
+    return { next: rpg, ok: false, reason: `Need ${def.expRequired - rpg.bankedExp} more Combat EXP to elevate Statue.` };
+  }
+
+  let next: RpgState = {
+    ...rpg,
+    bankedExp: rpg.bankedExp - def.expRequired,
+    apoShards: rpg.apoShards - def.apoShardsRequired,
+    radiantShards: rpg.radiantShards + def.rewardRadiant,
+    fountainStatueLevel: curLevel + 1,
+    updatedAtMs: Date.now(),
+  };
+  next = addMasteryXp(next, def.rewardMastery);
+  return { next, ok: true };
 }
 
 export function loadSavedProfile(): SavedProfile {

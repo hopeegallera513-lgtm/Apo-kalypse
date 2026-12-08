@@ -22,7 +22,7 @@ export interface AttackStep {
 }
 
 const S = (p: Partial<AttackStep> & { name: string; animClip: string }): AttackStep => ({
-  dur: 0.2,
+  dur: 0.25,
   cd: 1,
   dmg: 1,
   range: 1,
@@ -34,14 +34,14 @@ const S = (p: Partial<AttackStep> & { name: string; animClip: string }): AttackS
   ...p,
 });
 
-export const ATTACK_CHAIN_WINDOW = 0.72; // seconds after cooldown to continue a chain
+export const ATTACK_CHAIN_WINDOW = 0.85; // seconds after cooldown to continue a chain
 
 export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
   saber: [
     S({
       name: CHARACTER_MOVESETS.saber.steps.saber_l1.name,
       animClip: CHARACTER_MOVESETS.saber.steps.saber_l1.animClip,
-      dur: 0.2,
+      dur: 0.26,
       dmg: 1.0,
       lunge: 0.5,
       slash: { sx: 1.05, sz: 1.0, rot: [-0.35, 0.35], opacity: 0.8 },
@@ -49,7 +49,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
     S({
       name: CHARACTER_MOVESETS.saber.steps.saber_l2.name,
       animClip: CHARACTER_MOVESETS.saber.steps.saber_l2.animClip,
-      dur: 0.2,
+      dur: 0.26,
       dmg: 1.15,
       lunge: 0.65,
       elementalAction: 'prime',
@@ -58,7 +58,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
     S({
       name: CHARACTER_MOVESETS.saber.steps.saber_lunge_thrust.name,
       animClip: CHARACTER_MOVESETS.saber.steps.saber_lunge_thrust.animClip,
-      dur: 0.22,
+      dur: 0.28,
       dmg: 1.45,
       range: 1.2,
       lunge: 1.1,
@@ -68,7 +68,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
     S({
       name: CHARACTER_MOVESETS.saber.steps.saber_judgment_cleave.name,
       animClip: CHARACTER_MOVESETS.saber.steps.saber_judgment_cleave.animClip,
-      dur: 0.3,
+      dur: 0.38,
       cd: 1.55,
       dmg: 2.25,
       range: 1.35,
@@ -87,8 +87,8 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
     S({
       name: CHARACTER_MOVESETS.archer.steps.archer_l1.name,
       animClip: CHARACTER_MOVESETS.archer.steps.archer_l1.animClip,
-      dur: 0.16,
-      cd: 0.76,
+      dur: 0.22,
+      cd: 0.78,
       dmg: 0.9,
       range: 1.2,
       arcCos: 0.45,
@@ -99,8 +99,8 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
     S({
       name: CHARACTER_MOVESETS.archer.steps.archer_l2.name,
       animClip: CHARACTER_MOVESETS.archer.steps.archer_l2.animClip,
-      dur: 0.17,
-      cd: 0.82,
+      dur: 0.24,
+      cd: 0.84,
       dmg: 1.05,
       range: 1.25,
       arcCos: 0.4,
@@ -113,8 +113,8 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
     S({
       name: CHARACTER_MOVESETS.archer.steps.archer_l3.name,
       animClip: CHARACTER_MOVESETS.archer.steps.archer_l3.animClip,
-      dur: 0.2,
-      cd: 0.95,
+      dur: 0.26,
+      cd: 0.96,
       dmg: 1.35,
       range: 1.4,
       arcCos: 0.3,
@@ -129,7 +129,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
     S({
       name: CHARACTER_MOVESETS.archer.steps.archer_piercing_shot.name,
       animClip: CHARACTER_MOVESETS.archer.steps.archer_piercing_shot.animClip,
-      dur: 0.28,
+      dur: 0.36,
       cd: 1.55,
       dmg: 2.2,
       range: 1.6,
@@ -148,7 +148,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
     S({
       name: CHARACTER_MOVESETS.lancer.steps.lancer_l1.name,
       animClip: CHARACTER_MOVESETS.lancer.steps.lancer_l1.animClip,
-      dur: 0.17,
+      dur: 0.23,
       dmg: 1.05,
       range: 1.2,
       lunge: 0.95,
@@ -157,7 +157,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
     S({
       name: CHARACTER_MOVESETS.lancer.steps.lancer_l2.name,
       animClip: CHARACTER_MOVESETS.lancer.steps.lancer_l2.animClip,
-      dur: 0.19,
+      dur: 0.25,
       dmg: 1.18,
       range: 1.22,
       lunge: 0.85,
@@ -167,7 +167,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
     S({
       name: CHARACTER_MOVESETS.lancer.steps.lancer_l3.name,
       animClip: CHARACTER_MOVESETS.lancer.steps.lancer_l3.animClip,
-      dur: 0.21,
+      dur: 0.27,
       dmg: 1.4,
       range: 1.3,
       lunge: 1.35,
@@ -177,7 +177,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
     S({
       name: CHARACTER_MOVESETS.lancer.steps.lancer_crimson_spiral.name,
       animClip: CHARACTER_MOVESETS.lancer.steps.lancer_crimson_spiral.animClip,
-      dur: 0.3,
+      dur: 0.38,
       cd: 1.55,
       dmg: 2.4,
       range: 1.55,
@@ -195,7 +195,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
     S({
       name: CHARACTER_MOVESETS.rider.steps.rider_l1.name,
       animClip: CHARACTER_MOVESETS.rider.steps.rider_l1.animClip,
-      dur: 0.16,
+      dur: 0.22,
       dmg: 0.95,
       lunge: 1.6,
       slash: { sx: 1.0, sz: 1.0, rot: [-0.35, 0.35], opacity: 0.8 },
@@ -203,7 +203,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
     S({
       name: CHARACTER_MOVESETS.rider.steps.rider_l2.name,
       animClip: CHARACTER_MOVESETS.rider.steps.rider_l2.animClip,
-      dur: 0.17,
+      dur: 0.24,
       dmg: 1.15,
       lunge: 1.75,
       elementalAction: 'prime',
@@ -212,7 +212,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
     S({
       name: CHARACTER_MOVESETS.rider.steps.rider_slide_sweep.name,
       animClip: CHARACTER_MOVESETS.rider.steps.rider_slide_sweep.animClip,
-      dur: 0.2,
+      dur: 0.27,
       dmg: 1.4,
       lunge: 2.2,
       hop: 0.16,
@@ -221,7 +221,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
     S({
       name: CHARACTER_MOVESETS.rider.steps.rider_pouch_bomb_slam.name,
       animClip: CHARACTER_MOVESETS.rider.steps.rider_pouch_bomb_slam.animClip,
-      dur: 0.3,
+      dur: 0.38,
       cd: 1.5,
       dmg: 2.2,
       arcCos: -1,
@@ -238,7 +238,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
     S({
       name: CHARACTER_MOVESETS.caster.steps.caster_l1.name,
       animClip: CHARACTER_MOVESETS.caster.steps.caster_l1.animClip,
-      dur: 0.18,
+      dur: 0.24,
       dmg: 0.95,
       arcCos: 0.3,
       elementalAction: 'prime',
@@ -249,7 +249,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
     S({
       name: CHARACTER_MOVESETS.caster.steps.caster_l2.name,
       animClip: CHARACTER_MOVESETS.caster.steps.caster_l2.animClip,
-      dur: 0.19,
+      dur: 0.26,
       dmg: 1.1,
       arcCos: 0.2,
       elementalAction: 'prime',
@@ -261,7 +261,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
     S({
       name: CHARACTER_MOVESETS.caster.steps.caster_l3.name,
       animClip: CHARACTER_MOVESETS.caster.steps.caster_l3.animClip,
-      dur: 0.22,
+      dur: 0.29,
       dmg: 1.35,
       range: 1.3,
       lunge: -0.45,
@@ -274,7 +274,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
     S({
       name: CHARACTER_MOVESETS.caster.steps.caster_crystal_detonation.name,
       animClip: CHARACTER_MOVESETS.caster.steps.caster_crystal_detonation.animClip,
-      dur: 0.34,
+      dur: 0.42,
       cd: 1.65,
       dmg: 2.5,
       range: 1.45,
@@ -294,8 +294,8 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
     S({
       name: CHARACTER_MOVESETS.assassin.steps.assassin_l1.name,
       animClip: CHARACTER_MOVESETS.assassin.steps.assassin_l1.animClip,
-      dur: 0.13,
-      cd: 0.7,
+      dur: 0.18,
+      cd: 0.74,
       dmg: 0.85,
       lunge: 0.8,
       slash: { sx: 0.88, sz: 0.92, rot: [-0.35, 0.35], opacity: 0.76 },
@@ -303,8 +303,8 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
     S({
       name: CHARACTER_MOVESETS.assassin.steps.assassin_l2.name,
       animClip: CHARACTER_MOVESETS.assassin.steps.assassin_l2.animClip,
-      dur: 0.14,
-      cd: 0.75,
+      dur: 0.19,
+      cd: 0.78,
       dmg: 1.0,
       lunge: 1.0,
       elementalAction: 'prime',
@@ -313,8 +313,8 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
     S({
       name: CHARACTER_MOVESETS.assassin.steps.assassin_l3.name,
       animClip: CHARACTER_MOVESETS.assassin.steps.assassin_l3.animClip,
-      dur: 0.16,
-      cd: 0.85,
+      dur: 0.22,
+      cd: 0.88,
       dmg: 1.25,
       lunge: 1.35,
       slash: { sx: 1.05, sz: 1.12, rot: [-0.4, 0.4], opacity: 0.88 },
@@ -322,7 +322,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
     S({
       name: CHARACTER_MOVESETS.assassin.steps.assassin_shadow_eviscerate.name,
       animClip: CHARACTER_MOVESETS.assassin.steps.assassin_shadow_eviscerate.animClip,
-      dur: 0.24,
+      dur: 0.32,
       cd: 1.4,
       dmg: 2.6,
       lunge: 3.2,
@@ -337,7 +337,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
     S({
       name: CHARACTER_MOVESETS.berserker.steps.berserker_l1.name,
       animClip: CHARACTER_MOVESETS.berserker.steps.berserker_l1.animClip,
-      dur: 0.24,
+      dur: 0.3,
       cd: 1.18,
       dmg: 1.3,
       range: 1.12,
@@ -348,7 +348,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
     S({
       name: CHARACTER_MOVESETS.berserker.steps.berserker_l2.name,
       animClip: CHARACTER_MOVESETS.berserker.steps.berserker_l2.animClip,
-      dur: 0.24,
+      dur: 0.3,
       cd: 1.18,
       dmg: 1.45,
       range: 1.18,
@@ -360,7 +360,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
     S({
       name: CHARACTER_MOVESETS.berserker.steps.berserker_whirlwind.name,
       animClip: CHARACTER_MOVESETS.berserker.steps.berserker_whirlwind.animClip,
-      dur: 0.28,
+      dur: 0.34,
       cd: 1.28,
       dmg: 1.8,
       range: 1.25,
@@ -373,7 +373,7 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
     S({
       name: CHARACTER_MOVESETS.berserker.steps.berserker_seismic_slam.name,
       animClip: CHARACTER_MOVESETS.berserker.steps.berserker_seismic_slam.animClip,
-      dur: 0.36,
+      dur: 0.44,
       cd: 1.75,
       dmg: 2.85,
       range: 1.42,

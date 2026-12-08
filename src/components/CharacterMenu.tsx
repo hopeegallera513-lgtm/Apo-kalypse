@@ -51,6 +51,7 @@ import {
 } from '../game/rpg';
 import { BURSTS, SKILLS } from '../game/skills';
 import { ClassEmblem, ElementEmblem } from './GameEmblems';
+import { ItemArtwork } from './ItemArtwork';
 
 export type MenuTab = 'character' | 'bag' | 'runes' | 'settings';
 
@@ -360,17 +361,26 @@ export const CharacterMenu: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => (weapon ? openItem(weapon.id, 'weapon') : (setFilter('weapon'), onTab('bag')))}
-                  className="mb-1.5 flex min-h-[44px] w-full items-center justify-between rounded-lg border border-stone-700 bg-stone-900 px-3 py-2 text-left text-xs hover:border-stone-500"
+                  className="mb-1.5 flex min-h-[48px] w-full items-center justify-between gap-2.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-2 text-left text-xs hover:border-stone-500"
                 >
-                  <span>
-                    <b>{weapon ? weapon.name : 'No weapon'}</b>{' '}
-                    {weapon && (
-                      <span className="text-amber-400">
-                        {stars(weapon.rarity)} Lv.{weapon.level} · R{weapon.awakeningRank ?? 1}
-                      </span>
-                    )}
-                  </span>
-                  <span className="font-mono-num text-stone-400">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <ItemArtwork
+                      kind="weapon"
+                      itemId={weapon?.id}
+                      rarity={weapon?.rarity}
+                      alt={weapon ? weapon.name : 'Weapon slot'}
+                      sizeClass="h-9 w-9"
+                    />
+                    <span className="min-w-0 truncate">
+                      <b className="block truncate">{weapon ? weapon.name : 'No weapon'}</b>
+                      {weapon && (
+                        <span className="text-amber-400">
+                          {stars(weapon.rarity)} Lv.{weapon.level} · R{weapon.awakeningRank ?? 1}
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                  <span className="font-mono-num shrink-0 text-stone-400">
                     {weapon ? `ATK ${weaponAtk(weapon)}` : 'Weapon'}
                   </span>
                 </button>
@@ -381,15 +391,24 @@ export const CharacterMenu: React.FC<Props> = ({
                       key={slot}
                       type="button"
                       onClick={() => (a ? openItem(a.id, 'artifact') : (setFilter('artifact'), onTab('bag')))}
-                      className="mb-1.5 flex min-h-[44px] w-full items-center justify-between rounded-lg border border-stone-700 bg-stone-900 px-3 py-2 text-left text-xs hover:border-stone-500"
+                      className="mb-1.5 flex min-h-[48px] w-full items-center justify-between gap-2.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-2 text-left text-xs hover:border-stone-500"
                     >
-                      <span>
-                        <span className="text-stone-500">{SLOT_LABEL[slot]}</span>
-                        <br />
-                        <b>{a ? a.name : 'Empty'}</b>{' '}
-                        {a && <span className="text-[10px] text-amber-400">{stars(a.rarity)}</span>}
-                      </span>
-                      <span className="text-right text-stone-400">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <ItemArtwork
+                          kind="artifact"
+                          itemId={a?.id}
+                          rarity={a?.rarity}
+                          alt={a ? a.name : SLOT_LABEL[slot]}
+                          sizeClass="h-9 w-9"
+                        />
+                        <span className="min-w-0">
+                          <span className="text-[10px] text-stone-500">{SLOT_LABEL[slot]}</span>
+                          <br />
+                          <b className="truncate">{a ? a.name : 'Empty'}</b>{' '}
+                          {a && <span className="text-[10px] text-amber-400">{stars(a.rarity)}</span>}
+                        </span>
+                      </div>
+                      <span className="shrink-0 text-right text-stone-400">
                         {a ? (
                           <>
                             {ARTIFACT_SETS[a.setId]?.name ?? a.setId}
@@ -476,12 +495,21 @@ export const CharacterMenu: React.FC<Props> = ({
               {filter === 'material' ? (
                 <div className="grid gap-2">
                   {(Object.keys(MATERIAL_INFO) as Array<keyof typeof MATERIAL_INFO>).map((k) => (
-                    <div key={k} className="rounded-lg border border-stone-700 bg-stone-900 p-3 text-xs">
-                      <div className="flex justify-between">
-                        <b>{MATERIAL_INFO[k].name}</b>
-                        <span className="font-mono-num text-amber-300">×{rpg.materials[k]}</span>
+                    <div key={k} className="flex items-start gap-3 rounded-lg border border-stone-700 bg-stone-900 p-2.5 text-xs">
+                      <ItemArtwork
+                        kind="material"
+                        itemId={k}
+                        rarity={k === 'awakeningShard' ? 5 : k === 'reforgeCore' ? 4 : 3}
+                        alt={MATERIAL_INFO[k].name}
+                        sizeClass="h-11 w-11"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex justify-between gap-2">
+                          <b>{MATERIAL_INFO[k].name}</b>
+                          <span className="font-mono-num text-amber-300">×{rpg.materials[k]}</span>
+                        </div>
+                        <p className="mt-1 text-stone-400">{MATERIAL_INFO[k].desc}</p>
                       </div>
-                      <p className="mt-1 text-stone-400">{MATERIAL_INFO[k].desc}</p>
                     </div>
                   ))}
                 </div>
@@ -497,26 +525,35 @@ export const CharacterMenu: React.FC<Props> = ({
                           setLockedSubIdx(null);
                           setForgeNote(null);
                         }}
-                        className={`min-h-[44px] rounded-lg border p-2 text-left text-xs transition-colors ${
+                        className={`flex min-h-[54px] items-center gap-2 rounded-lg border p-2 text-left text-xs transition-colors ${
                           selected === i.id
                             ? 'border-amber-400 bg-amber-500/10'
                             : 'border-stone-700 bg-stone-900 hover:border-stone-500'
                         }`}
                       >
-                        <div className="truncate font-bold">{itemTitle(i)}</div>
-                        <div className={i.rarity >= 5 ? 'text-amber-300' : i.rarity === 4 ? 'text-purple-400' : 'text-sky-400'}>
-                          {stars(i.rarity)} <span className="text-stone-400">Lv.{i.level}</span>
-                          {i.kind === 'weapon' && (
-                            <span className="ml-1 text-emerald-300">R{i.awakeningRank ?? 1}</span>
-                          )}
-                        </div>
-                        {i.kind === 'artifact' && (
-                          <div className="truncate text-[10px] text-stone-500">
-                            {SLOT_LABEL[(i as Artifact).slot].split(' ')[0]} ·{' '}
-                            {ARTIFACT_SETS[(i as Artifact).setId]?.name ?? (i as Artifact).setId}
+                        <ItemArtwork
+                          kind={i.kind === 'weapon' ? 'weapon' : 'artifact'}
+                          itemId={i.id}
+                          rarity={i.rarity}
+                          alt={i.name}
+                          sizeClass="h-10 w-10"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-bold">{itemTitle(i)}</div>
+                          <div className={i.rarity >= 5 ? 'text-amber-300' : i.rarity === 4 ? 'text-purple-400' : 'text-sky-400'}>
+                            {stars(i.rarity)} <span className="text-stone-400">Lv.{i.level}</span>
+                            {i.kind === 'weapon' && (
+                              <span className="ml-1 text-emerald-300">R{i.awakeningRank ?? 1}</span>
+                            )}
                           </div>
-                        )}
-                        {isEquipped(rpg, i.id) && <div className="text-[10px] font-bold text-emerald-400">Equipped</div>}
+                          {i.kind === 'artifact' && (
+                            <div className="truncate text-[10px] text-stone-500">
+                              {SLOT_LABEL[(i as Artifact).slot].split(' ')[0]} ·{' '}
+                              {ARTIFACT_SETS[(i as Artifact).setId]?.name ?? (i as Artifact).setId}
+                            </div>
+                          )}
+                          {isEquipped(rpg, i.id) && <div className="text-[10px] font-bold text-emerald-400">Equipped</div>}
+                        </div>
                       </button>
                     ))}
                   </div>
@@ -526,19 +563,30 @@ export const CharacterMenu: React.FC<Props> = ({
                       <p className="text-stone-500">Select an item to inspect, reinforce, reforge, or awaken.</p>
                     ) : (
                       <>
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="font-display text-base font-bold">{sel.name}</div>
-                          {sel.kind === 'weapon' && (
-                            <span className="rounded bg-amber-500/20 px-2 py-0.5 font-mono-num text-[11px] font-bold text-amber-300">
-                              Awaken R{sel.awakeningRank ?? 1}/5
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-amber-400">
-                          {stars(sel.rarity)}{' '}
-                          <span className="text-stone-400">
-                            Lv.{sel.level}/{itemMaxLevel(sel)}
-                          </span>
+                        <div className="flex items-start gap-3">
+                          <ItemArtwork
+                            kind={sel.kind === 'weapon' ? 'weapon' : 'artifact'}
+                            itemId={sel.id}
+                            rarity={sel.rarity}
+                            alt={sel.name}
+                            sizeClass="h-12 w-12"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="truncate font-display text-base font-bold">{sel.name}</div>
+                              {sel.kind === 'weapon' && (
+                                <span className="shrink-0 rounded bg-amber-500/20 px-2 py-0.5 font-mono-num text-[11px] font-bold text-amber-300">
+                                  Awaken R{sel.awakeningRank ?? 1}/5
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-amber-400">
+                              {stars(sel.rarity)}{' '}
+                              <span className="text-stone-400">
+                                Lv.{sel.level}/{itemMaxLevel(sel)}
+                              </span>
+                            </div>
+                          </div>
                         </div>
                         {sel.kind === 'weapon' && <p className="mt-1 text-stone-400">{sel.desc}</p>}
                         {sel.kind === 'artifact' && ARTIFACT_SETS[sel.setId] && (
@@ -720,10 +768,17 @@ export const CharacterMenu: React.FC<Props> = ({
                           return (
                             <div
                               key={rune.id}
-                              className={`flex items-center justify-between gap-2 rounded-lg border p-2 text-xs ${
+                              className={`flex items-center justify-between gap-2.5 rounded-lg border p-2 text-xs ${
                                 equipped ? 'border-purple-400 bg-purple-950/35' : 'border-stone-800 bg-stone-950/75'
                               }`}
                             >
+                              <ItemArtwork
+                                kind="rune"
+                                itemId={rune.id}
+                                rarity={rune.tier === 3 ? 5 : rune.tier >= 1 ? 4 : 3}
+                                alt={rune.name}
+                                sizeClass="h-10 w-10"
+                              />
                               <div className="min-w-0 flex-1">
                                 <div className="flex items-center gap-1.5">
                                   <span className="font-bold text-stone-100">{rune.name}</span>

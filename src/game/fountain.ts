@@ -272,6 +272,25 @@ export function getFountainUpgradeCost(def: FountainUpgradeDef, currentRank: num
   return { exp, apoShards, radiantShards };
 }
 
+export interface StatueLevelDef {
+  level: number;
+  name: string;
+  apoShardsRequired: number;
+  expRequired: number;
+  rewardRadiant: number;
+  rewardMastery: number;
+  summary: string;
+}
+
+export const STATUE_LEVELS: StatueLevelDef[] = [
+  { level: 1, name: 'Dormant Basin', apoShardsRequired: 3, expRequired: 150, rewardRadiant: 1, rewardMastery: 100, summary: '+20 Max HP, +4% ATK, +5 Max Stamina' },
+  { level: 2, name: 'Awakened Spring', apoShardsRequired: 5, expRequired: 350, rewardRadiant: 1, rewardMastery: 180, summary: '+45 Max HP, +8% ATK, +10 Max Stamina, +2% Crit Rate' },
+  { level: 3, name: 'Resonant Well', apoShardsRequired: 8, expRequired: 700, rewardRadiant: 2, rewardMastery: 280, summary: '+75 Max HP, +12% ATK, +15 Max Stamina, +4% Crit Rate' },
+  { level: 4, name: 'Ascendant Font', apoShardsRequired: 12, expRequired: 1200, rewardRadiant: 2, rewardMastery: 400, summary: '+110 Max HP, +16% ATK, +20 Max Stamina, +6% Crit Rate, +10% Crit DMG' },
+  { level: 5, name: 'Apo Sovereign Spire', apoShardsRequired: 18, expRequired: 2000, rewardRadiant: 3, rewardMastery: 600, summary: '+160 Max HP, +22% ATK, +30 Max Stamina, +8% Crit Rate, +20% Crit DMG' },
+  { level: 6, name: 'Divine Sanctuary', apoShardsRequired: 25, expRequired: 3200, rewardRadiant: 4, rewardMastery: 850, summary: '+220 Max HP, +30% ATK, +40 Max Stamina, +10% Crit Rate, +30% Crit DMG' },
+];
+
 export interface FountainBonusBlock {
   atkMult: number;
   critRateBonus: number;
@@ -297,13 +316,9 @@ export function getTotalFountainRanks(ranks: Record<string, number>): number {
   return Object.values(ranks).reduce((acc, v) => acc + Math.max(0, Math.floor(v || 0)), 0);
 }
 
-export function getFountainVisualTier(ranks: Record<string, number>): number {
-  const total = getTotalFountainRanks(ranks);
-  if (total >= 25) return 4;
-  if (total >= 15) return 3;
-  if (total >= 8) return 2;
-  if (total >= 3) return 1;
-  return 0;
+export function getFountainVisualTier(ranks: Record<string, number>, statueLevel = 1): number {
+  const stLv = Math.max(1, Math.min(6, statueLevel));
+  return Math.min(4, Math.floor((stLv - 1) / 1.25));
 }
 
 export const FOUNTAIN_TIER_LABELS = [
@@ -314,28 +329,35 @@ export const FOUNTAIN_TIER_LABELS = [
   'Tier IV · Apo Sovereign Spire',
 ] as const;
 
-export function computeFountainBonuses(ranks: Record<string, number>): FountainBonusBlock {
+export function computeFountainBonuses(ranks: Record<string, number>, statueLevel = 1): FountainBonusBlock {
   const r = (id: string) => Math.max(0, Math.floor(ranks[id] ?? 0));
   const totalRanks = getTotalFountainRanks(ranks);
+  const stLv = Math.max(1, Math.min(6, statueLevel));
+  const statHpBonus = (stLv - 1) * 38;
+  const statAtkBonus = (stLv - 1) * 0.045;
+  const statCritRate = (stLv - 1) * 0.015;
+  const statCritDmg = Math.max(0, (stLv - 2) * 0.07);
+  const statStamina = (stLv - 1) * 8;
+
   return {
-    atkMult: 1 + r('off_might') * 0.1,
-    critRateBonus: r('off_crit_rate') * 0.035,
-    critDmgBonus: r('off_crit_dmg') * 0.18,
+    atkMult: 1 + r('off_might') * 0.1 + statAtkBonus,
+    critRateBonus: r('off_crit_rate') * 0.035 + statCritRate,
+    critDmgBonus: r('off_crit_dmg') * 0.18 + statCritDmg,
     attackSpeedMult: Math.max(0.62, 1 - r('off_speed') * 0.055),
-    hpFlat: r('def_hp') * 22,
-    damageTakenMult: Math.max(0.55, 1 - r('def_resist') * 0.04),
-    defFlat: r('def_armor') * 9,
-    moveSpeedMult: 1 + r('sur_move') * 0.05,
-    maxStaminaBonus: r('sur_stamina') * 15,
+    hpFlat: r('def_hp') * 22 + statHpBonus,
+    damageTakenMult: Math.max(0.52, 1 - r('def_resist') * 0.04 - (stLv >= 4 ? 0.06 : 0)),
+    defFlat: r('def_armor') * 9 + (stLv >= 2 ? 10 * (stLv - 1) : 0),
+    moveSpeedMult: 1 + r('sur_move') * 0.05 + (stLv >= 5 ? 0.06 : 0),
+    maxStaminaBonus: r('sur_stamina') * 15 + statStamina,
     staminaRegenMult: 1 + r('sur_stamina') * 0.12,
-    combatHpRegen: r('sur_regen') * 1.2,
+    combatHpRegen: r('sur_regen') * 1.2 + (stLv >= 3 ? 0.5 : 0),
     healingMult: 1 + r('sur_heal') * 0.16,
     perfectDodgeRank: r('spc_perfect_dodge'),
     poiseBreakerRank: r('spc_poise_breaker'),
     overdriveRank: r('spc_overdrive'),
-    runeTierUnlocked: r('spc_rune_attune'),
+    runeTierUnlocked: Math.max(r('spc_rune_attune'), Math.floor((stLv - 1) / 2)),
     totalRanks,
-    visualTier: getFountainVisualTier(ranks),
+    visualTier: getFountainVisualTier(ranks, stLv),
   };
 }
 
