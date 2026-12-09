@@ -206,11 +206,11 @@ export const CharacterMenu: React.FC<Props> = ({
         <X className="h-4.5 w-4.5" />
       </button>
 
-      {/* Left Floating Vertical Nav Tabs (18% width band) */}
+      {/* Left Floating Vertical Nav Tabs */}
       <nav
         aria-label="Character menu sections"
         onPointerDown={(e) => e.stopPropagation()}
-        className="pointer-events-auto z-40 flex w-[clamp(112px,18vw,190px)] flex-col gap-[clamp(4px,1.2dvh,8px)] pl-1"
+        className="pointer-events-auto z-40 flex w-[clamp(118px,19.5vw,204px)] flex-col gap-[clamp(4px,1.2dvh,8px)] pl-1"
       >
         {(
           [
@@ -230,7 +230,7 @@ export const CharacterMenu: React.FC<Props> = ({
                 setForgeNote(null);
                 onTab(item.id);
               }}
-              className={`group flex min-h-[clamp(32px,8.5dvh,44px)] items-center gap-2 rounded-xl px-[clamp(8px,1.2vw,12px)] py-1 text-left transition-all ${
+              className={`group flex min-h-[clamp(32px,8.5dvh,44px)] w-full items-center gap-[clamp(6px,0.9vw,8px)] rounded-xl px-[clamp(8px,1.1vw,12px)] py-1.5 text-left transition-all ${
                 active
                   ? 'bg-stone-950/92 text-white shadow-lg border border-stone-700'
                   : 'bg-stone-950/60 text-stone-300 hover:bg-stone-950/85 hover:text-white'
@@ -243,7 +243,7 @@ export const CharacterMenu: React.FC<Props> = ({
                 }`}
                 style={active ? { backgroundColor: el.color } : undefined}
               />
-              <span className="font-display truncate text-[clamp(10px,1.35vw,13px)] font-semibold tracking-wide">
+              <span className="font-display min-w-0 text-[clamp(9.5px,1.2vw,12.5px)] leading-tight font-semibold whitespace-normal break-words">
                 {item.label}
               </span>
             </button>

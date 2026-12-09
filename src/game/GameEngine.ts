@@ -4420,7 +4420,7 @@ export class KidapawanGameEngine {
         }
       } else {
         const distReturn = Math.hypot(curX - COMBAT_RETURN_PORTAL.x, curZ - COMBAT_RETURN_PORTAL.z);
-        if (this.waveCleared && distReturn < 2.4) {
+        if (distReturn < 2.4) {
           this.returnToParkLobby();
         }
       }

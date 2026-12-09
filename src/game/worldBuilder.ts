@@ -2008,57 +2008,49 @@ export function buildKidapawanWorld(
   }
 
   // =========================================================================
-  // 9. Instanced Storybook Boulevard Evergreens & Plump Multi-Sphere Orchard Trees
+  // 9. Instanced Storybook Boulevard Highland Pine Trees & Plump Orchard Trees
   // =========================================================================
   const pineCoords: Array<{ x: number; z: number; s: number }> = [];
   medianSegments.forEach(([z0, z1]) => {
     for (let z = z0 + 3.2; z <= z1 - 3.2; z += 5.4) {
-      pineCoords.push({ x: -68, z, s: 0.92 + rand() * 0.25 });
+      pineCoords.push({ x: -68, z, s: 0.96 + rand() * 0.28 });
     }
   });
-  const pineTrunkGeo = colorizeGeometry(new THREE.CylinderGeometry(0.24, 0.36, 2.7, 14), 0x8c5a3c, 0.03, registry);
-  const pineC1Geo = colorizeGeometry(new THREE.SphereGeometry(1.82, 16, 12), 0x3b8a3a, 0.035, registry);
-  const pineC2Geo = colorizeGeometry(new THREE.SphereGeometry(1.48, 16, 12), 0x52a640, 0.035, registry);
-  const pineC3Geo = colorizeGeometry(new THREE.SphereGeometry(1.05, 14, 10), 0x7bc24a, 0.03, registry);
+  const pineTrunkGeo = colorizeGeometry(new THREE.CylinderGeometry(0.24, 0.38, 3.2, 12), 0x7a4e32, 0.03, registry);
+  const pineT1Geo = colorizeGeometry(new THREE.ConeGeometry(2.15, 2.9, 14), 0x357b45, 0.04, registry);
+  const pineT2Geo = colorizeGeometry(new THREE.ConeGeometry(1.62, 2.5, 14), 0x459452, 0.04, registry);
+  const pineT3Geo = colorizeGeometry(new THREE.ConeGeometry(1.08, 2.0, 12), 0x5cb262, 0.035, registry);
+
   const pTrunks = new THREE.InstancedMesh(pineTrunkGeo, palette.wood, pineCoords.length);
-  const pC1 = new THREE.InstancedMesh(pineC1Geo, palette.foliage, pineCoords.length);
-  const pC2 = new THREE.InstancedMesh(pineC2Geo, palette.foliage, pineCoords.length);
-  const pC3 = new THREE.InstancedMesh(pineC3Geo, palette.foliage, pineCoords.length);
-  pTrunks.castShadow = true;
-  pC1.castShadow = true;
-  pC2.castShadow = true;
+  const pT1 = new THREE.InstancedMesh(pineT1Geo, palette.foliage, pineCoords.length);
+  const pT2 = new THREE.InstancedMesh(pineT2Geo, palette.foliage, pineCoords.length);
+  const pT3 = new THREE.InstancedMesh(pineT3Geo, palette.foliage, pineCoords.length);
+  [pTrunks, pT1, pT2, pT3].forEach((m) => (m.castShadow = true));
 
   pineCoords.forEach((p, idx) => {
-    dummy.rotation.set(0, idx * 0.7, 0);
+    dummy.rotation.set(0, idx * 0.85, 0);
     dummy.scale.setScalar(p.s);
-    dummy.position.set(p.x, 0.35 + 1.3 * p.s, p.z);
+    dummy.position.set(p.x, 0.48 + 1.6 * p.s, p.z);
     dummy.updateMatrix();
     pTrunks.setMatrixAt(idx, dummy.matrix);
 
-    dummy.position.set(p.x, 0.35 + 3.6 * p.s, p.z);
-    dummy.scale.set(p.s * 1.05, p.s * 0.85, p.s * 1.05);
+    dummy.position.set(p.x, 0.48 + 3.6 * p.s, p.z);
     dummy.updateMatrix();
-    pC1.setMatrixAt(idx, dummy.matrix);
+    pT1.setMatrixAt(idx, dummy.matrix);
 
-    dummy.position.set(p.x, 0.35 + 5.3 * p.s, p.z);
-    dummy.scale.set(p.s * 0.96, p.s * 0.88, p.s * 0.96);
+    dummy.position.set(p.x, 0.48 + 5.2 * p.s, p.z);
     dummy.updateMatrix();
-    pC2.setMatrixAt(idx, dummy.matrix);
+    pT2.setMatrixAt(idx, dummy.matrix);
 
-    dummy.position.set(p.x, 0.35 + 6.7 * p.s, p.z);
-    dummy.scale.set(p.s * 0.88, p.s * 0.92, p.s * 0.88);
+    dummy.position.set(p.x, 0.48 + 6.6 * p.s, p.z);
     dummy.updateMatrix();
-    pC3.setMatrixAt(idx, dummy.matrix);
+    pT3.setMatrixAt(idx, dummy.matrix);
   });
-  pTrunks.instanceMatrix.needsUpdate = true;
-  pC1.instanceMatrix.needsUpdate = true;
-  pC2.instanceMatrix.needsUpdate = true;
-  pC3.instanceMatrix.needsUpdate = true;
-  pTrunks.computeBoundingSphere();
-  pC1.computeBoundingSphere();
-  pC2.computeBoundingSphere();
-  pC3.computeBoundingSphere();
-  combatGroup.add(pTrunks, pC1, pC2, pC3);
+  [pTrunks, pT1, pT2, pT3].forEach((m) => {
+    m.instanceMatrix.needsUpdate = true;
+    m.computeBoundingSphere();
+  });
+  combatGroup.add(pTrunks, pT1, pT2, pT3);
 
   const acaciaSpecs: Array<[number, number, number, number]> = [
     [-49, 0.48, -40, 1.1],

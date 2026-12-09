@@ -88,8 +88,8 @@ function useDesktopKeyHints(): boolean {
   return showHints;
 }
 
-const STICK_RADIUS_U = 52;
-const KNOB_MAX_TRAVEL_U = 38;
+const STICK_RADIUS_U = 62.4;
+const KNOB_MAX_TRAVEL_U = 45.6;
 
 function getUiScale(): number {
   if (typeof window === 'undefined') return 1;
