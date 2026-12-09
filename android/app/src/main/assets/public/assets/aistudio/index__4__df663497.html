@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Kidapawan City Plaza — Isometric Zombie Survival</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      overflow: hidden;
+      background: #1a2234;
+      font-family: system-ui, -apple-system, sans-serif;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    canvas { position: fixed; inset: 0; z-index: 0; display: block; }
+
+    #hud {
+      position: fixed; top: 14px; left: 14px; z-index: 10;
+      background: rgba(15, 23, 42, 0.86); color: #e2e8f0;
+      padding: 12px 16px; border-radius: 12px;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      font-size: 13px; line-height: 1.5; pointer-events: none;
+      min-width: 240px; backdrop-filter: blur(6px);
+    }
+    #hud .title { font-weight: 700; color: #38bdf8; margin-bottom: 6px; font-size: 14px; display: flex; justify-content: space-between; align-items: center; }
+    #hud .hp-wrap { width: 100%; height: 12px; background: #1e293b; border-radius: 6px; overflow: hidden; margin-bottom: 8px; border: 1px solid rgba(255,255,255,0.12); }
+    #hud .hp-bar { width: 100%; height: 100%; background: linear-gradient(90deg, #ef4444, #22c55e); transition: width 0.12s ease-out; }
+    #hud .row { display: flex; justify-content: space-between; gap: 12px; }
+    #hud .val { font-family: ui-monospace, monospace; color: #f8fafc; font-weight: 600; }
+    #hud .hint { margin-top: 6px; color: #94a3b8; font-size: 11px; }
+
+    #zone-badge {
+      position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 10;
+      padding: 7px 16px; border-radius: 999px; font-weight: 800; font-size: 12px;
+      letter-spacing: 0.6px; pointer-events: none;
+      background: rgba(22, 163, 74, 0.9); color: #f0fdf4;
+      border: 1px solid #86efac; box-shadow: 0 4px 14px rgba(0,0,0,0.35);
+      transition: background 0.2s, border-color 0.2s;
+    }
+    #zone-badge.danger {
+      background: rgba(220, 38, 38, 0.88); color: #fef2f2; border-color: #fca5a5;
+    }
+
+    #error-box {
+      display: none; position: fixed; inset: 20px; z-index: 999;
+      background: #450a0a; color: #fecaca; padding: 20px; border-radius: 12px;
+      font-family: ui-monospace, monospace; font-size: 13px; white-space: pre-wrap;
+      border: 2px solid #ef4444; overflow: auto;
+    }
+
+    #joystick-zone {
+      position: fixed; left: 24px; bottom: 24px; z-index: 20;
+      width: 128px; height: 128px; border-radius: 50%;
+      background: rgba(15, 23, 42, 0.45);
+      border: 2px solid rgba(148, 163, 184, 0.35);
+      touch-action: none; display: flex; align-items: center; justify-content: center;
+    }
+    #joystick-knob {
+      width: 52px; height: 52px; border-radius: 50%;
+      background: rgba(56, 189, 248, 0.75); border: 2px solid #e0f2fe;
+      pointer-events: none; transform: translate(0px, 0px);
+    }
+    #attack-btn {
+      position: fixed; right: 28px; bottom: 32px; z-index: 20;
+      width: 84px; height: 84px; border-radius: 50%;
+      background: rgba(239, 68, 68, 0.85); border: 3px solid #fecaca;
+      color: #fff; font-weight: 800; font-size: 14px; letter-spacing: 0.5px;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.4); cursor: pointer; touch-action: none;
+    }
+    #attack-btn:active { transform: scale(0.92); background: rgba(220, 38, 38, 0.95); }
+
+    #float-layer { position: fixed; inset: 0; pointer-events: none; z-index: 15; overflow: hidden; }
+    .float-txt {
+      position: absolute; font-weight: 800; font-size: 15px;
+      text-shadow: 0 2px 4px rgba(0,0,0,0.85);
+      transform: translate(-50%, -50%);
+      animation: floatUp 0.75s ease-out forwards;
+    }
+    @keyframes floatUp {
+      0% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+      100% { opacity: 0; transform: translate(-50%, -115%) scale(1.15); }
+    }
+
+    #gameover {
+      display: none; position: fixed; inset: 0; z-index: 50;
+      background: rgba(15, 23, 42, 0.84); backdrop-filter: blur(6px);
+      flex-direction: column; align-items: center; justify-content: center; color: #f8fafc;
+    }
+    #gameover h1 { font-size: 34px; color: #ef4444; margin-bottom: 8px; }
+    #gameover p { font-size: 16px; color: #cbd5e1; margin-bottom: 20px; }
+    #restart-btn {
+      padding: 12px 28px; font-size: 16px; font-weight: 700; border: none; border-radius: 10px;
+      background: #38bdf8; color: #0f172a; cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div id="zone-badge">SAFE ZONE — KIDAPAWAN PLAZA</div>
+
+  <div id="hud">
+    <div class="title">
+      <span>KIDAPAWAN SURVIVAL</span>
+      <span id="hud-hp-txt" class="val">100/100</span>
+    </div>
+    <div class="hp-wrap"><div id="hud-hp-bar" class="hp-bar"></div></div>
+    <div class="row"><span>Kills:</span> <span class="val" id="hud-kills">0</span></div>
+    <div class="row"><span>Street Zombies:</span> <span class="val" id="hud-zombies">0</span></div>
+    <div class="row"><span>FPS:</span> <span class="val" id="hud-fps">60</span></div>
+    <div class="hint">WASD / Joystick • Space / Tap ATK • Wheel / Pinch Zoom</div>
+  </div>
+
+  <div id="float-layer"></div>
+  <div id="joystick-zone"><div id="joystick-knob"></div></div>
+  <button id="attack-btn" type="button">ATK</button>
+
+  <div id="gameover">
+    <h1>YOU WERE OVERRUN</h1>
+    <p id="gameover-stats">Zombies Eliminated: 0</p>
+    <button id="restart-btn" type="button">RESPAWN IN PLAZA</button>
+  </div>
+
+  <div id="error-box"></div>
+
+  <script>
+    function showError(msg) {
+      const box = document.getElementById('error-box');
+      box.style.display = 'block';
+      box.textContent += `${msg}\n`;
+    }
+    window.addEventListener('error', (e) => showError(`Error: ${e.message}`));
+    window.addEventListener('unhandledrejection', (e) => showError(`Module/Async Error: ${e.reason}`));
+  </script>
+
+  <script type="module">
+    import * as THREE from './three.module.js';
+
+    try {
+      const testCanvas = document.createElement('canvas');
+      if (!testCanvas.getContext('webgl2') && !testCanvas.getContext('webgl')) {
+        throw new Error('WebGL is not supported or disabled in this browser.');
+      }
+
+      // World Bounds (~220m x 260m) & Kidapawan City Plaza Safe Zone
+      const WORLD_BOUNDS = { minX: -110, maxX: 110, minZ: -130, maxZ: 130 };
+      const PLAZA_BOUNDS = { minX: -48, maxX: 48, minZ: -58, maxZ: 58 };
+      const ORTHO_SIZE = 26;
+      const ISO_OFFSET = new THREE.Vector3(46, 46, 46);
+      const FIXED_DT = 1 / 60;
+      const PLAYER_SPEED = 22;
+      const PLAYER_RADIUS = 0.85;
+
+      const scene = new THREE.Scene();
+      const SKY_COLOR = new THREE.Color(0x87ceeb);
+      scene.background = SKY_COLOR;
+      scene.fog = new THREE.Fog(0x87ceeb, 95, 220);
+
+      const renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        powerPreference: 'default',
+        failIfMajorPerformanceCaveat: false
+      });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      document.body.appendChild(renderer.domElement);
+
+      const aspect = window.innerWidth / window.innerHeight;
+      const camera = new THREE.OrthographicCamera(
+        -ORTHO_SIZE * aspect, ORTHO_SIZE * aspect, ORTHO_SIZE, -ORTHO_SIZE, 0.1, 340
+      );
+      camera.zoom = 1.0;
+      camera.position.copy(ISO_OFFSET);
+      camera.lookAt(0, 0, 0);
+
+      // Texture-less Flat-Shaded Vertex-Color GLSL Shader (screen-space derivative normals + hemi/key/rim + fog)
+      const flatVertexShader = `
+        varying vec3 vColor;
+        varying vec3 vWorldPos;
+        varying vec3 vViewPos;
+        void main() {
+          vColor = color;
+          vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+          #ifdef USE_INSTANCING
+            worldPosition = modelMatrix * instanceMatrix * vec4(position, 1.0);
+          #endif
+          vWorldPos = worldPosition.xyz;
+          vec4 mvPosition = viewMatrix * worldPosition;
+          vViewPos = -mvPosition.xyz;
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `;
+
+      const flatFragmentShader = `
+        uniform vec3 uKeyDir;
+        uniform vec3 uKeyColor;
+        uniform vec3 uSkyColor;
+        uniform vec3 uGroundColor;
+        uniform vec3 uRimColor;
+        uniform vec3 uFogColor;
+        uniform float uFogNear;
+        uniform float uFogFar;
+        uniform float uFlash;
+        varying vec3 vColor;
+        varying vec3 vWorldPos;
+        varying vec3 vViewPos;
+        void main() {
+          vec3 fdx = dFdx(vWorldPos);
+          vec3 fdy = dFdy(vWorldPos);
+          vec3 normal = normalize(cross(fdx, fdy));
+          if (!gl_FrontFacing) normal = -normal;
+
+          float hemi = normal.y * 0.5 + 0.5;
+          vec3 ambient = mix(uGroundColor, uSkyColor, hemi) * 0.72;
+          float diff = max(dot(normal, normalize(uKeyDir)), 0.0);
+          vec3 keyLight = uKeyColor * diff * 0.85;
+
+          vec3 viewDir = normalize(vViewPos);
+          float rim = pow(1.0 - max(dot(normal, viewDir), 0.0), 3.0) * 0.25;
+          vec3 lit = vColor * (ambient + keyLight) + uRimColor * rim;
+          lit = mix(lit, vec3(1.0, 0.25, 0.25), uFlash);
+
+          float dist = length(vViewPos);
+          float fogFactor = smoothstep(uFogNear, uFogFar, dist);
+          gl_FragColor = vec4(mix(lit, uFogColor, fogFactor), 1.0);
+        }
+      `;
+
+      function createFlatMaterial(flash = 0) {
+        return new THREE.ShaderMaterial({
+          vertexColors: true,
+          uniforms: {
+            uKeyDir: { value: new THREE.Vector3(0.55, 0.85, 0.4).normalize() },
+            uKeyColor: { value: new THREE.Color(0xfffbeb) },
+            uSkyColor: { value: new THREE.Color(0xdbeafe) },
+            uGroundColor: { value: new THREE.Color(0x334155) },
+            uRimColor: { value: new THREE.Color(0x93c5fd) },
+            uFogColor: { value: SKY_COLOR },
+            uFogNear: { value: 95.0 },
+            uFogFar: { value: 220.0 },
+            uFlash: { value: flash }
+          },
+          vertexShader: flatVertexShader,
+          fragmentShader: flatFragmentShader
+        });
+      }
+
+      const SHARED_FLAT_MAT = createFlatMaterial(0);
+      const HIT_FLASH_MAT = createFlatMaterial(0.85);
+
+      // Helper: convert geometry to non-indexed with per-triangle vertex colors
+      function colorizeGeometry(geo, hexColor, jitter = 0.04) {
+        const nonIdx = geo.index ? geo.toNonIndexed() : geo;
+        const pos = nonIdx.attributes.position;
+        const colors = new Float32Array(pos.count * 3);
+        const base = new THREE.Color(hexColor);
+        for (let i = 0; i < pos.count; i += 3) {
+          const j = (Math.random() - 0.5) * jitter;
+          const r = THREE.MathUtils.clamp(base.r + j, 0, 1);
+          const g = THREE.MathUtils.clamp(base.g + j, 0, 1);
+          const b = THREE.MathUtils.clamp(base.b + j, 0, 1);
+          for (let k = 0; k < 3; k++) {
+            const idx = (i + k) * 3;
+            colors[idx] = r; colors[idx + 1] = g; colors[idx + 2] = b;
+          }
+        }
+        nonIdx.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        return nonIdx;
+      }
+
+      const colliders = []; // { minX, maxX, minZ, maxZ }
+
+      function addBox(w, h, d, x, y, z, color, isCollider = false) {
+        const geo = colorizeGeometry(new THREE.BoxGeometry(w, h, d), color);
+        const mesh = new THREE.Mesh(geo, SHARED_FLAT_MAT);
+        mesh.position.set(x, y, z);
+        scene.add(mesh);
+        if (isCollider) {
+          colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
+        }
+        return mesh;
+      }
+
+      // Ground & Streets: Osmeña Dr (N), Tomas Claudio St (S), West Highway (W), East Street (E)
+      addBox(220, 0.4, 260, 0, -0.2, 0, 0x334155); // Base asphalt
+      // Osmeña Dr (North) & Tomas Claudio St (South)
+      addBox(220, 0.08, 16, 0, 0.04, -68, 0x1e293b);
+      addBox(220, 0.08, 16, 0, 0.04, 68, 0x1e293b);
+      // West Highway & East Street
+      addBox(16, 0.08, 260, -58, 0.04, 0, 0x1e293b);
+      addBox(16, 0.08, 260, 58, 0.04, 0, 0x1e293b);
+
+      // Kidapawan City Plaza (Safe Zone)
+      addBox(96, 0.25, 116, 0, 0.125, 0, 0x4ade80); // Grass
+      addBox(86, 0.28, 10, 0, 0.14, 0, 0xcbd5e1);  // East-West walkway
+      addBox(10, 0.28, 106, 0, 0.14, 0, 0xcbd5e1); // North-South walkway
+
+      // Central Fountain (Collider)
+      addBox(10, 1.2, 10, 0, 0.7, 0, 0x94a3b8, true);
+      addBox(8.2, 0.5, 8.2, 0, 1.35, 0, 0x38bdf8, false);
+      addBox(2.2, 3.2, 2.2, 0, 2.4, 0, 0xe2e8f0, false);
+
+      // Surrounding City Blocks & Buildings
+      const B_COLORS = [0xe2e8f0, 0xcbd5e1, 0xfca5a5, 0xfdba74, 0x93c5fd, 0xa5b4fc];
+      const blockCenters = [
+        [-84, -100], [-28, -100], [28, -100], [84, -100],
+        [-84, 100], [-28, 100], [28, 100], [84, 100],
+        [-84, -30], [-84, 30], [84, -30], [84, 30]
+      ];
+      blockCenters.forEach(([bx, bz], i) => {
+        addBox(34, 0.25, 38, bx, 0.125, bz, 0x64748b);
+        const h1 = 10 + (i % 4) * 5;
+        const h2 = 8 + ((i + 2) % 3) * 6;
+        addBox(12, h1, 14, bx - 7, h1 / 2 + 0.25, bz - 7, B_COLORS[i % B_COLORS.length], true);
+        addBox(12, h2, 14, bx + 7, h2 / 2 + 0.25, bz + 7, B_COLORS[(i + 3) % B_COLORS.length], true);
+      });
+
+      // InstancedMesh Foliage in Kidapawan Plaza
+      const treeCoords = [
+        [-34, -44], [-18, -44], [18, -44], [34, -44],
+        [-34, 44], [-18, 44], [18, 44], [34, 44],
+        [-34, -18], [34, -18], [-34, 18], [34, 18]
+      ];
+      const trunkGeo = colorizeGeometry(new THREE.CylinderGeometry(0.35, 0.5, 2.6, 5), 0x78350f);
+      const crownGeo = colorizeGeometry(new THREE.ConeGeometry(2.4, 5.0, 6), 0x16a34a);
+      const trunks = new THREE.InstancedMesh(trunkGeo, SHARED_FLAT_MAT, treeCoords.length);
+      const crowns = new THREE.InstancedMesh(crownGeo, SHARED_FLAT_MAT, treeCoords.length);
+      const dummy = new THREE.Object3D();
+      treeCoords.forEach(([tx, tz], i) => {
+        dummy.position.set(tx, 1.4, tz);
+        dummy.updateMatrix();
+        trunks.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(tx, 4.6, tz);
+        dummy.updateMatrix();
+        crowns.setMatrixAt(i, dummy.matrix);
+      });
+      scene.add(trunks, crowns);
+
+      // Player
+      const player = new THREE.Group();
+      const pBody = new THREE.Mesh(colorizeGeometry(new THREE.BoxGeometry(1.4, 2.0, 1.4), 0xf97316), SHARED_FLAT_MAT);
+      pBody.position.y = 1.2;
+      const pHead = new THREE.Mesh(colorizeGeometry(new THREE.BoxGeometry(1.0, 1.0, 1.0), 0xfde047), SHARED_FLAT_MAT);
+      pHead.position.y = 2.75;
+      const slashGeo = new THREE.RingGeometry(1.5, 4.8, 12, 1, -Math.PI * 0.45, Math.PI * 0.9).rotateX(-Math.PI / 2);
+      const slashMesh = new THREE.Mesh(slashGeo, new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.7, side: THREE.DoubleSide }));
+      slashMesh.position.y = 1.2;
+      slashMesh.visible = false;
+      player.add(pBody, pHead, slashMesh);
+      player.position.set(0, 0.25, 14);
+      scene.add(player);
+
+      const playerState = {
+        hp: 100, maxHp: 100, kills: 0, attackCd: 0, slashTimer: 0,
+        hitFlash: 0, facing: new THREE.Vector3(0, 0, 1), dead: false
+      };
+      let shakeIntensity = 0;
+
+      // Floating Feedback
+      const floatLayer = document.getElementById('float-layer');
+      function spawnFloatText(worldPos, text, color = '#facc15') {
+        const v = worldPos.clone().project(camera);
+        const x = (v.x * 0.5 + 0.5) * window.innerWidth;
+        const y = (-v.y * 0.5 + 0.5) * window.innerHeight;
+        const el = document.createElement('div');
+        el.className = 'float-txt';
+        el.style.left = `${x}px`; el.style.top = `${y}px`; el.style.color = color;
+        el.textContent = text;
+        floatLayer.appendChild(el);
+        setTimeout(() => el.remove(), 750);
+      }
+
+      // Street-Only Common Zombies (stop at Plaza perimeter)
+      const zBodyGeo = colorizeGeometry(new THREE.BoxGeometry(1.2, 1.8, 1.0), 0x4d7c0f);
+      const zHeadGeo = colorizeGeometry(new THREE.BoxGeometry(0.9, 0.9, 0.9), 0x84cc16);
+      const zombies = [];
+      const Z_STATE = { WANDER: 0, CHASE: 1, ATTACK: 2 };
+
+      function isInsidePlaza(x, z, pad = 0) {
+        return x > PLAZA_BOUNDS.minX - pad && x < PLAZA_BOUNDS.maxX + pad &&
+               z > PLAZA_BOUNDS.minZ - pad && z < PLAZA_BOUNDS.maxZ + pad;
+      }
+
+      function spawnStreetZombie() {
+        const lanes = [
+          () => ({ x: (Math.random() - 0.5) * 180, z: -68 + (Math.random() - 0.5) * 10 }), // Osmeña Dr
+          () => ({ x: (Math.random() - 0.5) * 180, z: 68 + (Math.random() - 0.5) * 10 }),  // Tomas Claudio St
+          () => ({ x: -58 + (Math.random() - 0.5) * 10, z: (Math.random() - 0.5) * 200 }), // West Highway
+          () => ({ x: 58 + (Math.random() - 0.5) * 10, z: (Math.random() - 0.5) * 200 })   // East Street
+        ];
+        const pos = lanes[Math.floor(Math.random() * lanes.length)]();
+        const group = new THREE.Group();
+        const body = new THREE.Mesh(zBodyGeo, SHARED_FLAT_MAT);
+        body.position.y = 1.1;
+        const head = new THREE.Mesh(zHeadGeo, SHARED_FLAT_MAT);
+        head.position.y = 2.45;
+        group.add(body, head);
+        group.position.set(pos.x, 0, pos.z);
+        scene.add(group);
+        zombies.push({
+          group, body, head, hp: 30, radius: 0.75,
+          state: Z_STATE.WANDER, wanderAngle: Math.random() * Math.PI * 2,
+          wanderTimer: 1 + Math.random() * 2, attackCd: 0, hitFlash: 0
+        });
+      }
+
+      for (let i = 0; i < 28; i++) spawnStreetZombie();
+
+      function resolveCollisions(pos, radius, blockPlaza = false) {
+        pos.x = THREE.MathUtils.clamp(pos.x, WORLD_BOUNDS.minX + radius, WORLD_BOUNDS.maxX - radius);
+        pos.z = THREE.MathUtils.clamp(pos.z, WORLD_BOUNDS.minZ + radius, WORLD_BOUNDS.maxZ - radius);
+
+        for (const box of colliders) {
+          const cx = Math.max(box.minX, Math.min(pos.x, box.maxX));
+          const cz = Math.max(box.minZ, Math.min(pos.z, box.maxZ));
+          const dx = pos.x - cx, dz = pos.z - cz;
+          const distSq = dx * dx + dz * dz;
+          if (distSq < radius * radius) {
+            const dist = Math.sqrt(distSq) || 0.001;
+            pos.x += (dx / dist) * (radius - dist);
+            pos.z += (dz / dist) * (radius - dist);
+          }
+        }
+
+        // Keep zombies outside Kidapawan Plaza Safe Zone
+        if (blockPlaza && isInsidePlaza(pos.x, pos.z, radius)) {
+          const dLeft = Math.abs(pos.x - (PLAZA_BOUNDS.minX - radius));
+          const dRight = Math.abs((PLAZA_BOUNDS.maxX + radius) - pos.x);
+          const dTop = Math.abs(pos.z - (PLAZA_BOUNDS.minZ - radius));
+          const dBottom = Math.abs((PLAZA_BOUNDS.maxZ + radius) - pos.z);
+          const m = Math.min(dLeft, dRight, dTop, dBottom);
+          if (m === dLeft) pos.x = PLAZA_BOUNDS.minX - radius;
+          else if (m === dRight) pos.x = PLAZA_BOUNDS.maxX + radius;
+          else if (m === dTop) pos.z = PLAZA_BOUNDS.minZ - radius;
+          else pos.z = PLAZA_BOUNDS.maxZ + radius;
+        }
+      }
+
+      // Input: WASD + Touch Joystick + ATK + Wheel/Pinch Zoom
+      const keys = {};
+      window.addEventListener('keydown', (e) => {
+        keys[e.code] = true;
+        if (e.code === 'Space') triggerAttack();
+      });
+      window.addEventListener('keyup', (e) => (keys[e.code] = false));
+
+      const joyZone = document.getElementById('joystick-zone');
+      const joyKnob = document.getElementById('joystick-knob');
+      let joyVec = { x: 0, y: 0 }, joyTouchId = null;
+
+      function updateJoystick(cx, cy) {
+        const rect = joyZone.getBoundingClientRect();
+        const midX = rect.left + rect.width / 2, midY = rect.top + rect.height / 2;
+        const maxR = rect.width / 2 - 16;
+        let dx = cx - midX, dy = cy - midY;
+        const dist = Math.hypot(dx, dy);
+        if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
+        joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+        joyVec.x = dx / maxR; joyVec.y = dy / maxR;
+      }
+      joyZone.addEventListener('pointerdown', (e) => {
+        e.stopPropagation(); joyTouchId = e.pointerId;
+        joyZone.setPointerCapture(e.pointerId); updateJoystick(e.clientX, e.clientY);
+      });
+      joyZone.addEventListener('pointermove', (e) => { if (e.pointerId === joyTouchId) updateJoystick(e.clientX, e.clientY); });
+      const resetJoy = (e) => {
+        if (e.pointerId === joyTouchId) {
+          joyTouchId = null; joyVec = { x: 0, y: 0 };
+          joyKnob.style.transform = 'translate(0px, 0px)';
+        }
+      };
+      joyZone.addEventListener('pointerup', resetJoy);
+      joyZone.addEventListener('pointercancel', resetJoy);
+
+      document.getElementById('attack-btn').addEventListener('pointerdown', (e) => {
+        e.stopPropagation(); triggerAttack();
+      });
+
+      window.addEventListener('wheel', (e) => {
+        camera.zoom = THREE.MathUtils.clamp(camera.zoom - e.deltaY * 0.001, 0.55, 2.2);
+        camera.updateProjectionMatrix();
+      }, { passive: true });
+
+      function triggerAttack() {
+        if (playerState.dead || playerState.attackCd > 0) return;
+        playerState.attackCd = 0.35;
+        playerState.slashTimer = 0.14;
+        slashMesh.visible = true;
+        slashMesh.rotation.y = Math.atan2(playerState.facing.x, playerState.facing.z);
+        shakeIntensity = Math.max(shakeIntensity, 0.25);
+
+        for (let i = zombies.length - 1; i >= 0; i--) {
+          const z = zombies[i];
+          if (z.group.position.distanceTo(player.position) <= 5.5) {
+            z.hp -= 18;
+            z.hitFlash = 0.12;
+            const push = z.group.position.clone().sub(player.position).normalize();
+            z.group.position.addScaledVector(push, 1.5);
+            spawnFloatText(z.group.position.clone().setY(3.2), '-18', '#facc15');
+            if (z.hp <= 0) {
+              spawnFloatText(z.group.position.clone().setY(3.8), 'KILL!', '#4ade80');
+              scene.remove(z.group);
+              zombies.splice(i, 1);
+              playerState.kills++;
+              document.getElementById('hud-kills').textContent = playerState.kills;
+              setTimeout(spawnStreetZombie, 2500);
+            }
+          }
+        }
+      }
+
+      function updateHudHp() {
+        const pct = Math.max(0, (playerState.hp / playerState.maxHp) * 100);
+        document.getElementById('hud-hp-bar').style.width = `${pct}%`;
+        document.getElementById('hud-hp-txt').textContent = `${Math.ceil(Math.max(0, playerState.hp))}/${playerState.maxHp}`;
+      }
+
+      document.getElementById('restart-btn').addEventListener('click', () => {
+        playerState.hp = 100; playerState.kills = 0; playerState.dead = false;
+        player.position.set(0, 0.25, 14);
+        document.getElementById('hud-kills').textContent = '0';
+        document.getElementById('gameover').style.display = 'none';
+        updateHudHp();
+      });
+
+      window.addEventListener('resize', () => {
+        const a = window.innerWidth / window.innerHeight;
+        camera.left = -ORTHO_SIZE * a; camera.right = ORTHO_SIZE * a;
+        camera.top = ORTHO_SIZE; camera.bottom = -ORTHO_SIZE;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      const zoneBadge = document.getElementById('zone-badge');
+      let lastTime = performance.now(), accumulator = 0, frames = 0, fpsTimer = 0;
+      const camTarget = new THREE.Vector3().copy(player.position);
+
+      function stepPhysics(dt) {
+        if (playerState.dead) return;
+        if (playerState.attackCd > 0) playerState.attackCd -= dt;
+        if (playerState.slashTimer > 0) {
+          playerState.slashTimer -= dt;
+          if (playerState.slashTimer <= 0) slashMesh.visible = false;
+        }
+        if (playerState.hitFlash > 0) {
+          playerState.hitFlash -= dt;
+          pBody.material = playerState.hitFlash > 0 ? HIT_FLASH_MAT : SHARED_FLAT_MAT;
+        }
+
+        const inPlaza = isInsidePlaza(player.position.x, player.position.z);
+        if (inPlaza) {
+          zoneBadge.textContent = 'SAFE ZONE — KIDAPAWAN PLAZA';
+          zoneBadge.classList.remove('danger');
+          if (playerState.hp < playerState.maxHp) {
+            playerState.hp = Math.min(playerState.maxHp, playerState.hp + 6 * dt);
+            updateHudHp();
+          }
+        } else {
+          zoneBadge.textContent = 'DANGER ZONE — STREETS';
+          zoneBadge.classList.add('danger');
+        }
+
+        let ix = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0) + joyVec.x;
+        let iy = (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0) - (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) + joyVec.y;
+        const len = Math.hypot(ix, iy);
+        if (len > 0.05) {
+          const nx = ix / Math.max(1, len), ny = iy / Math.max(1, len);
+          const wx = nx + ny, wz = ny - nx;
+          const wLen = Math.hypot(wx, wz) || 1;
+          playerState.facing.set(wx / wLen, 0, wz / wLen);
+          player.position.x += playerState.facing.x * PLAYER_SPEED * dt;
+          player.position.z += playerState.facing.z * PLAYER_SPEED * dt;
+          player.rotation.y = Math.atan2(playerState.facing.x, playerState.facing.z);
+          resolveCollisions(player.position, PLAYER_RADIUS, false);
+        }
+
+        for (const z of zombies) {
+          if (z.attackCd > 0) z.attackCd -= dt;
+          if (z.hitFlash > 0) {
+            z.hitFlash -= dt;
+            const mat = z.hitFlash > 0 ? HIT_FLASH_MAT : SHARED_FLAT_MAT;
+            z.body.material = mat; z.head.material = mat;
+          }
+
+          const dist = z.group.position.distanceTo(player.position);
+          if (dist < 2.3 && !inPlaza) z.state = Z_STATE.ATTACK;
+          else if (dist < 28 && !inPlaza) z.state = Z_STATE.CHASE;
+          else z.state = Z_STATE.WANDER;
+
+          if (z.state === Z_STATE.WANDER) {
+            z.wanderTimer -= dt;
+            if (z.wanderTimer <= 0) {
+              z.wanderAngle = Math.random() * Math.PI * 2;
+              z.wanderTimer = 1.5 + Math.random() * 2.5;
+            }
+            z.group.position.x += Math.cos(z.wanderAngle) * 3.5 * dt;
+            z.group.position.z += Math.sin(z.wanderAngle) * 3.5 * dt;
+            z.group.rotation.y = Math.atan2(Math.cos(z.wanderAngle), Math.sin(z.wanderAngle));
+          } else if (z.state === Z_STATE.CHASE) {
+            const dir = player.position.clone().sub(z.group.position).normalize();
+            z.group.position.addScaledVector(dir, 8.5 * dt);
+            z.group.rotation.y = Math.atan2(dir.x, dir.z);
+          } else if (z.state === Z_STATE.ATTACK && z.attackCd <= 0) {
+            z.attackCd = 1.1;
+            playerState.hp -= 12;
+            playerState.hitFlash = 0.18;
+            shakeIntensity = Math.max(shakeIntensity, 0.55);
+            spawnFloatText(player.position.clone().setY(3.5), '-12', '#ef4444');
+            updateHudHp();
+            if (playerState.hp <= 0) {
+              playerState.dead = true;
+              document.getElementById('gameover-stats').textContent = `Zombies Eliminated: ${playerState.kills}`;
+              document.getElementById('gameover').style.display = 'flex';
+            }
+          }
+          resolveCollisions(z.group.position, z.radius, true);
+        }
+      }
+
+      function animate(now) {
+        requestAnimationFrame(animate);
+        const dt = Math.min((now - lastTime) / 1000, 0.1);
+        lastTime = now;
+        accumulator += dt;
+        while (accumulator >= FIXED_DT) {
+          stepPhysics(FIXED_DT);
+          accumulator -= FIXED_DT;
+        }
+
+        // Frame-rate-independent locked isometric camera follow + shake
+        const smooth = 1 - Math.exp(-8 * dt);
+        camTarget.lerp(player.position, smooth);
+        camera.position.copy(camTarget).add(ISO_OFFSET);
+        if (shakeIntensity > 0.01) {
+          camera.position.x += (Math.random() - 0.5) * shakeIntensity * 2;
+          camera.position.z += (Math.random() - 0.5) * shakeIntensity * 2;
+          shakeIntensity *= 0.85;
+        } else {
+          shakeIntensity = 0;
+        }
+        camera.lookAt(camTarget);
+
+        frames++; fpsTimer += dt;
+        if (fpsTimer >= 0.5) {
+          document.getElementById('hud-fps').textContent = Math.round(frames / fpsTimer);
+          document.getElementById('hud-zombies').textContent = zombies.length;
+          frames = 0; fpsTimer = 0;
+        }
+        renderer.render(scene, camera);
+      }
+
+      updateHudHp();
+      requestAnimationFrame(animate);
+    } catch (err) {
+      showError(`Init Error: ${err?.stack || err?.message || err}`);
+    }
+  </script>
+</body>
+</html>

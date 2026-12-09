@@ -1,0 +1,2473 @@
+{
+  "schema_version": "1.0.0",
+  "metadata": {
+    "title": "Kidapawan City Plaza & Surrounding Civic District — Low-Poly 3D Environment Specification",
+    "location": {
+      "place": "Kidapawan City Plaza, Barangay Poblacion, Kidapawan City, Cotabato, Philippines",
+      "geo_anchor_origin_approx": {
+        "lat": 7.0092142,
+        "lng": 125.0908571
+      },
+      "image_center_url_coords": {
+        "lat": 7.0096002,
+        "lng": 125.090925
+      },
+      "baseline_elevation_m_asl": 278.5,
+      "backdrop_mountain": "Mount Apo (NE highland silhouette)"
+    },
+    "target_style": "Stylized Faceted Low-Poly 3D (flat-shaded meshes, single 256x256 swatch atlas, modular Philippine civic props)",
+    "coordinate_system": {
+      "handedness": "right_handed_y_up",
+      "units": "1.0 unit = 1.0 meter",
+      "axes": {
+        "+X": "East",
+        "-X": "West",
+        "+Y": "Up (vertical height above fountain plaza datum y=0)",
+        "+Z": "South",
+        "-Z": "North"
+      },
+      "origin_definition": "Center of Kidapawan City Plaza Fountain water basin at image pixel (491.0, 622.0)",
+      "urban_grid_rotation_deg": 28.5,
+      "engine_compatibility": [
+        "Godot 4.7 (-Z forward, +Y up)",
+        "three.js r187",
+        "Unity 6.3 LTS (negate Z or rotate root 180Y on import)"
+      ]
+    },
+    "photogrammetry_calibration": {
+      "source_screenshot": "/home/antigravity/Screenshot_20261205_215711_com.brave.browser.jpg",
+      "image_dimensions_px": [
+        1024,
+        1005
+      ],
+      "reference_scale_bar": "20 m scale bracket at bottom-right = 56.0 px",
+      "meters_per_pixel": 0.357143,
+      "viewport_bounds_m": {
+        "min_x_m": -175.36,
+        "max_x_m": 190.36,
+        "min_z_m": -222.14,
+        "max_z_m": 136.79,
+        "width_m": 365.71,
+        "depth_m": 358.93,
+        "area_hectares": 13.13
+      }
+    },
+    "gamedev_repo_references": {
+      "repository_path": "/home/antigravity/hopeegallera513-lgtm/clone-of-gamedev-repo",
+      "referenced_skills": [
+        "skills/disciplines/level-design/SKILL.md",
+        "skills/disciplines/level-design/references/pacing-and-flow.md",
+        "skills/disciplines/create-game-assets/SKILL.md",
+        "skills/disciplines/create-game-assets/references/art-direction.md",
+        "skills/disciplines/create-game-assets/references/three-d-pipeline.md",
+        "skills/disciplines/create-game-assets/assets/asset-manifest.json",
+        "skills/disciplines/performance-optimization/SKILL.md",
+        "skills/godot/godot-3d-essentials/SKILL.md",
+        "skills/web-engines/threejs-scene-setup/SKILL.md"
+      ]
+    },
+    "data_provenance_and_tos_notes": {
+      "observed_from_user_screenshot": true,
+      "no_hallucinated_place_details": "Zero fabricated business ratings, reviews, opening hours, phone numbers, street addresses, or Google place_ids.",
+      "gmp_tos_note": "If enriched via gmp_enrich_kidapawan.mjs, store only place_id beyond 30 calendar days; lat/lng and Places attributes expire in 30 days."
+    }
+  },
+  "scale_and_player_metrics": {
+    "reference_character": {
+      "human_height_m": 1.75,
+      "capsule_radius_m": 0.35,
+      "eye_height_m": 1.6,
+      "walk_speed_mps": 4.2,
+      "sprint_speed_mps": 7.0,
+      "jump_reach_horizontal_m": 3.2,
+      "safe_critical_gap_ratio": 0.7
+    },
+    "architectural_proportions": {
+      "story_height_standard_m": 3.4,
+      "civic_ground_story_height_m": 4.2,
+      "curb_height_m": 0.16,
+      "step_riser_m": 0.16,
+      "step_tread_m": 0.32,
+      "sidewalk_width_min_m": 1.75,
+      "plaza_primary_walkway_width_m": 4.0,
+      "plaza_secondary_path_width_m": 2.4,
+      "grid_snap_increment_m": 0.5
+    },
+    "traversal_timings_sec": {
+      "fountain_to_quezon_blvd_crosswalk": 14.0,
+      "plaza_north_to_south_walk": 25.0,
+      "fountain_to_city_hall_steps": 33.0,
+      "full_plaza_perimeter_jog": 60.0
+    }
+  },
+  "terrain_and_macro_geography": {
+    "core_playable_bounds_m": {
+      "min_x": -175.36,
+      "max_x": 190.36,
+      "min_z": -222.14,
+      "max_z": 136.79,
+      "width_m": 365.71,
+      "depth_m": 358.93,
+      "area_hectares": 13.13
+    },
+    "elevation_profile": {
+      "datum_y0_m_asl": 278.5,
+      "plaza_grade": "Nearly flat urban terrace (y = 0.0m ± 0.4m); slight 1.0–1.8% upward piedmont slope toward NE (Central Mindanao Colleges / Mount Apo foothills).",
+      "quezon_highwalk_offset_y_m": 0.45,
+      "fountain_plinth_offset_y_m": 0.35
+    },
+    "skybox_and_distant_backdrop": {
+      "mount_apo_silhouette": {
+        "bearing_deg": 55.0,
+        "apparent_distance_m": 2400.0,
+        "peak_height_above_datum_m": 420.0,
+        "style": "Low-poly layered mountain ridge cards with atmospheric haze tint (#6ECFF5 -> #9ECAE1)"
+      }
+    },
+    "ground_surface_materials": [
+      {
+        "id": "asphalt_weathered",
+        "roughness": 0.88,
+        "color_role": "road_asphalt"
+      },
+      {
+        "id": "concrete_light_grey",
+        "roughness": 0.82,
+        "color_role": "concrete_neutral"
+      },
+      {
+        "id": "terracotta_and_concrete_radial_pavers",
+        "roughness": 0.75,
+        "color_role": "plaza_terracotta"
+      },
+      {
+        "id": "trimmed_bermuda_grass",
+        "roughness": 0.92,
+        "color_role": "highland_grass"
+      },
+      {
+        "id": "fountain_water_surface",
+        "roughness": 0.15,
+        "color_role": "highland_water"
+      }
+    ]
+  },
+  "road_network": {
+    "roads": [
+      {
+        "id": "quezon_blvd",
+        "name": "Quezon Blvd (Kidapawan - Allah Jct Rd / Davao - Cotabato Rd)",
+        "classification": "primary_national_highway",
+        "azimuth_deg_cw_from_north": 28.5,
+        "lanes": 4,
+        "divided_median": true,
+        "median_width_m": 2.2,
+        "carriageway_width_m": 14.0,
+        "right_of_way_width_m": 20.5,
+        "sidewalk_width_m": 2.15,
+        "surface_material": "asphalt_weathered",
+        "traffic_direction": "two_way_divided",
+        "bus_stops_local_xz_m": [
+          [
+            -96.07,
+            4.29
+          ],
+          [
+            -104.29,
+            20.36
+          ]
+        ],
+        "crosswalks_local_xz_m": [
+          [
+            -35.71,
+            -82.86
+          ],
+          [
+            -90.0,
+            19.29
+          ]
+        ],
+        "vehicle_mix": [
+          "bus",
+          "jeepney",
+          "tricycle",
+          "sedan",
+          "delivery_van",
+          "motorcycle"
+        ],
+        "notes": "Main commercial spine along the western plaza boundary; features planted circular median islands used during Festival of Lights.",
+        "visible_length_m": 385.26,
+        "centerline_xz_m": [
+          [
+            33.93,
+            -209.64
+          ],
+          [
+            1.43,
+            -150.71
+          ],
+          [
+            -35.71,
+            -82.86
+          ],
+          [
+            -90.0,
+            19.29
+          ],
+          [
+            -148.57,
+            129.64
+          ]
+        ]
+      },
+      {
+        "id": "osmena_dr",
+        "name": "Osmeña Drive",
+        "classification": "secondary_urban_collector",
+        "azimuth_deg_cw_from_north": 118.5,
+        "lanes": 2,
+        "divided_median": false,
+        "median_width_m": 0.0,
+        "carriageway_width_m": 9.0,
+        "right_of_way_width_m": 13.0,
+        "sidewalk_width_m": 2.0,
+        "surface_material": "concrete_light_grey",
+        "traffic_direction": "two_way",
+        "bus_stops_local_xz_m": [],
+        "crosswalks_local_xz_m": [
+          [
+            -32.0,
+            -80.8
+          ],
+          [
+            45.0,
+            -37.8
+          ]
+        ],
+        "vehicle_mix": [
+          "tricycle",
+          "sedan",
+          "ambulance",
+          "motorcycle"
+        ],
+        "notes": "Northern boundary of Kidapawan City Plaza; links Quezon Blvd to Midway Hospital and Central Mindanao Colleges.",
+        "visible_length_m": 240.77,
+        "centerline_xz_m": [
+          [
+            -35.71,
+            -82.86
+          ],
+          [
+            10.36,
+            -57.14
+          ],
+          [
+            58.57,
+            -30.36
+          ],
+          [
+            110.36,
+            -1.43
+          ],
+          [
+            174.64,
+            34.29
+          ]
+        ]
+      },
+      {
+        "id": "tomas_claudio_st",
+        "name": "Tomas Claudio Street",
+        "classification": "secondary_urban_collector",
+        "azimuth_deg_cw_from_north": 118.5,
+        "lanes": 2,
+        "divided_median": false,
+        "median_width_m": 0.0,
+        "carriageway_width_m": 9.0,
+        "right_of_way_width_m": 13.0,
+        "sidewalk_width_m": 2.0,
+        "surface_material": "concrete_light_grey",
+        "traffic_direction": "two_way",
+        "bus_stops_local_xz_m": [],
+        "crosswalks_local_xz_m": [
+          [
+            -86.0,
+            21.5
+          ],
+          [
+            10.36,
+            75.36
+          ],
+          [
+            55.0,
+            100.2
+          ]
+        ],
+        "vehicle_mix": [
+          "tricycle",
+          "sedan",
+          "utility_pickup",
+          "motorcycle"
+        ],
+        "notes": "Southern boundary of Kidapawan City Plaza; separates the park from Kidapawan City Gymnasium and Kidapawan City Hall Compound.",
+        "visible_length_m": 227.35,
+        "centerline_xz_m": [
+          [
+            -90.0,
+            19.29
+          ],
+          [
+            -39.64,
+            47.5
+          ],
+          [
+            10.36,
+            75.36
+          ],
+          [
+            60.36,
+            103.21
+          ],
+          [
+            108.57,
+            130.0
+          ]
+        ]
+      },
+      {
+        "id": "quirino_dr",
+        "name": "Quirino Drive",
+        "classification": "tertiary_civic_connector",
+        "azimuth_deg_cw_from_north": 28.5,
+        "lanes": 2,
+        "divided_median": false,
+        "median_width_m": 0.0,
+        "carriageway_width_m": 8.0,
+        "right_of_way_width_m": 11.5,
+        "sidewalk_width_m": 1.75,
+        "surface_material": "concrete_light_grey",
+        "traffic_direction": "two_way",
+        "bus_stops_local_xz_m": [],
+        "crosswalks_local_xz_m": [],
+        "vehicle_mix": [
+          "tricycle",
+          "sedan",
+          "motorcycle"
+        ],
+        "notes": "Runs parallel to Quezon Blvd along the eastern edge of the City Hall and LTO block.",
+        "visible_length_m": 103.04,
+        "centerline_xz_m": [
+          [
+            178.21,
+            42.14
+          ],
+          [
+            151.43,
+            92.14
+          ],
+          [
+            130.0,
+            133.21
+          ]
+        ]
+      },
+      {
+        "id": "moises_padilla_st",
+        "name": "Moises Padilla Street",
+        "classification": "local_access_street",
+        "azimuth_deg_cw_from_north": 118.5,
+        "lanes": 2,
+        "divided_median": false,
+        "median_width_m": 0.0,
+        "carriageway_width_m": 7.5,
+        "right_of_way_width_m": 10.5,
+        "sidewalk_width_m": 1.5,
+        "surface_material": "concrete_light_grey",
+        "traffic_direction": "two_way",
+        "bus_stops_local_xz_m": [],
+        "crosswalks_local_xz_m": [],
+        "vehicle_mix": [
+          "tricycle",
+          "motorcycle",
+          "sedan"
+        ],
+        "notes": "NW local commercial street joining Quezon Blvd north of Kidapawan Pine Trees.",
+        "visible_length_m": 117.58,
+        "centerline_xz_m": [
+          [
+            -22.5,
+            -107.86
+          ],
+          [
+            -84.29,
+            -116.79
+          ],
+          [
+            -132.5,
+            -143.57
+          ]
+        ]
+      },
+      {
+        "id": "lapu_lapu_st",
+        "name": "Lapu-Lapu Street",
+        "classification": "local_access_street",
+        "azimuth_deg_cw_from_north": 118.5,
+        "lanes": 2,
+        "divided_median": false,
+        "median_width_m": 0.0,
+        "carriageway_width_m": 7.5,
+        "right_of_way_width_m": 10.5,
+        "sidewalk_width_m": 1.5,
+        "surface_material": "concrete_light_grey",
+        "traffic_direction": "two_way",
+        "bus_stops_local_xz_m": [],
+        "crosswalks_local_xz_m": [],
+        "vehicle_mix": [
+          "tricycle",
+          "motorcycle",
+          "sedan"
+        ],
+        "notes": "NE residential/school access road crossing north of Midway Hospital and CMC.",
+        "visible_length_m": 178.31,
+        "centerline_xz_m": [
+          [
+            13.93,
+            -179.29
+          ],
+          [
+            87.14,
+            -147.14
+          ],
+          [
+            172.86,
+            -98.93
+          ]
+        ]
+      },
+      {
+        "id": "baluyot_st",
+        "name": "Baluyot Street",
+        "classification": "local_access_street",
+        "azimuth_deg_cw_from_north": 28.5,
+        "lanes": 2,
+        "divided_median": false,
+        "median_width_m": 0.0,
+        "carriageway_width_m": 7.0,
+        "right_of_way_width_m": 9.5,
+        "sidewalk_width_m": 1.25,
+        "surface_material": "concrete_light_grey",
+        "traffic_direction": "two_way",
+        "bus_stops_local_xz_m": [],
+        "crosswalks_local_xz_m": [],
+        "vehicle_mix": [
+          "tricycle",
+          "motorcycle"
+        ],
+        "notes": "Short visible NE cross-connector intersecting Lapu-Lapu St.",
+        "visible_length_m": 53.6,
+        "centerline_xz_m": [
+          [
+            176.43,
+            -188.21
+          ],
+          [
+            149.64,
+            -141.79
+          ]
+        ]
+      },
+      {
+        "id": "laurel_st",
+        "name": "Laurel Street",
+        "classification": "local_access_street",
+        "azimuth_deg_cw_from_north": 118.5,
+        "lanes": 2,
+        "divided_median": false,
+        "median_width_m": 0.0,
+        "carriageway_width_m": 7.5,
+        "right_of_way_width_m": 10.0,
+        "sidewalk_width_m": 1.25,
+        "surface_material": "concrete_light_grey",
+        "traffic_direction": "two_way",
+        "bus_stops_local_xz_m": [],
+        "crosswalks_local_xz_m": [],
+        "vehicle_mix": [
+          "tricycle",
+          "sedan",
+          "motorcycle"
+        ],
+        "notes": "Visible SW edge street meeting Quezon Blvd south of Kidapawan City Gymnasium.",
+        "visible_length_m": 32.64,
+        "centerline_xz_m": [
+          [
+            -147.5,
+            125.0
+          ],
+          [
+            -116.43,
+            135.0
+          ]
+        ]
+      }
+    ],
+    "intersections": [
+      {
+        "id": "quezon_blvd_x_moises_padilla_lapulapu",
+        "roads": [
+          "quezon_blvd",
+          "moises_padilla_st",
+          "lapu_lapu_st"
+        ],
+        "position_xz_m": [
+          -15.71,
+          -118.57
+        ],
+        "control_type": "unsignalized_median_opening",
+        "radius_m": 11.0
+      },
+      {
+        "id": "quezon_blvd_x_osmena_dr",
+        "roads": [
+          "quezon_blvd",
+          "osmena_dr"
+        ],
+        "position_xz_m": [
+          -35.71,
+          -82.86
+        ],
+        "control_type": "signalized_or_traffic_enforcer_junction",
+        "radius_m": 13.0
+      },
+      {
+        "id": "quezon_blvd_x_tomas_claudio_st",
+        "roads": [
+          "quezon_blvd",
+          "tomas_claudio_st"
+        ],
+        "position_xz_m": [
+          -90.0,
+          19.29
+        ],
+        "control_type": "signalized_or_traffic_enforcer_junction",
+        "radius_m": 13.0
+      },
+      {
+        "id": "quezon_blvd_x_laurel_st",
+        "roads": [
+          "quezon_blvd",
+          "laurel_st"
+        ],
+        "position_xz_m": [
+          -142.5,
+          118.93
+        ],
+        "control_type": "t_junction_stop_sign",
+        "radius_m": 10.0
+      },
+      {
+        "id": "osmena_dr_x_plaza_ne_corner",
+        "roads": [
+          "osmena_dr"
+        ],
+        "position_xz_m": [
+          58.57,
+          -30.36
+        ],
+        "control_type": "pedestrian_plaza_access_node",
+        "radius_m": 6.5
+      },
+      {
+        "id": "tomas_claudio_st_x_plaza_se_corner",
+        "roads": [
+          "tomas_claudio_st"
+        ],
+        "position_xz_m": [
+          10.36,
+          75.36
+        ],
+        "control_type": "civic_compound_crossing",
+        "radius_m": 7.5
+      },
+      {
+        "id": "tomas_claudio_st_x_quirino_dr",
+        "roads": [
+          "tomas_claudio_st",
+          "quirino_dr"
+        ],
+        "position_xz_m": [
+          105.0,
+          127.86
+        ],
+        "control_type": "four_way_urban_corner",
+        "radius_m": 9.0
+      },
+      {
+        "id": "osmena_dr_x_east_corridor",
+        "roads": [
+          "osmena_dr",
+          "quirino_dr"
+        ],
+        "position_xz_m": [
+          174.64,
+          34.29
+        ],
+        "control_type": "t_junction_uncontrolled",
+        "radius_m": 9.0
+      }
+    ]
+  },
+  "zones_and_districts": [
+    {
+      "id": "kidapawan_city_plaza",
+      "name": "Kidapawan City Plaza",
+      "category": "public_park_civic_hub",
+      "character": "Open paved radial promenade centered on a tiered circular fountain, ringed by lawns, low planter curbs, a SW pavilion, a shaded western highwalk, and a dense eastern tropical tree grove.",
+      "sub_zones": [
+        {
+          "id": "central_fountain_rotunda",
+          "name": "Central Fountain & Circular Promenade",
+          "center_xz_m": [
+            0.0,
+            0.0
+          ],
+          "outer_diameter_m": 30.36,
+          "seating_rim_diameter_m": 13.57,
+          "water_basin_diameter_m": 9.29,
+          "surface": "terracotta_and_concrete_radial_pavers",
+          "role": "Primary focal landmark, spawn hub, and social gathering circle."
+        },
+        {
+          "id": "north_open_esplanade",
+          "name": "North Open Esplanade & Lawn Quadrants",
+          "center_xz_m": [
+            -2.0,
+            -40.0
+          ],
+          "approx_dimensions_m": [
+            56.0,
+            38.0
+          ],
+          "surface": "trimmed_bermuda_grass_and_paved_paths",
+          "role": "Sunlit north lawn panels divided by axial concrete paths facing Osmeña Dr."
+        },
+        {
+          "id": "west_highwalk_and_tree_buffer",
+          "name": "West Quezon Blvd Highwalk & Kiosk Strip",
+          "center_xz_m": [
+            -48.0,
+            -24.0
+          ],
+          "approx_dimensions_m": [
+            16.0,
+            96.0
+          ],
+          "surface": "raised_concrete_walkway_with_planters",
+          "role": "Elevated pedestrian promenade buffering highway traffic; hosts seasonal coffee/sikwate stalls and festival displays."
+        },
+        {
+          "id": "south_radial_walkways_and_garden",
+          "name": "South Radial Walkways & Ornamental Planters",
+          "center_xz_m": [
+            -16.0,
+            32.0
+          ],
+          "approx_dimensions_m": [
+            48.0,
+            36.0
+          ],
+          "surface": "paved_paths_and_low_shrub_beds",
+          "role": "Connects central rotunda to Tomas Claudio St and City Hall Compound crossing."
+        },
+        {
+          "id": "southwest_park_pavilion_corner",
+          "name": "Southwest Covered Pavilion & Stage Corner",
+          "center_xz_m": [
+            -55.71,
+            41.43
+          ],
+          "approx_dimensions_m": [
+            24.0,
+            22.0
+          ],
+          "surface": "concrete_slab_under_canopy",
+          "role": "Shaded community shelter and small gathering/event pad near Quezon Blvd x Tomas Claudio."
+        },
+        {
+          "id": "east_shade_tree_grove",
+          "name": "East Dense Tropical Canopy Grove",
+          "center_xz_m": [
+            26.0,
+            12.0
+          ],
+          "approx_dimensions_m": [
+            32.0,
+            88.0
+          ],
+          "surface": "dappled_grass_and_footpaths",
+          "role": "Cool shaded park flank bordering the LTO block; tall broad-leaf crowns filter afternoon sun."
+        }
+      ],
+      "polygon_xz_m": [
+        [
+          -29.64,
+          -75.0
+        ],
+        [
+          58.57,
+          -25.0
+        ],
+        [
+          10.36,
+          68.93
+        ],
+        [
+          -80.71,
+          17.14
+        ]
+      ],
+      "edge_lengths_m": [
+        101.4,
+        105.58,
+        104.77,
+        105.35
+      ],
+      "area_m2": 10866.1,
+      "area_hectares": 1.087
+    },
+    {
+      "id": "quezon_blvd_west_commercial_and_pines",
+      "name": "Quezon Blvd West Commercial Strip & Pine Landmark",
+      "category": "commercial_highway_corridor",
+      "character": "Busy 1–3 story Philippine commercial storefronts, eateries, and transit waiting curbs anchored visually by the tall Kidapawan Pine Trees grove across from the plaza.",
+      "sub_zones": [],
+      "polygon_xz_m": [
+        [
+          -175.36,
+          -222.14
+        ],
+        [
+          31.79,
+          -222.14
+        ],
+        [
+          -43.21,
+          -84.64
+        ],
+        [
+          -98.57,
+          18.93
+        ],
+        [
+          -155.71,
+          127.86
+        ],
+        [
+          -175.36,
+          136.79
+        ]
+      ],
+      "edge_lengths_m": [
+        207.15,
+        156.62,
+        117.44,
+        123.01,
+        21.58,
+        358.93
+      ],
+      "area_m2": 39487.2,
+      "area_hectares": 3.949
+    },
+    {
+      "id": "north_civic_medical_educational_district",
+      "name": "North Medical & Educational District (Midway Hospital / CMC)",
+      "category": "institutional_medical_education",
+      "character": "Contains Midway Hospital fronting Osmeña Dr, Central Mindanao Colleges (CMC) maroon-roofed campus buildings, and mixed residential/commercial blocks extending toward Lapu-Lapu St.",
+      "sub_zones": [],
+      "polygon_xz_m": [
+        [
+          31.79,
+          -222.14
+        ],
+        [
+          190.36,
+          -222.14
+        ],
+        [
+          190.36,
+          35.0
+        ],
+        [
+          -28.21,
+          -86.43
+        ]
+      ],
+      "edge_lengths_m": [
+        158.57,
+        257.14,
+        250.04,
+        148.38
+      ],
+      "area_m2": 38861.3,
+      "area_hectares": 3.886
+    },
+    {
+      "id": "east_lto_and_mixed_institutional_block",
+      "name": "East LTO & Institutional Block",
+      "category": "government_and_mixed_urban",
+      "character": "Houses the Land Transportation Office (LTO) compound between Osmeña Dr, Tomas Claudio St, and Quirino Dr alongside medium-density urban structures and yard trees.",
+      "sub_zones": [],
+      "polygon_xz_m": [
+        [
+          62.14,
+          -22.86
+        ],
+        [
+          190.36,
+          43.93
+        ],
+        [
+          133.57,
+          127.86
+        ],
+        [
+          14.64,
+          63.57
+        ]
+      ],
+      "edge_lengths_m": [
+        144.57,
+        101.34,
+        135.19,
+        98.62
+      ],
+      "area_m2": 13943.7,
+      "area_hectares": 1.394
+    },
+    {
+      "id": "south_city_gymnasium_block",
+      "name": "South City Gymnasium Civic Block",
+      "category": "civic_sports_and_assembly",
+      "character": "Dominated by the large teal-roofed Kidapawan City Gymnasium and surrounding shaded perimeter grounds south of Tomas Claudio St.",
+      "sub_zones": [],
+      "polygon_xz_m": [
+        [
+          -87.86,
+          26.07
+        ],
+        [
+          6.79,
+          77.14
+        ],
+        [
+          -27.14,
+          136.79
+        ],
+        [
+          -143.21,
+          136.79
+        ]
+      ],
+      "edge_lengths_m": [
+        107.55,
+        68.62,
+        116.07,
+        123.78
+      ],
+      "area_m2": 10115.0,
+      "area_hectares": 1.012
+    },
+    {
+      "id": "southeast_city_hall_compound",
+      "name": "Southeast Kidapawan City Hall Compound",
+      "category": "municipal_government_civic",
+      "character": "Civic plaza forecourt, City Hall annex, and the main terracotta-roofed Kidapawan City Hall facing Tomas Claudio St.",
+      "sub_zones": [],
+      "polygon_xz_m": [
+        [
+          13.93,
+          81.43
+        ],
+        [
+          130.0,
+          136.79
+        ],
+        [
+          -20.0,
+          136.79
+        ]
+      ],
+      "edge_lengths_m": [
+        128.6,
+        150.0,
+        64.93
+      ],
+      "area_m2": 4152.0,
+      "area_hectares": 0.415
+    }
+  ],
+  "landmarks_and_buildings": [
+    {
+      "id": "kidapawan_city_plaza_fountain",
+      "name": "Kidapawan City Plaza Fountain",
+      "category": "hero_landmark",
+      "position_xz_m": [
+        0.0,
+        0.0
+      ],
+      "elevation_base_y_m": 0.0,
+      "geo_approx": {
+        "lat": 7.0092142,
+        "lng": 125.0908571
+      },
+      "dimensions_m": {
+        "width": 13.5,
+        "depth": 13.5,
+        "height": 4.2
+      },
+      "stories": 1,
+      "yaw_deg": 0.0,
+      "footprint_xz_m": [
+        [
+          -6.75,
+          -6.75
+        ],
+        [
+          6.75,
+          -6.75
+        ],
+        [
+          6.75,
+          6.75
+        ],
+        [
+          -6.75,
+          6.75
+        ]
+      ],
+      "roof_style": "tiered_radial_fountain_spire",
+      "palette_roles": [
+        "highland_water",
+        "highland_highlight",
+        "highland_rock",
+        "plaza_terracotta"
+      ],
+      "silhouette_notes": "Concentric stepped circular stone basin (9.29m water diameter, 13.57m seating rim, 30.36m outer paved ring) with central tiered jet column.",
+      "tri_budget": 1800,
+      "collision_proxy": "compound_cylinder",
+      "lod_distances_m": {
+        "lod0": 0,
+        "lod1": 45,
+        "lod2": 110
+      }
+    },
+    {
+      "id": "plaza_sw_pavilion",
+      "name": "Plaza Southwest Covered Pavilion",
+      "category": "park_structure",
+      "position_xz_m": [
+        -55.71,
+        41.43
+      ],
+      "elevation_base_y_m": 0.0,
+      "geo_approx": {
+        "lat": 7.0088395,
+        "lng": 125.0903529
+      },
+      "dimensions_m": {
+        "width": 16.0,
+        "depth": 10.0,
+        "height": 4.8
+      },
+      "stories": 1,
+      "yaw_deg": 28.5,
+      "footprint_xz_m": [
+        [
+          -60.35,
+          33.22
+        ],
+        [
+          -46.29,
+          40.85
+        ],
+        [
+          -51.07,
+          49.64
+        ],
+        [
+          -65.13,
+          42.01
+        ]
+      ],
+      "roof_style": "low_slope_hip_canopy",
+      "palette_roles": [
+        "roof_slate_light",
+        "highland_highlight",
+        "highland_shadow"
+      ],
+      "silhouette_notes": "Open-sided rectangular concrete shelter nestled under canopy trees at the SW plaza corner.",
+      "tri_budget": 480,
+      "collision_proxy": "box",
+      "lod_distances_m": {
+        "lod0": 0,
+        "lod1": 40,
+        "lod2": 100
+      }
+    },
+    {
+      "id": "kidapawan_pine_trees_landmark",
+      "name": "Kidapawan Pine Trees Grove",
+      "category": "natural_heritage_landmark",
+      "position_xz_m": [
+        -67.5,
+        -55.71
+      ],
+      "elevation_base_y_m": 0.0,
+      "geo_approx": {
+        "lat": 7.009718,
+        "lng": 125.0902462
+      },
+      "dimensions_m": {
+        "width": 22.0,
+        "depth": 18.0,
+        "height": 15.0
+      },
+      "stories": 0,
+      "yaw_deg": 28.5,
+      "footprint_xz_m": [
+        [
+          -72.87,
+          -68.87
+        ],
+        [
+          -53.54,
+          -58.37
+        ],
+        [
+          -62.13,
+          -42.55
+        ],
+        [
+          -81.46,
+          -53.05
+        ]
+      ],
+      "roof_style": "clustered_conical_canopies",
+      "palette_roles": [
+        "pine_deep_green",
+        "highland_grass",
+        "trunk_bark_brown"
+      ],
+      "silhouette_notes": "Signature towering pine stand on the west side of Quezon Blvd creating a strong vertical frame opposite the open plaza.",
+      "tri_budget": 1400,
+      "collision_proxy": "capsule_cluster",
+      "lod_distances_m": {
+        "lod0": 0,
+        "lod1": 65,
+        "lod2": 160
+      }
+    },
+    {
+      "id": "kidapawan_city_gymnasium",
+      "name": "Kidapawan City Gymnasium",
+      "category": "civic_landmark",
+      "position_xz_m": [
+        -71.43,
+        80.0
+      ],
+      "elevation_base_y_m": 0.0,
+      "geo_approx": {
+        "lat": 7.0084907,
+        "lng": 125.0902106
+      },
+      "dimensions_m": {
+        "width": 22.0,
+        "depth": 39.0,
+        "height": 12.5
+      },
+      "stories": 2,
+      "yaw_deg": 28.5,
+      "footprint_xz_m": [
+        [
+          -71.79,
+          57.61
+        ],
+        [
+          -52.46,
+          68.11
+        ],
+        [
+          -71.07,
+          102.39
+        ],
+        [
+          -90.4,
+          91.89
+        ]
+      ],
+      "roof_style": "vaulted_gable_teal_metal",
+      "palette_roles": [
+        "gym_roof_teal",
+        "highland_highlight",
+        "concrete_neutral"
+      ],
+      "silhouette_notes": "Broad civic arena with distinctive dusty blue-green metal roof (22m x 39m) and shaded perimeter colonnade.",
+      "tri_budget": 1600,
+      "collision_proxy": "box",
+      "lod_distances_m": {
+        "lod0": 0,
+        "lod1": 70,
+        "lod2": 180
+      }
+    },
+    {
+      "id": "kidapawan_city_hall_main",
+      "name": "Kidapawan City Hall",
+      "category": "municipal_government",
+      "position_xz_m": [
+        81.79,
+        113.57
+      ],
+      "elevation_base_y_m": 0.0,
+      "geo_approx": {
+        "lat": 7.0081871,
+        "lng": 125.0915974
+      },
+      "dimensions_m": {
+        "width": 34.0,
+        "depth": 24.0,
+        "height": 13.5
+      },
+      "stories": 3,
+      "yaw_deg": 28.5,
+      "footprint_xz_m": [
+        [
+          72.58,
+          94.91
+        ],
+        [
+          102.46,
+          111.14
+        ],
+        [
+          91.0,
+          132.23
+        ],
+        [
+          61.12,
+          116.0
+        ]
+      ],
+      "roof_style": "hipped_terracotta_civic_roof",
+      "palette_roles": [
+        "terracotta_roof",
+        "highland_highlight",
+        "civic_cream_wall"
+      ],
+      "silhouette_notes": "Three-story civic facade with prominent red-terracotta hipped roof, portico entry, and flag court facing Tomas Claudio St.",
+      "tri_budget": 2200,
+      "collision_proxy": "box",
+      "lod_distances_m": {
+        "lod0": 0,
+        "lod1": 75,
+        "lod2": 190
+      }
+    },
+    {
+      "id": "kidapawan_city_hall_annex_north",
+      "name": "Kidapawan City Hall Compound Forecourt & Annex",
+      "category": "municipal_government",
+      "position_xz_m": [
+        51.43,
+        97.5
+      ],
+      "elevation_base_y_m": 0.0,
+      "geo_approx": {
+        "lat": 7.0083325,
+        "lng": 125.0913226
+      },
+      "dimensions_m": {
+        "width": 22.0,
+        "depth": 16.0,
+        "height": 7.5
+      },
+      "stories": 2,
+      "yaw_deg": 28.5,
+      "footprint_xz_m": [
+        [
+          45.58,
+          85.22
+        ],
+        [
+          64.91,
+          95.72
+        ],
+        [
+          57.28,
+          109.78
+        ],
+        [
+          37.95,
+          99.28
+        ]
+      ],
+      "roof_style": "flat_and_pitched_civic_pavilion",
+      "palette_roles": [
+        "civic_cream_wall",
+        "terracotta_roof",
+        "concrete_neutral"
+      ],
+      "silhouette_notes": "Low civic annex and paved forecourt apron hosting ceremonial bamboo Christmas tree during Festival of Lights.",
+      "tri_budget": 900,
+      "collision_proxy": "box",
+      "lod_distances_m": {
+        "lod0": 0,
+        "lod1": 60,
+        "lod2": 150
+      }
+    },
+    {
+      "id": "midway_hospital_main",
+      "name": "Midway Hospital",
+      "category": "medical_institution",
+      "position_xz_m": [
+        43.21,
+        -68.57
+      ],
+      "elevation_base_y_m": 0.0,
+      "geo_approx": {
+        "lat": 7.0098343,
+        "lng": 125.0912482
+      },
+      "dimensions_m": {
+        "width": 36.0,
+        "depth": 22.0,
+        "height": 11.5
+      },
+      "stories": 3,
+      "yaw_deg": 28.5,
+      "footprint_xz_m": [
+        [
+          32.64,
+          -86.83
+        ],
+        [
+          64.28,
+          -69.65
+        ],
+        [
+          53.78,
+          -50.31
+        ],
+        [
+          22.14,
+          -67.49
+        ]
+      ],
+      "roof_style": "mixed_white_and_crimson_gable",
+      "palette_roles": [
+        "highland_highlight",
+        "terracotta_roof",
+        "glass_tint"
+      ],
+      "silhouette_notes": "Multi-wing white and red-accented medical building directly north across Osmeña Dr from the plaza.",
+      "tri_budget": 1500,
+      "collision_proxy": "box",
+      "lod_distances_m": {
+        "lod0": 0,
+        "lod1": 65,
+        "lod2": 170
+      }
+    },
+    {
+      "id": "cmc_west_academic_wing",
+      "name": "Central Mindanao Colleges (West Wing)",
+      "category": "educational_campus",
+      "position_xz_m": [
+        114.64,
+        -41.79
+      ],
+      "elevation_base_y_m": 0.0,
+      "geo_approx": {
+        "lat": 7.0095922,
+        "lng": 125.0918947
+      },
+      "dimensions_m": {
+        "width": 32.0,
+        "depth": 18.0,
+        "height": 10.5
+      },
+      "stories": 3,
+      "yaw_deg": 28.5,
+      "footprint_xz_m": [
+        [
+          104.87,
+          -57.33
+        ],
+        [
+          133.0,
+          -42.06
+        ],
+        [
+          124.41,
+          -26.25
+        ],
+        [
+          96.28,
+          -41.52
+        ]
+      ],
+      "roof_style": "pitched_maroon_metal_gable",
+      "palette_roles": [
+        "cmc_maroon_roof",
+        "civic_cream_wall",
+        "concrete_neutral"
+      ],
+      "silhouette_notes": "Long three-story classroom block with deep maroon pitched roof on the NE quadrant.",
+      "tri_budget": 1100,
+      "collision_proxy": "box",
+      "lod_distances_m": {
+        "lod0": 0,
+        "lod1": 65,
+        "lod2": 170
+      }
+    },
+    {
+      "id": "cmc_east_academic_wing",
+      "name": "Central Mindanao Colleges (East Wing)",
+      "category": "educational_campus",
+      "position_xz_m": [
+        144.29,
+        -16.79
+      ],
+      "elevation_base_y_m": 0.0,
+      "geo_approx": {
+        "lat": 7.0093661,
+        "lng": 125.0921631
+      },
+      "dimensions_m": {
+        "width": 30.0,
+        "depth": 26.0,
+        "height": 11.0
+      },
+      "stories": 3,
+      "yaw_deg": 28.5,
+      "footprint_xz_m": [
+        [
+          137.31,
+          -35.37
+        ],
+        [
+          163.68,
+          -21.06
+        ],
+        [
+          151.27,
+          1.79
+        ],
+        [
+          124.9,
+          -12.52
+        ]
+      ],
+      "roof_style": "stepped_maroon_gable_cluster",
+      "palette_roles": [
+        "cmc_maroon_roof",
+        "highland_highlight",
+        "concrete_neutral"
+      ],
+      "silhouette_notes": "Larger interconnected campus buildings anchored by bright court/roof slabs and maroon gable ridges.",
+      "tri_budget": 1350,
+      "collision_proxy": "box",
+      "lod_distances_m": {
+        "lod0": 0,
+        "lod1": 70,
+        "lod2": 180
+      }
+    },
+    {
+      "id": "lto_kidapawan_office",
+      "name": "Land Transportation Office (LTO) Kidapawan",
+      "category": "government_office",
+      "position_xz_m": [
+        130.0,
+        24.29
+      ],
+      "elevation_base_y_m": 0.0,
+      "geo_approx": {
+        "lat": 7.0089945,
+        "lng": 125.0920337
+      },
+      "dimensions_m": {
+        "width": 28.0,
+        "depth": 20.0,
+        "height": 6.8
+      },
+      "stories": 2,
+      "yaw_deg": 28.5,
+      "footprint_xz_m": [
+        [
+          122.47,
+          8.82
+        ],
+        [
+          147.08,
+          22.18
+        ],
+        [
+          137.53,
+          39.76
+        ],
+        [
+          112.92,
+          26.4
+        ]
+      ],
+      "roof_style": "low_pitched_corrugated_roof",
+      "palette_roles": [
+        "roof_slate_light",
+        "terracotta_roof",
+        "concrete_neutral"
+      ],
+      "silhouette_notes": "Two-story agency building with open paved inspection/parking yard east of the plaza tree grove.",
+      "tri_budget": 750,
+      "collision_proxy": "box",
+      "lod_distances_m": {
+        "lod0": 0,
+        "lod1": 60,
+        "lod2": 150
+      }
+    },
+    {
+      "id": "west_quezon_commercial_north",
+      "name": "West Quezon Blvd Commercial Block (North)",
+      "category": "commercial_infill",
+      "position_xz_m": [
+        -109.29,
+        -90.0
+      ],
+      "elevation_base_y_m": 0.0,
+      "geo_approx": {
+        "lat": 7.0100281,
+        "lng": 125.089868
+      },
+      "dimensions_m": {
+        "width": 32.0,
+        "depth": 22.0,
+        "height": 8.5
+      },
+      "stories": 2,
+      "yaw_deg": 28.5,
+      "footprint_xz_m": [
+        [
+          -118.1,
+          -107.3
+        ],
+        [
+          -89.98,
+          -92.03
+        ],
+        [
+          -100.48,
+          -72.7
+        ],
+        [
+          -128.6,
+          -87.97
+        ]
+      ],
+      "roof_style": "flat_parapet_with_awning",
+      "palette_roles": [
+        "civic_cream_wall",
+        "roof_slate_light",
+        "highland_sunrise"
+      ],
+      "silhouette_notes": "Two-story street-front shophouses and eateries north of Kidapawan Pine Trees.",
+      "tri_budget": 650,
+      "collision_proxy": "box",
+      "lod_distances_m": {
+        "lod0": 0,
+        "lod1": 55,
+        "lod2": 150
+      }
+    },
+    {
+      "id": "west_quezon_commercial_mid",
+      "name": "West Quezon Blvd Commercial Block (Mid / Eateries)",
+      "category": "commercial_infill",
+      "position_xz_m": [
+        -123.57,
+        -29.29
+      ],
+      "elevation_base_y_m": 0.0,
+      "geo_approx": {
+        "lat": 7.0094791,
+        "lng": 125.0897387
+      },
+      "dimensions_m": {
+        "width": 38.0,
+        "depth": 28.0,
+        "height": 9.5
+      },
+      "stories": 3,
+      "yaw_deg": 28.5,
+      "footprint_xz_m": [
+        [
+          -133.59,
+          -50.66
+        ],
+        [
+          -100.19,
+          -32.53
+        ],
+        [
+          -113.55,
+          -7.92
+        ],
+        [
+          -146.95,
+          -26.05
+        ]
+      ],
+      "roof_style": "mixed_gable_and_awning",
+      "palette_roles": [
+        "civic_cream_wall",
+        "terracotta_roof",
+        "highland_festival"
+      ],
+      "silhouette_notes": "Dense highway-front eateries and retail facades opposite the central plaza highwalk.",
+      "tri_budget": 800,
+      "collision_proxy": "box",
+      "lod_distances_m": {
+        "lod0": 0,
+        "lod1": 55,
+        "lod2": 150
+      }
+    },
+    {
+      "id": "west_quezon_commercial_south",
+      "name": "West Quezon Blvd Commercial Block (South)",
+      "category": "commercial_infill",
+      "position_xz_m": [
+        -141.43,
+        42.14
+      ],
+      "elevation_base_y_m": 0.0,
+      "geo_approx": {
+        "lat": 7.0088331,
+        "lng": 125.0895771
+      },
+      "dimensions_m": {
+        "width": 30.0,
+        "depth": 24.0,
+        "height": 7.8
+      },
+      "stories": 2,
+      "yaw_deg": 28.5,
+      "footprint_xz_m": [
+        [
+          -148.89,
+          24.44
+        ],
+        [
+          -122.52,
+          38.75
+        ],
+        [
+          -133.97,
+          59.84
+        ],
+        [
+          -160.34,
+          45.53
+        ]
+      ],
+      "roof_style": "sloped_metal_roof_with_veranda",
+      "palette_roles": [
+        "roof_slate_light",
+        "civic_cream_wall",
+        "concrete_neutral"
+      ],
+      "silhouette_notes": "Two-story commercial block opposite the City Gymnasium corner.",
+      "tri_budget": 620,
+      "collision_proxy": "box",
+      "lod_distances_m": {
+        "lod0": 0,
+        "lod1": 55,
+        "lod2": 150
+      }
+    },
+    {
+      "id": "north_osmena_commercial_row",
+      "name": "Osmeña Drive North Corner Commercial Row",
+      "category": "commercial_infill",
+      "position_xz_m": [
+        1.43,
+        -93.57
+      ],
+      "elevation_base_y_m": 0.0,
+      "geo_approx": {
+        "lat": 7.0100604,
+        "lng": 125.0908701
+      },
+      "dimensions_m": {
+        "width": 34.0,
+        "depth": 18.0,
+        "height": 7.2
+      },
+      "stories": 2,
+      "yaw_deg": 28.5,
+      "footprint_xz_m": [
+        [
+          -9.22,
+          -109.59
+        ],
+        [
+          20.66,
+          -93.37
+        ],
+        [
+          12.08,
+          -77.55
+        ],
+        [
+          -17.8,
+          -93.77
+        ]
+      ],
+      "roof_style": "pitched_tin_and_parapet",
+      "palette_roles": [
+        "roof_slate_light",
+        "highland_highlight",
+        "highland_sunrise"
+      ],
+      "silhouette_notes": "Corner eatery and shop row flanking Midway Hospital at the Quezon Blvd x Osmeña Dr corner.",
+      "tri_budget": 600,
+      "collision_proxy": "box",
+      "lod_distances_m": {
+        "lod0": 0,
+        "lod1": 55,
+        "lod2": 150
+      }
+    }
+  ],
+  "vegetation_and_foliage": {
+    "instancing_policy": "Render all repeated trees and planter hedges with GPU instancing (Godot MultiMeshInstance3D, Three.js InstancedMesh, Unity DrawMeshInstancedIndirect) sharing the 256x256 swatch atlas.",
+    "archetypes": [
+      {
+        "id": "kidapawan_pine",
+        "shape": "3-tier conical faceted needle crown on slender tapered trunk",
+        "height_m": 13.5,
+        "crown_radius_m": 2.8,
+        "tri_budget": 180,
+        "lod_count": 3,
+        "collision_proxy": "cylinder_trunk",
+        "palette_roles": [
+          "pine_deep_green",
+          "trunk_bark_brown"
+        ]
+      },
+      {
+        "id": "broad_tropical_shade",
+        "shape": "Clustered icosphere faceted umbrella canopy (acacia/narra silhouette)",
+        "height_m": 10.5,
+        "crown_radius_m": 4.8,
+        "tri_budget": 240,
+        "lod_count": 3,
+        "collision_proxy": "cylinder_trunk",
+        "palette_roles": [
+          "highland_grass",
+          "canopy_mid_green",
+          "trunk_bark_brown"
+        ]
+      },
+      {
+        "id": "ornamental_palm",
+        "shape": "Segmented curved trunk with 6–8 angled diamond frond planes",
+        "height_m": 8.0,
+        "crown_radius_m": 2.2,
+        "tri_budget": 160,
+        "lod_count": 2,
+        "collision_proxy": "cylinder_trunk",
+        "palette_roles": [
+          "canopy_bright_lime",
+          "trunk_bark_brown"
+        ]
+      },
+      {
+        "id": "planter_hedge_module",
+        "shape": "Chamfered low-poly rectangular shrub block inside concrete curb",
+        "dimensions_m": {
+          "length": 2.0,
+          "width": 0.7,
+          "height": 0.65
+        },
+        "tri_budget": 48,
+        "lod_count": 2,
+        "collision_proxy": "box",
+        "palette_roles": [
+          "highland_grass",
+          "concrete_neutral"
+        ]
+      }
+    ],
+    "canopy_clusters": [
+      {
+        "id": "plaza_east_shade_grove",
+        "center_xz_m": [
+          28.0,
+          12.0
+        ],
+        "radius_m": 32.0,
+        "archetype": "broad_tropical_shade",
+        "approx_instance_count": 34,
+        "density": "high"
+      },
+      {
+        "id": "plaza_west_highwalk_row",
+        "center_xz_m": [
+          -52.0,
+          -18.0
+        ],
+        "radius_m": 44.0,
+        "archetype": "broad_tropical_shade",
+        "approx_instance_count": 16,
+        "density": "linear_avenue"
+      },
+      {
+        "id": "kidapawan_pine_stand",
+        "center_xz_m": [
+          -67.5,
+          -55.71
+        ],
+        "radius_m": 14.0,
+        "archetype": "kidapawan_pine",
+        "approx_instance_count": 11,
+        "density": "tight_cluster"
+      },
+      {
+        "id": "city_gym_perimeter_trees",
+        "center_xz_m": [
+          -68.0,
+          74.0
+        ],
+        "radius_m": 28.0,
+        "archetype": "broad_tropical_shade",
+        "approx_instance_count": 20,
+        "density": "medium"
+      },
+      {
+        "id": "city_hall_and_lto_grounds",
+        "center_xz_m": [
+          82.0,
+          58.0
+        ],
+        "radius_m": 42.0,
+        "archetype": "ornamental_palm",
+        "approx_instance_count": 18,
+        "density": "scattered_formal"
+      },
+      {
+        "id": "quezon_blvd_median_islands",
+        "center_xz_m": [
+          -62.86,
+          -31.79
+        ],
+        "radius_m": 95.0,
+        "archetype": "ornamental_palm",
+        "approx_instance_count": 14,
+        "density": "median_aligned"
+      }
+    ]
+  },
+  "low_poly_art_direction": {
+    "shape_language": "Crisp faceted low-poly volumes with hard face normals, stepped civic plinths, pitched corrugated/terracotta rooflines, and distinct silhouette gaps against the Mt. Apo backdrop.",
+    "silhouette_priorities": [
+      "Circular fountain rotunda and radial avenues act as the immediate geometric bullseye from elevated or street-level cameras.",
+      "Stepped vertical hierarchy: 1m planters -> 4.2m fountain -> 8-10m commercial blocks -> 12.5-15m City Gym, City Hall, and Pine stand."
+    ],
+    "value_structure": "3-band readable value separation: bright sunlit concrete/plaster roofs (70-90%), medium foliage/terracotta midtones (35-60%), deep foliage shadows and asphalt (15-28%).",
+    "color_palette": {
+      "highland_sky": {
+        "hex": "#6ECFF5",
+        "role": "sky_zenith_and_distant_haze"
+      },
+      "highland_grass": {
+        "hex": "#3A7A52",
+        "role": "plaza_lawns_and_primary_canopy"
+      },
+      "canopy_mid_green": {
+        "hex": "#2D5F42",
+        "role": "shaded_tropical_trees"
+      },
+      "canopy_bright_lime": {
+        "hex": "#68A357",
+        "role": "palms_and_sunlit_foliage_tips"
+      },
+      "pine_deep_green": {
+        "hex": "#1F4736",
+        "role": "kidapawan_pine_stand"
+      },
+      "trunk_bark_brown": {
+        "hex": "#6B4E3D",
+        "role": "tree_trunks_and_wooden_accents"
+      },
+      "highland_water": {
+        "hex": "#3B8EA5",
+        "role": "fountain_basin_water"
+      },
+      "plaza_terracotta": {
+        "hex": "#C87D55",
+        "role": "rotunda_radial_pavers"
+      },
+      "terracotta_roof": {
+        "hex": "#B54A3C",
+        "role": "city_hall_and_hospital_roof_accents"
+      },
+      "cmc_maroon_roof": {
+        "hex": "#7E3235",
+        "role": "central_mindanao_colleges_roofs"
+      },
+      "gym_roof_teal": {
+        "hex": "#5E8B82",
+        "role": "city_gymnasium_vaulted_roof"
+      },
+      "roof_slate_light": {
+        "hex": "#9EA7AD",
+        "role": "commercial_and_lto_metal_roofs"
+      },
+      "concrete_neutral": {
+        "hex": "#C9C6BE",
+        "role": "sidewalks_curbs_and_plaza_walkways"
+      },
+      "civic_cream_wall": {
+        "hex": "#EAE3D2",
+        "role": "civic_and_commercial_building_facades"
+      },
+      "road_asphalt": {
+        "hex": "#454A4F",
+        "role": "quezon_blvd_roadway"
+      },
+      "highland_sunrise": {
+        "hex": "#FFB84D",
+        "role": "golden_hour_rim_and_sodium_lamps"
+      },
+      "highland_festival": {
+        "hex": "#E63946",
+        "role": "festival_of_lights_accent_and_signage"
+      },
+      "glass_tint": {
+        "hex": "#7EB6C9",
+        "role": "unlit_faceted_window_panes"
+      },
+      "highland_shadow": {
+        "hex": "#232A34",
+        "role": "ambient_shadow_and_tires"
+      },
+      "highland_highlight": {
+        "hex": "#F4F4F0",
+        "role": "crosswalks_rims_and_plaster_trim"
+      }
+    },
+    "edge_treatment": "Split-vertex flat normals (no smooth normal averaging across angles > 25 deg); crisp 1-step ambient occlusion in corners.",
+    "material_plan": {
+      "atlas_size": "256x256",
+      "filtering": "nearest_or_bilinear_no_mip_bleed",
+      "uv_padding_px": 2,
+      "layout": [
+        {
+          "name": "highland_grass",
+          "uv_rect": [
+            0.0078,
+            0.0078,
+            0.2422,
+            0.2422
+          ]
+        },
+        {
+          "name": "canopy_mid_green",
+          "uv_rect": [
+            0.2578,
+            0.0078,
+            0.4922,
+            0.2422
+          ]
+        },
+        {
+          "name": "canopy_bright_lime",
+          "uv_rect": [
+            0.5078,
+            0.0078,
+            0.7422,
+            0.2422
+          ]
+        },
+        {
+          "name": "pine_deep_green",
+          "uv_rect": [
+            0.7578,
+            0.0078,
+            0.9922,
+            0.2422
+          ]
+        },
+        {
+          "name": "trunk_bark_brown",
+          "uv_rect": [
+            0.0078,
+            0.2578,
+            0.2422,
+            0.4922
+          ]
+        },
+        {
+          "name": "highland_water",
+          "uv_rect": [
+            0.2578,
+            0.2578,
+            0.4922,
+            0.4922
+          ]
+        },
+        {
+          "name": "plaza_terracotta",
+          "uv_rect": [
+            0.5078,
+            0.2578,
+            0.7422,
+            0.4922
+          ]
+        },
+        {
+          "name": "terracotta_roof",
+          "uv_rect": [
+            0.7578,
+            0.2578,
+            0.9922,
+            0.4922
+          ]
+        },
+        {
+          "name": "cmc_maroon_roof",
+          "uv_rect": [
+            0.0078,
+            0.5078,
+            0.2422,
+            0.7422
+          ]
+        },
+        {
+          "name": "gym_roof_teal",
+          "uv_rect": [
+            0.2578,
+            0.5078,
+            0.4922,
+            0.7422
+          ]
+        },
+        {
+          "name": "roof_slate_light",
+          "uv_rect": [
+            0.5078,
+            0.5078,
+            0.7422,
+            0.7422
+          ]
+        },
+        {
+          "name": "concrete_neutral",
+          "uv_rect": [
+            0.7578,
+            0.5078,
+            0.9922,
+            0.7422
+          ]
+        },
+        {
+          "name": "civic_cream_wall",
+          "uv_rect": [
+            0.0078,
+            0.7578,
+            0.2422,
+            0.9922
+          ]
+        },
+        {
+          "name": "road_asphalt",
+          "uv_rect": [
+            0.2578,
+            0.7578,
+            0.4922,
+            0.9922
+          ]
+        },
+        {
+          "name": "highland_sunrise_accent",
+          "uv_rect": [
+            0.5078,
+            0.7578,
+            0.7422,
+            0.9922
+          ]
+        },
+        {
+          "name": "glass_and_festival",
+          "uv_rect": [
+            0.7578,
+            0.7578,
+            0.9922,
+            0.9922
+          ]
+        }
+      ],
+      "usage": "Single 256x256 non-overlapping 4x4 color swatch atlas shared by static geometry and GPU-instanced props to minimize draw calls; glass and water use 1 optional low-roughness variant material."
+    },
+    "camera_and_motion": {
+      "recommended_camera": "Third-person isometric/three-quarter (FOV 45 deg) or walk-around follow camera (FOV 60 deg).",
+      "motion_character": "Crisp vehicle splines on Quezon Blvd; subtle vertex wind sway on foliage tops; animated water jet cones in the central fountain."
+    }
+  },
+  "lighting_and_atmosphere_presets": {
+    "tropical_highland_day": {
+      "sun_azimuth_deg": 120.0,
+      "sun_altitude_deg": 62.0,
+      "sun_color": "#FFF6E5",
+      "sun_intensity": 2.4,
+      "ambient_color": "#9ED2EE",
+      "ambient_intensity": 0.85,
+      "sky_top_color": "#4FA8D8",
+      "sky_horizon_color": "#BBE5F7",
+      "fog_color": "#CFE8F4",
+      "fog_density": 0.0022,
+      "tonemapper": "AgX"
+    },
+    "golden_hour_dusk": {
+      "sun_azimuth_deg": 248.0,
+      "sun_altitude_deg": 14.0,
+      "sun_color": "#FFB057",
+      "sun_intensity": 1.9,
+      "ambient_color": "#7D78A8",
+      "ambient_intensity": 0.65,
+      "sky_top_color": "#4D5E96",
+      "sky_horizon_color": "#FF9E5E",
+      "fog_color": "#E5A57B",
+      "fog_density": 0.0032,
+      "tonemapper": "AgX"
+    },
+    "festival_of_lights_night": {
+      "sun_azimuth_deg": 270.0,
+      "sun_altitude_deg": -8.0,
+      "moon_intensity": 0.35,
+      "ambient_color": "#1B2840",
+      "ambient_intensity": 0.42,
+      "sky_top_color": "#0D1526",
+      "sky_horizon_color": "#1E3052",
+      "fog_color": "#17253D",
+      "fog_density": 0.004,
+      "tonemapper": "AgX",
+      "accent_lights": [
+        {
+          "name": "fountain_uplights",
+          "type": "point",
+          "color": "#5DAEDB",
+          "intensity": 4.0,
+          "range_m": 16.0
+        },
+        {
+          "name": "bamboo_christmas_tree_lights",
+          "type": "point",
+          "color": "#FFB84D",
+          "intensity": 5.5,
+          "range_m": 22.0
+        },
+        {
+          "name": "street_lamp_warm_sodium",
+          "type": "point",
+          "color": "#FFC875",
+          "intensity": 2.8,
+          "range_m": 12.0
+        },
+        {
+          "name": "plaza_festival_garlands",
+          "type": "point",
+          "color": "#E63946",
+          "intensity": 2.2,
+          "range_m": 10.0
+        }
+      ]
+    }
+  },
+  "modular_asset_kit_and_props": [
+    {
+      "id": "fountain_water_basin",
+      "role": "hero_centerpiece_basin",
+      "dimensions_m": {
+        "width": 9.29,
+        "depth": 9.29,
+        "height": 0.55
+      },
+      "pivot": "bottom_center",
+      "tri_budget": 640,
+      "collision_proxy": "cylinder",
+      "instanced": false,
+      "lod_levels": 2
+    },
+    {
+      "id": "fountain_seating_rim",
+      "role": "hero_centerpiece_stepped_ring",
+      "dimensions_m": {
+        "width": 13.57,
+        "depth": 13.57,
+        "height": 0.45
+      },
+      "pivot": "bottom_center",
+      "tri_budget": 760,
+      "collision_proxy": "cylinder",
+      "instanced": false,
+      "lod_levels": 2
+    },
+    {
+      "id": "fountain_outer_rotunda_paving",
+      "role": "rotunda_ground_ring",
+      "dimensions_m": {
+        "width": 30.36,
+        "depth": 30.36,
+        "height": 0.12
+      },
+      "pivot": "bottom_center",
+      "tri_budget": 420,
+      "collision_proxy": "walkable_floor_mesh",
+      "instanced": false,
+      "lod_levels": 1
+    },
+    {
+      "id": "plaza_walkway_module",
+      "role": "modular_paved_path_tile",
+      "dimensions_m": {
+        "width": 4.0,
+        "depth": 4.0,
+        "height": 0.12
+      },
+      "pivot": "bottom_center",
+      "tri_budget": 24,
+      "collision_proxy": "box",
+      "instanced": true,
+      "lod_levels": 1
+    },
+    {
+      "id": "plaza_bench_concrete",
+      "role": "park_seating",
+      "dimensions_m": {
+        "width": 1.8,
+        "depth": 0.6,
+        "height": 0.78
+      },
+      "pivot": "bottom_center",
+      "tri_budget": 140,
+      "collision_proxy": "box",
+      "instanced": true,
+      "lod_levels": 2
+    },
+    {
+      "id": "park_lamp_post",
+      "role": "plaza_lighting_pole",
+      "dimensions_m": {
+        "width": 0.45,
+        "depth": 0.45,
+        "height": 4.2
+      },
+      "pivot": "bottom_center",
+      "tri_budget": 180,
+      "collision_proxy": "cylinder",
+      "instanced": true,
+      "lod_levels": 2
+    },
+    {
+      "id": "highway_dual_arm_lamp",
+      "role": "quezon_blvd_median_light",
+      "dimensions_m": {
+        "width": 2.2,
+        "depth": 0.4,
+        "height": 7.5
+      },
+      "pivot": "bottom_center",
+      "tri_budget": 260,
+      "collision_proxy": "cylinder",
+      "instanced": true,
+      "lod_levels": 2
+    },
+    {
+      "id": "bus_waiting_shed",
+      "role": "quezon_blvd_transit_shelter",
+      "dimensions_m": {
+        "width": 4.5,
+        "depth": 2.4,
+        "height": 2.8
+      },
+      "pivot": "bottom_center",
+      "tri_budget": 380,
+      "collision_proxy": "box",
+      "instanced": true,
+      "lod_levels": 2
+    },
+    {
+      "id": "philippine_tricycle",
+      "role": "local_transit_vehicle",
+      "dimensions_m": {
+        "width": 1.45,
+        "depth": 2.35,
+        "height": 1.75
+      },
+      "pivot": "bottom_center",
+      "tri_budget": 520,
+      "collision_proxy": "box",
+      "instanced": true,
+      "lod_levels": 2
+    },
+    {
+      "id": "philippine_jeepney",
+      "role": "local_transit_vehicle",
+      "dimensions_m": {
+        "width": 2.05,
+        "depth": 5.4,
+        "height": 2.15
+      },
+      "pivot": "bottom_center",
+      "tri_budget": 880,
+      "collision_proxy": "box",
+      "instanced": true,
+      "lod_levels": 2
+    },
+    {
+      "id": "intercity_bus_mindanao",
+      "role": "highway_transit_vehicle",
+      "dimensions_m": {
+        "width": 2.5,
+        "depth": 11.5,
+        "height": 3.2
+      },
+      "pivot": "bottom_center",
+      "tri_budget": 1100,
+      "collision_proxy": "box",
+      "instanced": true,
+      "lod_levels": 2
+    },
+    {
+      "id": "sikwapehan_vendor_kiosk",
+      "role": "highwalk_coffee_and_snack_stall",
+      "dimensions_m": {
+        "width": 2.6,
+        "depth": 2.2,
+        "height": 2.6
+      },
+      "pivot": "bottom_center",
+      "tri_budget": 340,
+      "collision_proxy": "box",
+      "instanced": true,
+      "lod_levels": 2
+    },
+    {
+      "id": "bamboo_festival_tree",
+      "role": "seasonal_city_hall_and_gym_landmark_prop",
+      "dimensions_m": {
+        "width": 4.2,
+        "depth": 4.2,
+        "height": 9.1
+      },
+      "pivot": "bottom_center",
+      "tri_budget": 920,
+      "collision_proxy": "cone",
+      "instanced": true,
+      "lod_levels": 2
+    }
+  ],
+  "level_design_and_gameplay_hooks": {
+    "sightlines_and_guidance": [
+      "Central Fountain Rotunda sits at (0, 0) as the unobstructed hub visible from Quezon Blvd, Osmeña Dr, and Tomas Claudio St.",
+      "Radial plaza paths lead the eye outward to 4 secondary visual anchors: Kidapawan Pine Trees (NW), Midway Hospital (N), City Gymnasium (S), and City Hall (SE).",
+      "NE view over the low North Esplanade frames the distant Mt. Apo ridge above Central Mindanao Colleges."
+    ],
+    "zone_connectivity_graph": {
+      "central_fountain_rotunda": {
+        "exits": [
+          {
+            "to": "north_open_esplanade"
+          },
+          {
+            "to": "south_radial_walkways"
+          },
+          {
+            "to": "west_highwalk"
+          },
+          {
+            "to": "east_shade_grove"
+          }
+        ]
+      },
+      "west_highwalk": {
+        "exits": [
+          {
+            "to": "central_fountain_rotunda"
+          },
+          {
+            "to": "quezon_blvd_crosswalk_north"
+          },
+          {
+            "to": "quezon_blvd_crosswalk_south"
+          }
+        ]
+      },
+      "quezon_blvd_crosswalk_north": {
+        "exits": [
+          {
+            "to": "west_highwalk"
+          },
+          {
+            "to": "kidapawan_pine_stand"
+          },
+          {
+            "to": "midway_hospital_frontage"
+          }
+        ]
+      },
+      "quezon_blvd_crosswalk_south": {
+        "exits": [
+          {
+            "to": "west_highwalk"
+          },
+          {
+            "to": "plaza_sw_pavilion"
+          },
+          {
+            "to": "city_gym_forecourt"
+          }
+        ]
+      },
+      "south_radial_walkways": {
+        "exits": [
+          {
+            "to": "central_fountain_rotunda"
+          },
+          {
+            "to": "city_hall_forecourt"
+          },
+          {
+            "to": "city_gym_forecourt"
+          }
+        ]
+      },
+      "east_shade_grove": {
+        "exits": [
+          {
+            "to": "central_fountain_rotunda"
+          },
+          {
+            "to": "lto_compound_access"
+          }
+        ]
+      }
+    },
+    "navigation_mesh_layers": [
+      {
+        "id": "nav_pedestrian_plaza",
+        "agent_radius_m": 0.4,
+        "max_slope_deg": 25.0
+      },
+      {
+        "id": "nav_crosswalk_connectors",
+        "agent_radius_m": 0.4,
+        "cost_multiplier": 1.4
+      },
+      {
+        "id": "nav_vehicle_highway",
+        "agent_radius_m": 1.3,
+        "lanes": "quezon_blvd_and_collectors"
+      }
+    ],
+    "boundary_design": "Soft perimeter framing via continuous building facades, tree lines, and Quezon Blvd traffic barriers at the edges of the 365.7m x 358.9m block.",
+    "spatial_audio_zones": [
+      {
+        "id": "fountain_core",
+        "center_xz_m": [
+          0.0,
+          0.0
+        ],
+        "radius_m": 20.0,
+        "ambience": "fountain_water_splash_and_park_chatter"
+      },
+      {
+        "id": "quezon_highway_corridor",
+        "center_xz_m": [
+          -62.0,
+          -32.0
+        ],
+        "radius_m": 110.0,
+        "ambience": "tricycle_two_stroke_hum_jeepney_horns_bus_airbrakes"
+      },
+      {
+        "id": "east_grove_canopy",
+        "center_xz_m": [
+          28.0,
+          12.0
+        ],
+        "radius_m": 32.0,
+        "ambience": "cicadas_birds_and_wind_through_leaves"
+      },
+      {
+        "id": "civic_gym_and_hall",
+        "center_xz_m": [
+          0.0,
+          95.0
+        ],
+        "radius_m": 65.0,
+        "ambience": "muted_crowd_whistle_and_civic_plaza_bell"
+      }
+    ],
+    "npc_traffic_ambiance": [
+      "Loops of tricycles and buses along Quezon Blvd stopping briefly at the two east-side bus stops.",
+      "Pedestrian loops between Quezon Blvd bus stops, the central fountain, the SW pavilion, and the City Hall Compound.",
+      "Optional evening vendor NPCs along the West Highwalk Sikwapehan stalls."
+    ]
+  },
+  "performance_and_engine_targets": {
+    "frame_budget": {
+      "desktop_target_fps": 60,
+      "frame_budget_ms": 16.67,
+      "mobile_target_fps": 60,
+      "mobile_headroom_pct": 25
+    },
+    "scene_budgets": {
+      "max_visible_triangles": 120000,
+      "max_draw_calls": 180,
+      "shared_texture_memory_mb": 4.0,
+      "shadow_cascade_distance_m": 140.0
+    },
+    "engine_setup_notes": {
+      "godot_4_7": "Use DirectionalLight3D + WorldEnvironment (ProceduralSkyMaterial, AgX tonemapping), MultiMeshInstance3D for all vegetation/bench/lamp archetypes, and bake CSG blockouts via bake_static_mesh() + bake_collision_shape().",
+      "threejs_r187": "Use WebGLRenderer with capped pixelRatio <= 1.5, THREE.Timer() inside setAnimationLoop, THREE.InstancedMesh for props/trees, and glTF 2.0 (.glb) assets with NearestFilter or edge-padded swatch atlas.",
+      "unity_6_3_lts": "Use URP SRP Batcher + GPU Instancing on the shared atlas material, ProBuilder for greybox validation, and Lightmap baking for static civic facades."
+    }
+  },
+  "google_maps_platform_integration": {
+    "companion_script": "/home/antigravity/tools/gmp_enrich_kidapawan.mjs",
+    "recommended_apis": [
+      {
+        "product": "Places API (New)",
+        "endpoint": "POST https://places.googleapis.com/v1/places:searchNearby",
+        "field_mask_pro_sku": "places.id,places.displayName,places.location,places.primaryType,places.types",
+        "attribution_header": "X-Goog-Maps-Solution-ID: gmp_git_agentskills_v1"
+      },
+      {
+        "product": "Elevation API",
+        "endpoint": "GET https://maps.googleapis.com/maps/api/elevation/json",
+        "attribution_param": "solution_id=gmp_git_agentskills_v1"
+      }
+    ],
+    "key_and_tos_compliance": {
+      "env_var": "GOOGLE_MAPS_API_KEY",
+      "demo_key_url": "https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentskills_v1",
+      "caching_rule": "Only place_id may be stored long-term; lat/lng and elevation outputs must expire within 30 consecutive calendar days.",
+      "terms_url": "https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentskills_v1"
+    }
+  }
+}

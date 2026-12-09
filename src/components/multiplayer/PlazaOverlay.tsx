@@ -180,145 +180,151 @@ export const PlazaOverlay: React.FC<Props> = ({
   return (
     <>
       {/* Top-Left Compact Multiplayer Plaza Control Bar */}
-      <div className="pointer-events-auto fixed left-2.5 top-[68px] z-30 flex flex-col gap-1.5 sm:left-4 sm:top-[76px]">
-        <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-700/90 bg-slate-950/92 px-2.5 py-1.5 shadow-lg">
+      <div
+        className="pointer-events-auto fixed z-30 flex max-w-[92vw] flex-col gap-1.5"
+        style={{
+          left: 'max(1.2vw, env(safe-area-inset-left, 0px))',
+          top: 'max(52px, calc(env(safe-area-inset-top, 0px) + 14.5dvh))',
+        }}
+      >
+        <div
+          className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-700/90 bg-slate-950/92 p-1.5 shadow-lg"
+          style={{ width: '146.425px' }}
+        >
           {status === 'connected' ? (
             <>
-              <span className="flex items-center gap-1.5 text-[11px] font-bold tracking-wide text-emerald-400">
-                <Wifi className="h-3.5 w-3.5" />
-                <span>
-                  {onlineCount}/{maxPlayers || MAX_PLAZA_PLAYERS} PLAYERS ONLINE
+              <div className="flex w-full items-center justify-between text-[10px] font-bold tracking-wide text-emerald-400">
+                <span className="flex items-center gap-1 truncate">
+                  <Wifi className="h-3 w-3 shrink-0" />
+                  <span className="font-mono-num">{onlineCount}/{maxPlayers || MAX_PLAZA_PLAYERS}</span>
                 </span>
-              </span>
-              <span className="hidden rounded bg-emerald-950 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300 sm:inline">
-                SAFE ZONE
-              </span>
-              <div className="mx-0.5 h-3.5 w-px bg-slate-700" />
-              <button
-                type="button"
-                onClick={() => toggleDrawer('players')}
-                className={`flex items-center gap-1 rounded px-2 py-1 text-[11px] font-semibold transition ${
-                  drawer === 'players'
-                    ? 'bg-amber-500 text-slate-950'
-                    : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
-                }`}
-                title="Online Players"
-              >
-                <Users className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Players</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => toggleDrawer('chat')}
-                className={`relative flex items-center gap-1 rounded px-2 py-1 text-[11px] font-semibold transition ${
-                  drawer === 'chat'
-                    ? 'bg-amber-500 text-slate-950'
-                    : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
-                }`}
-                title="Global Chat"
-              >
-                <MessageSquare className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Chat</span>
-                {unreadChat > 0 && (
-                  <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white">
-                    {unreadChat > 9 ? '9+' : unreadChat}
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => toggleDrawer('friends')}
-                className={`relative flex items-center gap-1 rounded px-2 py-1 text-[11px] font-semibold transition ${
-                  drawer === 'friends'
-                    ? 'bg-amber-500 text-slate-950'
-                    : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
-                }`}
-                title="Friends"
-              >
-                <UserCheck className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Friends</span>
-                {incomingRequests.length > 0 && (
-                  <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 text-[9px] font-bold text-slate-950">
-                    {incomingRequests.length}
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => toggleDrawer('party')}
-                className={`flex items-center gap-1 rounded px-2 py-1 text-[11px] font-semibold transition ${
-                  drawer === 'party'
-                    ? 'bg-amber-500 text-slate-950'
-                    : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
-                }`}
-                title="Party"
-              >
-                <Shield className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">
-                  Party{party ? ` (${party.members.length}/${MAX_PARTY_SIZE})` : ''}
+                <span className="rounded bg-emerald-950 px-1 py-0.5 text-[8.5px] font-semibold text-emerald-300">
+                  SAFE
                 </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => toggleDrawer('emotes')}
-                className={`flex items-center gap-1 rounded px-2 py-1 text-[11px] font-semibold transition ${
-                  drawer === 'emotes'
-                    ? 'bg-amber-500 text-slate-950'
-                    : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
-                }`}
-                title="Emotes"
-              >
-                <Smile className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Emote</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => toggleDrawer('pvp_rank')}
-                className={`flex items-center gap-1 rounded px-2 py-1 text-[11px] font-semibold transition ${
-                  drawer === 'pvp_rank'
-                    ? 'bg-amber-500 text-slate-950'
-                    : 'bg-slate-800 text-amber-300 hover:bg-slate-700'
-                }`}
-                title="PvP Ranking & History"
-              >
-                <Trophy className="h-3.5 w-3.5" />
-                <span className="hidden md:inline">{selfRank.label}</span>
-              </button>
-              <button
-                type="button"
-                onClick={onDisconnectPlaza}
-                className="rounded bg-slate-800/90 px-1.5 py-1 text-[10px] font-semibold text-slate-400 hover:bg-rose-950 hover:text-rose-300"
-                title="Leave Multiplayer Plaza"
-              >
-                Leave
-              </button>
+              </div>
+              <div className="flex w-full flex-wrap items-center gap-1 border-t border-slate-800/80 pt-1">
+                <button
+                  type="button"
+                  onClick={() => toggleDrawer('players')}
+                  className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                    drawer === 'players'
+                      ? 'bg-amber-500 text-slate-950'
+                      : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                  }`}
+                  title="Online Players"
+                >
+                  <Users className="h-3 w-3" />
+                  <span>List</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleDrawer('chat')}
+                  className={`relative flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                    drawer === 'chat'
+                      ? 'bg-amber-500 text-slate-950'
+                      : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                  }`}
+                  title="Global Chat"
+                >
+                  <MessageSquare className="h-3 w-3" />
+                  <span>Chat</span>
+                  {unreadChat > 0 && (
+                    <span className="absolute -right-1 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-rose-500 px-0.5 text-[8.5px] font-bold text-white">
+                      {unreadChat > 9 ? '9+' : unreadChat}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleDrawer('friends')}
+                  className={`relative flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                    drawer === 'friends'
+                      ? 'bg-amber-500 text-slate-950'
+                      : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                  }`}
+                  title="Friends"
+                >
+                  <UserCheck className="h-3 w-3" />
+                  {incomingRequests.length > 0 && (
+                    <span className="absolute -right-1 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-amber-400 px-0.5 text-[8.5px] font-bold text-slate-950">
+                      {incomingRequests.length}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleDrawer('party')}
+                  className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                    drawer === 'party'
+                      ? 'bg-amber-500 text-slate-950'
+                      : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                  }`}
+                  title="Party"
+                >
+                  <Shield className="h-3 w-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleDrawer('emotes')}
+                  className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                    drawer === 'emotes'
+                      ? 'bg-amber-500 text-slate-950'
+                      : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                  }`}
+                  title="Emotes"
+                >
+                  <Smile className="h-3 w-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleDrawer('pvp_rank')}
+                  className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                    drawer === 'pvp_rank'
+                      ? 'bg-amber-500 text-slate-950'
+                      : 'bg-slate-800 text-amber-300 hover:bg-slate-700'
+                  }`}
+                  title="PvP Ranking & History"
+                >
+                  <Trophy className="h-3 w-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onDisconnectPlaza}
+                  className="rounded bg-slate-800/90 px-1 py-0.5 text-[9px] font-semibold text-slate-400 hover:bg-rose-950 hover:text-rose-300"
+                  title="Leave Multiplayer Plaza"
+                >
+                  Exit
+                </button>
+              </div>
             </>
           ) : !isSignedIn ? (
             <button
               type="button"
               onClick={onSignInGoogle}
-              className="flex items-center gap-1.5 rounded bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-amber-400"
+              className="flex w-full items-center justify-center gap-1.5 rounded bg-amber-500 px-2 py-1 text-[10px] font-bold text-slate-950 hover:bg-amber-400"
             >
-              <LogIn className="h-3.5 w-3.5" />
-              Sign In for Multiplayer Plaza (15 Max)
+              <LogIn className="h-3 w-3 shrink-0" />
+              <span className="truncate">Sign In · Plaza</span>
             </button>
           ) : (
-            <div className="flex items-center gap-2">
-              <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-300">
-                <WifiOff className="h-3.5 w-3.5 text-slate-400" />
-                {status === 'connecting'
-                  ? 'Connecting to Plaza...'
-                  : status === 'full'
-                  ? PLAZA_FULL_MESSAGE
-                  : 'Plaza Offline'}
+            <div className="flex w-full items-center justify-between gap-1">
+              <span className="flex items-center gap-1 truncate text-[10px] font-semibold text-slate-300">
+                <WifiOff className="h-3 w-3 shrink-0 text-slate-400" />
+                <span className="truncate">
+                  {status === 'connecting'
+                    ? 'Connecting...'
+                    : status === 'full'
+                    ? 'Plaza Full'
+                    : 'Plaza Off'}
+                </span>
               </span>
               <button
                 type="button"
                 onClick={onConnectPlaza}
                 disabled={status === 'connecting'}
-                className="rounded bg-cyan-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-cyan-400 disabled:opacity-50"
+                className="shrink-0 rounded bg-cyan-500 px-2 py-0.5 text-[10px] font-bold text-slate-950 hover:bg-cyan-400 disabled:opacity-50"
               >
-                {status === 'full' ? 'Retry' : 'Join Plaza'}
+                {status === 'full' ? 'Retry' : 'Join'}
               </button>
             </div>
           )}
@@ -349,7 +355,7 @@ export const PlazaOverlay: React.FC<Props> = ({
 
         {/* Compact Live Party Strip (max 4 members + HP bars) */}
         {party && status === 'connected' && (
-          <div className="w-52 rounded-lg border border-slate-700/90 bg-slate-950/90 p-2 shadow-lg">
+          <div className="w-[clamp(170px,24vw,220px)] rounded-lg border border-slate-700/90 bg-slate-950/90 p-2 shadow-lg">
             <div className="mb-1 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-cyan-300">
               <span>Party ({party.members.length}/{MAX_PARTY_SIZE})</span>
               <button
@@ -389,7 +395,7 @@ export const PlazaOverlay: React.FC<Props> = ({
 
         {/* Incoming Party Invite Banner */}
         {pendingPartyInvite && (
-          <div className="w-64 rounded-lg border border-cyan-500/80 bg-slate-950/95 p-2.5 shadow-xl">
+          <div className="w-[clamp(210px,30vw,270px)] rounded-lg border border-cyan-500/80 bg-slate-950/95 p-2.5 shadow-xl">
             <div className="text-xs font-bold text-cyan-300">Party Invitation</div>
             <div className="mt-0.5 text-[11px] text-slate-200">
               <span className="font-semibold text-white">{pendingPartyInvite.fromName}</span> invited you ({pendingPartyInvite.memberCount}/{MAX_PARTY_SIZE}).
@@ -415,7 +421,7 @@ export const PlazaOverlay: React.FC<Props> = ({
 
         {/* Incoming Plaza Invite Banner */}
         {pendingPlazaInvite && (
-          <div className="w-64 rounded-lg border border-amber-500/80 bg-slate-950/95 p-2.5 shadow-xl">
+          <div className="w-[clamp(210px,30vw,270px)] rounded-lg border border-amber-500/80 bg-slate-950/95 p-2.5 shadow-xl">
             <div className="flex items-center justify-between text-xs font-bold text-amber-300">
               <span>Plaza Invitation</span>
               <button type="button" onClick={onDismissPlazaInvite} className="text-slate-400 hover:text-white">
@@ -430,7 +436,7 @@ export const PlazaOverlay: React.FC<Props> = ({
 
         {/* Active Social Drawer */}
         {status === 'connected' && drawer === 'emotes' && (
-          <div className="w-72 rounded-lg border border-slate-700 bg-slate-950/95 p-2.5 shadow-2xl">
+          <div className="w-[clamp(230px,34vw,300px)] max-w-[90vw] rounded-lg border border-slate-700 bg-slate-950/95 p-2.5 shadow-2xl">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
                 Plaza Emotes
@@ -458,7 +464,7 @@ export const PlazaOverlay: React.FC<Props> = ({
         )}
 
         {status === 'connected' && drawer === 'players' && (
-          <div className="w-72 max-w-[90vw] rounded-lg border border-slate-700 bg-slate-950/95 p-2.5 shadow-2xl">
+          <div className="w-[clamp(230px,34vw,300px)] max-w-[90vw] rounded-lg border border-slate-700 bg-slate-950/95 p-2.5 shadow-2xl">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-cyan-300">
                 Plaza Players ({onlineCount}/{maxPlayers || MAX_PLAZA_PLAYERS})
@@ -467,7 +473,7 @@ export const PlazaOverlay: React.FC<Props> = ({
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="max-h-60 space-y-1 overflow-y-auto pr-1">
+            <div className="max-h-[38dvh] space-y-1 overflow-y-auto pr-1">
               {players.map((p) => {
                 const isSelf = p.uid === selfUid;
                 const rank = computePvpRank(p.pvpRating);
@@ -520,7 +526,7 @@ export const PlazaOverlay: React.FC<Props> = ({
         )}
 
         {status === 'connected' && drawer === 'chat' && (
-          <div className="flex w-80 max-w-[92vw] flex-col rounded-lg border border-slate-700 bg-slate-950/95 p-2.5 shadow-2xl">
+          <div className="flex w-[clamp(240px,36vw,340px)] max-w-[92vw] flex-col rounded-lg border border-slate-700 bg-slate-950/95 p-2.5 shadow-2xl">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
                 Global Plaza Chat
@@ -529,7 +535,7 @@ export const PlazaOverlay: React.FC<Props> = ({
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="h-48 space-y-1.5 overflow-y-auto rounded border border-slate-800 bg-slate-900/80 p-2 text-xs">
+            <div className="h-[34dvh] max-h-56 space-y-1.5 overflow-y-auto rounded border border-slate-800 bg-slate-900/80 p-2 text-xs">
               {visibleMessages.map((m) => (
                 <div key={m.id} className="leading-snug">
                   <span className="mr-1.5 text-[10px] text-slate-500">{formatClock(m.timestamp)}</span>
@@ -579,7 +585,7 @@ export const PlazaOverlay: React.FC<Props> = ({
         )}
 
         {status === 'connected' && drawer === 'friends' && (
-          <div className="w-76 max-w-[92vw] rounded-lg border border-slate-700 bg-slate-950/95 p-2.5 shadow-2xl">
+          <div className="w-[clamp(230px,34vw,320px)] max-w-[92vw] rounded-lg border border-slate-700 bg-slate-950/95 p-2.5 shadow-2xl">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-emerald-300">
                 Friends ({friends.length})
@@ -621,7 +627,7 @@ export const PlazaOverlay: React.FC<Props> = ({
               </div>
             )}
 
-            <div className="max-h-56 space-y-1.5 overflow-y-auto">
+            <div className="max-h-[36dvh] space-y-1.5 overflow-y-auto">
               {friends.map((f) => (
                 <div
                   key={f.uid}
@@ -681,7 +687,7 @@ export const PlazaOverlay: React.FC<Props> = ({
         )}
 
         {status === 'connected' && drawer === 'party' && (
-          <div className="w-72 rounded-lg border border-slate-700 bg-slate-950/95 p-2.5 shadow-2xl">
+          <div className="w-[clamp(230px,34vw,300px)] max-w-[90vw] rounded-lg border border-slate-700 bg-slate-950/95 p-2.5 shadow-2xl">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-cyan-300">
                 Party Management
@@ -741,7 +747,7 @@ export const PlazaOverlay: React.FC<Props> = ({
         )}
 
         {status === 'connected' && drawer === 'pvp_rank' && (
-          <div className="w-80 max-w-[92vw] rounded-lg border border-amber-500/60 bg-slate-950/95 p-3 shadow-2xl">
+          <div className="w-[clamp(240px,36vw,340px)] max-w-[92vw] rounded-lg border border-amber-500/60 bg-slate-950/95 p-3 shadow-2xl">
             <div className="mb-2 flex items-center justify-between">
               <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-300">
                 <Trophy className="h-3.5 w-3.5" /> 1v1 Sky Arena Ranking
@@ -770,7 +776,7 @@ export const PlazaOverlay: React.FC<Props> = ({
             <div className="mt-2.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
               Recent Matches
             </div>
-            <div className="mt-1 max-h-40 space-y-1 overflow-y-auto">
+            <div className="mt-1 max-h-[30dvh] space-y-1 overflow-y-auto">
               {pvpHistory.map((m) => {
                 const won = m.winnerUid === selfUid;
                 return (
@@ -799,8 +805,8 @@ export const PlazaOverlay: React.FC<Props> = ({
 
       {/* Player Interaction Menu Modal (3D click OR Player List tap) */}
       {selectedPlayer && (
-        <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
-          <div className="w-full max-w-sm rounded-xl border border-slate-700 bg-slate-950 p-4 shadow-2xl">
+        <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/55 modal-safe-inset">
+          <div className="max-h-[88dvh] w-[min(86vw,380px)] overflow-y-auto rounded-xl border border-slate-700 bg-slate-950 p-[clamp(10px,2.8dvh,16px)] shadow-2xl">
             <div className="flex items-start justify-between border-b border-slate-800 pb-3">
               <div>
                 <h3 className="text-base font-black text-white">{selectedPlayer.username}</h3>

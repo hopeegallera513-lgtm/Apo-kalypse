@@ -317,6 +317,7 @@ export function buildKidapawanPlazaLandmarks(ctx: PlazaLandmarksContext): void {
       flatShading: false,
     })
   );
+  bronzeMat.name = 'statue_bronze';
   const coatProfile = [
     new THREE.Vector2(0.46, 0.0),
     new THREE.Vector2(0.42, 0.45),
@@ -325,12 +326,15 @@ export function buildKidapawanPlazaLandmarks(ctx: PlazaLandmarksContext): void {
     new THREE.Vector2(0.24, 1.5),
   ];
   const statueCoat = new THREE.Mesh(colorizeGeometry(new THREE.LatheGeometry(coatProfile, 16), 0x4b5d56, 0.03, registry), bronzeMat);
+  statueCoat.name = 'statue_prop';
   statueCoat.position.y = 2.58;
   statueCoat.castShadow = true;
   const statueHead = new THREE.Mesh(colorizeGeometry(new THREE.SphereGeometry(0.24, 14, 12), 0x566a62, 0.025, registry), bronzeMat);
+  statueHead.name = 'statue_prop';
   statueHead.position.y = 4.28;
   statueHead.castShadow = true;
   const statueBook = new THREE.Mesh(colorizeGeometry(new THREE.BoxGeometry(0.28, 0.36, 0.14), 0xcda14b, 0.02, registry), palette.metal);
+  statueBook.name = 'statue_prop';
   statueBook.position.set(0.22, 3.65, 0.28);
   statueBook.rotation.x = -0.25;
   monument.add(statueCoat, statueHead, statueBook);
@@ -344,12 +348,14 @@ export function buildKidapawanPlazaLandmarks(ctx: PlazaLandmarksContext): void {
     colorizeGeometry(new THREE.CylinderGeometry(1.1, 1.35, 0.48, 8), 0xf2e4cc, 0.025, registry),
     palette.stone
   );
+  fpBase.name = 'flagpole_prop';
   fpBase.position.y = 0.24;
   fpBase.castShadow = true;
   const fpPole = new THREE.Mesh(
     colorizeGeometry(new THREE.CylinderGeometry(0.08, 0.13, 8.6, 12), 0xe8edf2, 0.015, registry),
     palette.metal
   );
+  fpPole.name = 'flagpole_prop';
   fpPole.position.y = 4.55;
   fpPole.castShadow = true;
   const fpFinial = new THREE.Mesh(
@@ -395,6 +401,7 @@ export function buildKidapawanPlazaLandmarks(ctx: PlazaLandmarksContext): void {
       })
     )
   );
+  phFlag.name = 'flagpole_prop';
   phFlag.position.set(1.3, 7.95, 0);
   phFlag.rotation.y = 0.25;
   flagGroup.add(fpBase, fpPole, fpFinial, phFlag);
@@ -836,6 +843,8 @@ export function buildKidapawanPlazaLandmarks(ctx: PlazaLandmarksContext): void {
   );
   const palmTrunks = new THREE.InstancedMesh(palmTrunkGeo, palette.wood, palmCoords.length);
   const palmFronds = new THREE.InstancedMesh(palmFrondGeo, palette.foliage, palmCoords.length * 6);
+  palmTrunks.name = 'palm_prop';
+  palmFronds.name = 'palm_prop';
   palmTrunks.castShadow = true;
   palmFronds.castShadow = true;
   let pfIdx = 0;

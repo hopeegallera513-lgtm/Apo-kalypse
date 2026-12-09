@@ -153,6 +153,8 @@ export function buildKidapawanWorld(
     ),
     palette.atmosphereUniforms
   );
+  solarMat.name = 'solar_panel';
+
   const courtMat = applyAtmosphereGrading(
     registry.trackMat(
       new THREE.MeshStandardMaterial({
@@ -164,6 +166,7 @@ export function buildKidapawanWorld(
     ),
     palette.atmosphereUniforms
   );
+
   const pavingMat = applyAtmosphereGrading(
     registry.trackMat(
       new THREE.MeshStandardMaterial({
@@ -176,6 +179,8 @@ export function buildKidapawanWorld(
     palette.atmosphereUniforms,
     { worldPaintScale: 0.075, sunBounce: 0.055 }
   );
+  pavingMat.name = 'terracotta_walk';
+
   const plazaPavingMat = applyAtmosphereGrading(
     registry.trackMat(
       new THREE.MeshStandardMaterial({
@@ -188,6 +193,8 @@ export function buildKidapawanWorld(
     palette.atmosphereUniforms,
     { worldPaintScale: 0.065, sunBounce: 0.055 }
   );
+  plazaPavingMat.name = 'plaza_paving';
+
   const terracottaWalkMat = applyAtmosphereGrading(
     registry.trackMat(
       new THREE.MeshStandardMaterial({
@@ -200,6 +207,7 @@ export function buildKidapawanWorld(
     palette.atmosphereUniforms,
     { worldPaintScale: 0.08, sunBounce: 0.06 }
   );
+  terracottaWalkMat.name = 'terracotta_walk';
 
   // Unit hip roof with smooth scalloped shingle UVs & warm painterly vertex gradient
   const unitPyramidGeoCache = new Map<number, THREE.BufferGeometry>();
@@ -621,6 +629,7 @@ export function buildKidapawanWorld(
       colorizeGeometry(new THREE.CylinderGeometry(st.r, st.r + 0.16, st.h, 48), st.col, 0.025, registry),
       palette.stone
     );
+    cyl.name = 'stair_step';
     cyl.position.set(0, st.h / 2, 0);
     cyl.castShadow = true;
     cyl.receiveShadow = true;
@@ -686,6 +695,7 @@ export function buildKidapawanWorld(
     colorizeGeometry(new THREE.TorusGeometry(10.85, 0.88, 12, 36).rotateX(Math.PI / 2), 0x4ca13a, 0.035, registry),
     palette.foliage
   );
+  fHedgeBase.name = 'fountain_hedge';
   fHedgeBase.position.y = 0.55;
   fHedgeBase.scale.set(1, 0.82, 1);
   fHedgeBase.castShadow = true;
@@ -696,6 +706,7 @@ export function buildKidapawanWorld(
     colorizeGeometry(new THREE.CylinderGeometry(10.0, 10.35, 1.12, 36), 0xf3e4cd, 0.025, registry),
     palette.stone
   );
+  fRim.name = 'fountain_rim';
   fRim.position.y = 0.56;
   fRim.castShadow = true;
   fRim.receiveShadow = true;
@@ -706,6 +717,7 @@ export function buildKidapawanWorld(
     colorizeGeometry(new THREE.TorusGeometry(9.45, 0.56, 12, 36).rotateX(Math.PI / 2), 0xf8ecd9, 0.02, registry),
     palette.stone
   );
+  fRimLip.name = 'fountain_rim';
   fRimLip.position.y = 1.12;
   fRimLip.scale.set(1, 0.45, 1);
   fRimLip.castShadow = true;
@@ -899,6 +911,7 @@ export function buildKidapawanWorld(
   // Serene sunlit jade-turquoise water ripples & multi-source splash caustics over lower fountain pool
   const waterShaderMat = registry.trackMat(createWaterShaderMaterial(0x3a999d, 0xf2fcf9, 0.362, 0.445, 12.0));
   const fWaterSurface = new THREE.Mesh(createRadialDiscGeo(8.65, 14, 48), waterShaderMat);
+  fWaterSurface.name = 'fountain_water_surface';
   fWaterSurface.position.y = 1.23;
   fWaterSurface.renderOrder = 2;
   fountainGroup.add(fWaterSurface);
@@ -937,8 +950,10 @@ export function buildKidapawanWorld(
     colorizeGeometry(new THREE.CylinderGeometry(1.15, 1.65, 1.4, 24), 0xf2e2cb, 0.025, registry),
     palette.stone
   );
+  fPedestal.name = 'fountain_rim';
   fPedestal.position.y = 1.38;
   fPedestal.castShadow = true;
+  fPedestal.receiveShadow = true;
   fountainGroup.add(fPedestal);
 
   // Hollow sculpted upper tier sandstone chalice bowl + central finial nozzle
@@ -959,6 +974,7 @@ export function buildKidapawanWorld(
     colorizeGeometry(new THREE.LatheGeometry(bowlProfile, 36), 0xf6ead6, 0.025, registry),
     palette.stone
   );
+  fTierBowl.name = 'fountain_rim';
   fTierBowl.castShadow = true;
   fTierBowl.receiveShadow = true;
   fountainGroup.add(fTierBowl);
@@ -974,6 +990,7 @@ export function buildKidapawanWorld(
   // Shimmering pool inside the upper tier bowl
   const upperWaterShaderMat = registry.trackMat(createWaterShaderMaterial(0x45aab0, 0xf6ffff, 0.56, 0.18, 0.0));
   const fUpperWaterSurface = new THREE.Mesh(createRadialDiscGeo(2.54, 6, 32), upperWaterShaderMat);
+  fUpperWaterSurface.name = 'fountain_upper_water';
   fUpperWaterSurface.position.y = 2.41;
   fUpperWaterSurface.renderOrder = 2;
   fountainGroup.add(fUpperWaterSurface);
@@ -986,6 +1003,7 @@ export function buildKidapawanWorld(
     cascadePts.push(new THREE.Vector2(2.73 + 0.40 * s, 2.44 - 0.14 * s - 1.11 * s * s));
   }
   const fTierCascade = new THREE.Mesh(registry.trackGeo(new THREE.LatheGeometry(cascadePts, 40)), streamCurtainMat);
+  fTierCascade.name = 'fountain_stream_curtain';
   fTierCascade.renderOrder = 3;
   fountainGroup.add(fTierCascade);
 
@@ -993,6 +1011,7 @@ export function buildKidapawanWorld(
   const streamJetMat = registry.trackMat(createFountainStreamShaderMaterial(0x6ad6da, 0xf9ffff, 2.75, 0.022));
   const sprayJetGeo = buildParabolicJetGeo(5.8, 1.27, 3.85, 1.18, 3.12, 22, 10);
   const sprayCrown = new THREE.InstancedMesh(sprayJetGeo, streamJetMat, 12);
+  sprayCrown.name = 'fountain_stream_jet';
   sprayCrown.renderOrder = 3;
   for (let i = 0; i < 12; i++) {
     const ang = (i / 12) * Math.PI * 2;
@@ -1017,6 +1036,7 @@ export function buildKidapawanWorld(
     new THREE.Vector2(0.03, 2.15),
   ];
   const fCentralJet = new THREE.Mesh(registry.trackGeo(new THREE.LatheGeometry(plumePts, 24)), streamPlumeMat);
+  fCentralJet.name = 'fountain_stream_plume';
   fCentralJet.position.y = 2.74;
   fCentralJet.renderOrder = 3;
   fountainGroup.add(fCentralJet);
@@ -1030,6 +1050,7 @@ export function buildKidapawanWorld(
     crownPts.push(new THREE.Vector2(rad, yy));
   }
   const fCentralCrown = new THREE.Mesh(registry.trackGeo(new THREE.LatheGeometry(crownPts, 28)), streamPlumeMat);
+  fCentralCrown.name = 'fountain_stream_crown';
   fCentralCrown.position.y = 2.74;
   fCentralCrown.renderOrder = 3;
   fountainGroup.add(fCentralCrown);
@@ -1269,9 +1290,11 @@ export function buildKidapawanWorld(
   addBox(6.8, 0.48, 15.4, -3.1, 5.15, 0, 0xd67c46, palette.roof, { rz: 0.28, castShadow: true, parent: officeGroup });
   addBox(6.8, 0.48, 15.4, 3.1, 5.15, 0, 0xc86e3b, palette.roof, { rz: -0.28, castShadow: true, parent: officeGroup });
   const sol1 = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.18, 11.2), solarMat);
+  sol1.name = 'solar_panel';
   sol1.position.set(-2.9, 5.58, 0);
   sol1.rotation.z = 0.28;
   const sol2 = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.18, 11.2), solarMat);
+  sol2.name = 'solar_panel';
   sol2.position.set(2.9, 5.58, 0);
   sol2.rotation.z = -0.28;
   officeGroup.add(sol1, sol2);
@@ -2101,7 +2124,13 @@ export function buildKidapawanWorld(
     const cLeft = new THREE.InstancedMesh(canopyMidGeo, palette.foliage, specs.length);
     const cRight = new THREE.InstancedMesh(canopyMidGeo, palette.foliage, specs.length);
     const cTop = new THREE.InstancedMesh(canopyCrownGeo, palette.foliage, specs.length);
+    trunks.name = 'tree_trunk';
+    cBase.name = 'tree_foliage';
+    cLeft.name = 'tree_foliage';
+    cRight.name = 'tree_foliage';
+    cTop.name = 'tree_foliage';
     trunks.castShadow = true;
+    trunks.receiveShadow = true;
     cBase.castShadow = true;
     cLeft.castShadow = true;
     cRight.castShadow = true;
@@ -2192,6 +2221,8 @@ export function buildKidapawanWorld(
     const fFlagGeo = colorizeGeometry(new THREE.BoxGeometry(0.95, 0.55, 0.08), 0xd9614a, 0.02, registry);
     const fPoles = new THREE.InstancedMesh(fPoleGeo, palette.metal, flagPoleMatrices.length);
     const fFlags = new THREE.InstancedMesh(fFlagGeo, palette.cloth, flagBannerMatrices.length);
+    fPoles.name = 'flagpole';
+    fFlags.name = 'flagpole';
     flagPoleMatrices.forEach((m, i) => fPoles.setMatrixAt(i, m));
     flagBannerMatrices.forEach((m, i) => fFlags.setMatrixAt(i, m));
     fPoles.instanceMatrix.needsUpdate = true;
@@ -2207,6 +2238,7 @@ export function buildKidapawanWorld(
   if (combatLampMatrices.length > 0) {
     const lPoles = new THREE.InstancedMesh(lPoleGeo, palette.metal, combatLampMatrices.length);
     const lHeads = new THREE.InstancedMesh(lHeadGeo, palette.lanternGlow, combatLampHeadMatrices.length);
+    lPoles.name = 'lamp_post';
     lPoles.castShadow = true;
     combatLampMatrices.forEach((m, i) => lPoles.setMatrixAt(i, m));
     combatLampHeadMatrices.forEach((m, i) => lHeads.setMatrixAt(i, m));
@@ -2219,6 +2251,7 @@ export function buildKidapawanWorld(
   if (parkLampMatrices.length > 0) {
     const pPoles = new THREE.InstancedMesh(parkPoleGeo, palette.metal, parkLampMatrices.length);
     const pHeads = new THREE.InstancedMesh(lHeadGeo, palette.lanternGlow, parkLampHeadMatrices.length);
+    pPoles.name = 'lamp_post';
     pPoles.castShadow = true;
     parkLampMatrices.forEach((m, i) => pPoles.setMatrixAt(i, m));
     parkLampHeadMatrices.forEach((m, i) => pHeads.setMatrixAt(i, m));
@@ -2242,6 +2275,8 @@ export function buildKidapawanWorld(
   const benchBackGeo = colorizeGeometry(new THREE.BoxGeometry(2.1, 0.52, 0.16), 0x855331, 0.03, registry);
   const benchInst = new THREE.InstancedMesh(benchGeo, palette.wood, benchSpecs.length);
   const benchBackInst = new THREE.InstancedMesh(benchBackGeo, palette.wood, benchSpecs.length);
+  benchInst.name = 'plaza_bench';
+  benchBackInst.name = 'plaza_bench';
   benchInst.castShadow = true;
   benchInst.receiveShadow = true;
   benchBackInst.castShadow = true;

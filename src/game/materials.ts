@@ -184,22 +184,27 @@ export function applyAtmosphereGrading<T extends THREE.MeshStandardMaterial>(
           float brushWash = (p1 + p2) * 0.25; // -0.5..0.5
           col *= (1.0 + brushWash * 0.065);
 
-          // Rich sunlit painterly saturation & velvety tone
-          float satBoost = mix(1.10, 1.07, uBattleMix);
+          // Natural earthy daylight saturation & contrast
+          float satBoost = mix(0.96, 0.94, uBattleMix);
           col = max(vec3(0.0), mix(vec3(luma), col, satBoost));
 
-          // World-normal sunlit top warmth vs airy pastel sky-teal shadow fill
+          // World-normal sunlit top warmth vs grounded shadow depth
           vec3 wN = normalize(vAtmoWorldNormal);
           float upSun = smoothstep(-0.15, 0.92, wN.y);
           float shadowMask = smoothstep(0.48, 0.06, luma);
 
-          // Warm golden-sunlight top bounce (stronger golden-lime translucency on plump foliage)
-          vec3 sunTint = mix(vec3(0.95, 0.86, 0.56), vec3(0.84, 0.96, 0.34), ${isFoliage});
-          col += col * sunTint * upSun * (${sunBounce} + 0.045 * ${isFoliage});
+          // Lower/inner foliage self-shadowing for dense leafy depth
+          if (${isFoliage} > 0.5) {
+            col *= mix(0.78, 1.04, smoothstep(-0.55, 0.65, wN.y));
+          }
 
-          // Clean pastel turquoise-sky shadow bounce (eliminates dark muddy shadows!)
-          vec3 skyShadow = mix(vec3(0.022, 0.048, 0.062), vec3(0.018, 0.056, 0.052), ${isFoliage});
-          vec3 battleShadow = vec3(0.032, 0.036, 0.058);
+          // Warm golden afternoon sunlight top bounce
+          vec3 sunTint = mix(vec3(0.95, 0.86, 0.62), vec3(0.76, 0.80, 0.44), ${isFoliage});
+          col += col * sunTint * upSun * (${sunBounce} * 0.72 + 0.025 * ${isFoliage});
+
+          // Subtle cool sky shadow fill (keeps depth crisp without lifting to pastel)
+          vec3 skyShadow = mix(vec3(0.010, 0.016, 0.024), vec3(0.008, 0.020, 0.016), ${isFoliage});
+          vec3 battleShadow = vec3(0.018, 0.022, 0.036);
           col += mix(skyShadow, battleShadow, uBattleMix * 0.65) * shadowMask;
 
           // Subtle golden-hour adventure mood outside plaza (warm honey highlights + crisp contrast)
@@ -229,6 +234,7 @@ export interface CharacterShaderUniforms {
   uRimColor: { value: THREE.Color };
   uRimStrength: { value: number };
   uHitFlash: { value: number };
+  uSelfIllum: { value: number };
 }
 
 export interface CharacterShadingOptions {
@@ -242,6 +248,7 @@ export interface CharacterShadingOptions {
 
 /**
  * Smooth Painterly Figurine Character PBR Shader:
+ * - True luminous self-illumination matching saturated base albedo hues without washing out.
  * - Velvety hand-painted studio lighting with warm peach skin subsurface scattering.
  * - Clean sky-tinted shadow bounce so characters harmonize seamlessly with the sunlit diorama.
  * - Soft directional hair silk sheen without harsh faceted crystal highlights.
@@ -257,13 +264,14 @@ export function applyCharacterShading<T extends THREE.MeshStandardMaterial>(
   const satB = (opts.saturationBoost ?? 1.08).toFixed(3);
   const isUndead = opts.isUndead ? '1.0' : '0.0';
 
-  mat.customProgramCacheKey = () => `kidapawan-char-painterly-${opts.keyId}-v3`;
+  mat.customProgramCacheKey = () => `kidapawan-char-painterly-${opts.keyId}-v4`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uBattleMix = uniforms.uBattleMix;
     shader.uniforms.uTime = uniforms.uTime;
     shader.uniforms.uRimColor = uniforms.uRimColor;
     shader.uniforms.uRimStrength = uniforms.uRimStrength;
     shader.uniforms.uHitFlash = uniforms.uHitFlash;
+    shader.uniforms.uSelfIllum = uniforms.uSelfIllum;
 
     shader.vertexShader =
       'varying float vCharHeight;\n' +
@@ -279,48 +287,64 @@ export function applyCharacterShading<T extends THREE.MeshStandardMaterial>(
       uniform vec3 uRimColor;
       uniform float uRimStrength;
       uniform float uHitFlash;
+      uniform float uSelfIllum;
       varying float vCharHeight;\n` +
-      shader.fragmentShader.replace(
-        '#include <tonemapping_fragment>',
-        `
+      shader.fragmentShader
+        .replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+          #if defined( USE_COLOR )
+            // Modulate high-intensity bloom emissive with saturated base vertex colors and uSelfIllum gate
+            totalEmissiveRadiance *= vColor.rgb * uSelfIllum;
+          #else
+            totalEmissiveRadiance *= uSelfIllum;
+          #endif`
+        )
+        .replace(
+          '#include <tonemapping_fragment>',
+          `
         {
           vec3 col = gl_FragColor.rgb;
           float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
 
+          // Retain full deep chromatic saturation of the original hand-painted base palette
           col = max(vec3(0.0), mix(vec3(luma), col, ${satB}));
 
-          // Warm peach subsurface wrap for human skin + airy sky shadow fill
+          // Warm subsurface scattering for skin without washing out
           float shadowMask = smoothstep(0.52, 0.04, luma);
-          vec3 skyBounce = mix(vec3(0.028, 0.044, 0.056), vec3(0.022, 0.032, 0.044), ${isUndead});
-          vec3 warmSss = vec3(0.095, 0.038, 0.024) * ${sub};
-          col += (skyBounce * (1.0 - ${sub} * 0.65) + warmSss) * shadowMask;
+          vec3 warmSss = vec3(0.065, 0.024, 0.015) * ${sub};
+          col += warmSss * shadowMask;
 
-          // Velvety daylight upper-front lift so faces and outfits read with soft storybook clarity
+          // Velvety daylight directional lift purely proportional to original color (never adds grey/white)
           vec3 viewN = normalize(normal);
           vec3 viewV = normalize(vViewPosition);
           if (${isUndead} < 0.5) {
             float softLift = 0.5 + 0.5 * clamp(dot(viewN, normalize(vec3(0.22, 0.78, 0.58))), -1.0, 1.0);
-            col += col * softLift * 0.11 + vec3(0.020, 0.018, 0.014) * softLift;
+            col += col * softLift * 0.08;
           } else {
             float mobLift = 0.5 + 0.5 * clamp(dot(viewN, normalize(vec3(0.18, 0.72, 0.62))), -1.0, 1.0);
             col += col * mobLift * 0.05;
           }
 
-          // Soft silky hair highlight band (gentle curved halo, never metallic)
+          // Soft silky hair highlight band
           if (${sheen} > 0.001) {
             float band = pow(clamp(dot(viewN, normalize(vec3(0.18, 0.84, 0.51))), 0.0, 1.0), 10.0);
-            col += (col * 0.75 + vec3(0.18, 0.16, 0.12)) * band * ${sheen};
+            col += col * band * ${sheen};
           }
 
-          // Gentle vertical grounding AO from boots up to face
-          float groundAO = mix(0.88, 1.04, smoothstep(-0.05, 1.55, vCharHeight));
+          // Grounding ambient occlusion
+          float groundAO = mix(0.88, 1.02, smoothstep(-0.05, 1.55, vCharHeight));
           col *= groundAO;
 
-          // Very soft daylight rim kiss (no glowing crystal outline!)
-          float fresnel = pow(1.0 - clamp(abs(dot(viewN, viewV)), 0.0, 1.0), 3.1);
+          // Rim light glint matching the model's base color and elemental tone
+          float fresnel = pow(1.0 - clamp(abs(dot(viewN, viewV)), 0.0, 1.0), 3.0);
           float topBias = 0.45 + 0.55 * smoothstep(-0.25, 0.75, viewN.y);
-          vec3 rimHue = mix(vec3(1.0, 0.96, 0.86), uRimColor, 0.25);
-          col += rimHue * fresnel * topBias * ${rimW} * (${isUndead} > 0.5 ? 0.12 : clamp(uRimStrength, 0.15, 0.42));
+          #if defined( USE_COLOR )
+            vec3 rimHue = mix(vColor.rgb, uRimColor, 0.45);
+          #else
+            vec3 rimHue = uRimColor;
+          #endif
+          col += rimHue * fresnel * topBias * ${rimW} * (${isUndead} > 0.5 ? 0.12 : uRimStrength);
 
           // Clean hit-flash feedback
           if (${isUndead} < 0.5 && uHitFlash > 0.001) {
@@ -381,9 +405,10 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
   const characterUniforms: CharacterShaderUniforms = {
     uBattleMix: atmosphereUniforms.uBattleMix,
     uTime: atmosphereUniforms.uTime,
-    uRimColor: { value: new THREE.Color(0xfff4d6) },
-    uRimStrength: { value: 0.28 },
+    uRimColor: { value: new THREE.Color(0xfff8e0) },
+    uRimStrength: { value: 0.55 },
     uHitFlash: { value: 0.0 },
+    uSelfIllum: { value: 0.0 },
   };
 
   // Smooth hand-painted clay / timber / decorative surface
@@ -535,84 +560,82 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
     { worldPaintScale: 0.1, sunBounce: 0.04 }
   );
 
-  // Smooth Painterly Figurine Hero Character PBR Materials
+  // Smooth Painterly Figurine Hero Character MeshStandardMaterials (Saturated Base + High-Intensity Bloom Emissive)
   const charSkin = applyCharacterShading(
     registry.trackMat(
-      new THREE.MeshPhysicalMaterial({
+      new THREE.MeshStandardMaterial({
         vertexColors: true,
         flatShading: false,
         roughness: 0.68,
         metalness: 0.0,
-        clearcoat: 0.02,
-        envMapIntensity: 0.65,
+        emissive: new THREE.Color(0xffffff),
+        emissiveIntensity: 2.8,
       })
     ),
     characterUniforms,
-    { keyId: 'skin', subsurface: 0.9, rimWeight: 0.22, saturationBoost: 1.06 }
+    { keyId: 'skin', subsurface: 0.9, rimWeight: 0.25, saturationBoost: 1.08 }
   );
 
   const charHair = applyCharacterShading(
     registry.trackMat(
-      new THREE.MeshPhysicalMaterial({
+      new THREE.MeshStandardMaterial({
         vertexColors: true,
         flatShading: false,
         roughness: 0.56,
         metalness: 0.02,
-        clearcoat: 0.10,
-        clearcoatRoughness: 0.52,
-        envMapIntensity: 0.72,
+        emissive: new THREE.Color(0xffffff),
+        emissiveIntensity: 3.2,
       })
     ),
     characterUniforms,
-    { keyId: 'hair', hairSheen: 0.22, rimWeight: 0.24, saturationBoost: 1.09 }
+    { keyId: 'hair', hairSheen: 0.22, rimWeight: 0.28, saturationBoost: 1.10 }
   );
 
   const charCloth = applyCharacterShading(
     registry.trackMat(
-      new THREE.MeshPhysicalMaterial({
+      new THREE.MeshStandardMaterial({
         vertexColors: true,
         map: textures.clothWeave,
+        emissiveMap: textures.clothWeave,
         flatShading: false,
         roughness: 0.88,
         metalness: 0.0,
-        sheen: 0.35,
-        sheenRoughness: 0.68,
-        envMapIntensity: 0.6,
+        emissive: new THREE.Color(0xffffff),
+        emissiveIntensity: 3.0,
       })
     ),
     characterUniforms,
-    { keyId: 'cloth', rimWeight: 0.20, saturationBoost: 1.08 }
+    { keyId: 'cloth', rimWeight: 0.24, saturationBoost: 1.08 }
   );
 
   const charLeather = applyCharacterShading(
     registry.trackMat(
-      new THREE.MeshPhysicalMaterial({
+      new THREE.MeshStandardMaterial({
         vertexColors: true,
         flatShading: false,
         roughness: 0.68,
         metalness: 0.05,
-        clearcoat: 0.08,
-        envMapIntensity: 0.72,
+        emissive: new THREE.Color(0xffffff),
+        emissiveIntensity: 2.6,
       })
     ),
     characterUniforms,
-    { keyId: 'leather', rimWeight: 0.20, saturationBoost: 1.06 }
+    { keyId: 'leather', rimWeight: 0.24, saturationBoost: 1.06 }
   );
 
   const charArmor = applyCharacterShading(
     registry.trackMat(
-      new THREE.MeshPhysicalMaterial({
+      new THREE.MeshStandardMaterial({
         vertexColors: true,
         flatShading: false,
         roughness: 0.38,
         metalness: 0.45,
-        clearcoat: 0.24,
-        clearcoatRoughness: 0.3,
-        envMapIntensity: 0.95,
+        emissive: new THREE.Color(0xffffff),
+        emissiveIntensity: 3.4,
       })
     ),
     characterUniforms,
-    { keyId: 'armor', rimWeight: 0.26, saturationBoost: 1.05 }
+    { keyId: 'armor', rimWeight: 0.30, saturationBoost: 1.06 }
   );
 
   // Smooth Stylized Painterly Enemy Materials (zero flat-shaded low-poly chunks!)

@@ -152,7 +152,7 @@ export const CharacterMenu: React.FC<Props> = ({
     setForgeNote(null);
     onTab('bag');
   };
-  const btn = 'min-h-[44px] rounded-lg px-3 text-xs font-bold transition-transform active:scale-95 disabled:opacity-40';
+  const btn = 'min-h-[clamp(34px,8.8dvh,44px)] rounded-lg px-3 text-[clamp(10px,2.3dvh,12px)] font-bold transition-transform active:scale-95 disabled:opacity-40';
 
   const statRows: Array<[string, string]> = [
     ['HP', `${stats.hp}`],
@@ -169,23 +169,23 @@ export const CharacterMenu: React.FC<Props> = ({
     <div className="pointer-events-none fixed inset-0 z-50 flex select-none items-center justify-between modal-safe-inset">
       {/* Top-Left Floating Element / Class Header */}
       <div
-        className="pointer-events-auto fixed z-50 flex items-center gap-2.5"
+        className="pointer-events-auto fixed z-50 flex max-w-[60vw] items-center gap-[clamp(6px,1.2vw,10px)]"
         style={{
-          top: 'max(10px, env(safe-area-inset-top, 0px))',
-          left: 'max(12px, env(safe-area-inset-left, 0px))',
+          top: 'max(1.4dvh, env(safe-area-inset-top, 0px))',
+          left: 'max(1.2vw, env(safe-area-inset-left, 0px))',
         }}
       >
         <span
-          className="flex h-9 w-9 items-center justify-center rounded-full border bg-stone-950/90 shadow-lg"
+          className="flex h-[clamp(30px,8dvh,38px)] w-[clamp(30px,8dvh,38px)] shrink-0 items-center justify-center rounded-full border bg-stone-950/90 shadow-lg"
           style={{ borderColor: `${el.color}88`, color: el.color }}
         >
-          <ElementEmblem element={loadout.element} className="h-5 w-5" />
+          <ElementEmblem element={loadout.element} className="h-[55%] w-[55%]" />
         </span>
-        <div className="drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
-          <div className="text-xs font-semibold tracking-wider text-stone-200">
+        <div className="min-w-0 drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
+          <div className="truncate text-[clamp(10px,1.4vw,12px)] font-semibold tracking-wider text-stone-200">
             <span style={{ color: el.color }}>{el.name}</span> / {cls.name}
           </div>
-          <div className="font-mono-num text-[10px] text-stone-300/90">
+          <div className="truncate font-mono-num text-[clamp(9px,1.15vw,10.5px)] text-stone-300/90">
             EXP {rpg.bankedExp} · Shards {rpg.apoShards} · Ore {rpg.materials.ore} · Dust {rpg.materials.aetherDust}
           </div>
         </div>
@@ -198,19 +198,19 @@ export const CharacterMenu: React.FC<Props> = ({
         onClick={onClose}
         onPointerDown={(e) => e.stopPropagation()}
         style={{
-          top: 'max(10px, env(safe-area-inset-top, 0px))',
-          right: 'max(12px, env(safe-area-inset-right, 0px))',
+          top: 'max(1.4dvh, env(safe-area-inset-top, 0px))',
+          right: 'max(1.2vw, env(safe-area-inset-right, 0px))',
         }}
-        className="pointer-events-auto fixed z-50 flex h-11 w-11 items-center justify-center rounded-full border border-stone-200/35 bg-stone-950/92 text-stone-100 shadow-lg transition hover:scale-105 hover:bg-stone-900 active:scale-95"
+        className="pointer-events-auto fixed z-50 flex h-[clamp(34px,9dvh,44px)] w-[clamp(34px,9dvh,44px)] items-center justify-center rounded-full border border-stone-200/35 bg-stone-950/92 text-stone-100 shadow-lg transition hover:scale-105 hover:bg-stone-900 active:scale-95"
       >
-        <X className="h-5 w-5" />
+        <X className="h-4.5 w-4.5" />
       </button>
 
-      {/* Left Floating Vertical Nav Tabs */}
+      {/* Left Floating Vertical Nav Tabs (18% width band) */}
       <nav
         aria-label="Character menu sections"
         onPointerDown={(e) => e.stopPropagation()}
-        className="pointer-events-auto z-40 flex flex-col gap-2 pl-1 sm:pl-2"
+        className="pointer-events-auto z-40 flex w-[clamp(112px,18vw,190px)] flex-col gap-[clamp(4px,1.2dvh,8px)] pl-1"
       >
         {(
           [
@@ -230,7 +230,7 @@ export const CharacterMenu: React.FC<Props> = ({
                 setForgeNote(null);
                 onTab(item.id);
               }}
-              className={`group flex min-h-[44px] items-center gap-2.5 rounded-xl px-3 py-1.5 text-left transition-all ${
+              className={`group flex min-h-[clamp(32px,8.5dvh,44px)] items-center gap-2 rounded-xl px-[clamp(8px,1.2vw,12px)] py-1 text-left transition-all ${
                 active
                   ? 'bg-stone-950/92 text-white shadow-lg border border-stone-700'
                   : 'bg-stone-950/60 text-stone-300 hover:bg-stone-950/85 hover:text-white'
@@ -238,12 +238,12 @@ export const CharacterMenu: React.FC<Props> = ({
               style={active ? { borderLeft: `3px solid ${el.color}` } : undefined}
             >
               <span
-                className={`inline-block h-2 w-2 rotate-45 transition-transform ${
+                className={`inline-block h-2 w-2 shrink-0 rotate-45 transition-transform ${
                   active ? 'scale-125' : 'bg-stone-400/70 group-hover:scale-110'
                 }`}
                 style={active ? { backgroundColor: el.color } : undefined}
               />
-              <span className="font-display text-xs font-semibold tracking-wide sm:text-sm">
+              <span className="font-display truncate text-[clamp(10px,1.35vw,13px)] font-semibold tracking-wide">
                 {item.label}
               </span>
             </button>
@@ -277,20 +277,20 @@ export const CharacterMenu: React.FC<Props> = ({
         }}
       />
 
-      {/* Right Floating Compact Panel */}
+      {/* Right Floating Compact Panel (46% width band) */}
       <div
         onPointerDown={(e) => e.stopPropagation()}
-        className="pointer-events-auto z-40 mt-10 flex max-h-[84dvh] w-full max-w-[340px] flex-col overflow-hidden rounded-2xl border bg-stone-950/94 text-stone-100 shadow-2xl sm:max-w-[430px]"
+        className="pointer-events-auto z-40 mt-[clamp(36px,10dvh,48px)] flex max-h-[82dvh] w-[clamp(240px,46vw,440px)] flex-col overflow-hidden rounded-2xl border bg-stone-950/94 text-stone-100 shadow-2xl"
         style={{ borderColor: `${el.color}66` }}
       >
         {!inLobby && (tab === 'bag' || tab === 'runes') && (
-          <div className="flex items-center gap-2 border-b border-red-500/40 bg-red-950/70 px-3.5 py-2 text-[11px] font-semibold text-red-200">
+          <div className="flex items-center gap-2 border-b border-red-500/40 bg-red-950/70 px-3 py-1.5 text-[clamp(9.5px,2.2dvh,11px)] font-semibold text-red-200">
             <Lock className="h-3.5 w-3.5 shrink-0 text-red-300" />
             <span>Forge, Reforge, Awakening &amp; Rune changes are locked in Combat. Return to Kidapawan Park.</span>
           </div>
         )}
 
-        <div className="overflow-y-auto p-3.5 sm:p-4">
+        <div className="overflow-y-auto p-[clamp(10px,2.4dvh,16px)]">
           {tab === 'character' && (
             <div className="flex flex-col gap-4">
               <div>
@@ -526,8 +526,8 @@ export const CharacterMenu: React.FC<Props> = ({
                   ))}
                 </div>
               ) : (
-                <div className="grid gap-3">
-                  <div className="grid max-h-[210px] grid-cols-2 gap-2 overflow-y-auto pr-1">
+                <div className="grid gap-[clamp(6px,1.8dvh,12px)]">
+                  <div className="grid max-h-[34dvh] grid-cols-2 gap-[clamp(4px,1.2dvh,8px)] overflow-y-auto pr-1">
                     {items.map((i) => (
                       <button
                         key={i.id}
@@ -560,7 +560,7 @@ export const CharacterMenu: React.FC<Props> = ({
                           </div>
                           {i.kind === 'artifact' && (
                             <div className="truncate text-[10px] text-stone-500">
-                              {SLOT_LABEL[(i as Artifact).slot].split(' ')[0]} ·{' '}
+                              {SLOT_LABEL[(i as Artifact).slot]?.split(' ')[0] || ''} ·{' '}
                               {ARTIFACT_SETS[(i as Artifact).setId]?.name ?? (i as Artifact).setId}
                             </div>
                           )}

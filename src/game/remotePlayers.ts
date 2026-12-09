@@ -7,7 +7,8 @@ import {
   CLASS_RIG_PROPORTIONS,
 } from './characterRig';
 import { CharacterTopologyBuilder } from './characterTopology';
-import { getGroundElevation, PlayZone } from './constants';
+import { getGroundElevation, PlayZone, RENDER_LAYERS } from './constants';
+import { setHierarchyLayer } from './layerBloomPass';
 import { ELEMENTS, ElementType, ServantClass } from './loadout';
 import { MaterialPalette, ResourceRegistry } from './materials';
 import { EMOTE_LABELS, EmoteId, RemotePlayerState } from '../multiplayer/protocol';
@@ -25,6 +26,10 @@ const CLASS_COLORS: Record<ServantClass, { tunic: number; armor: number; hair: n
 interface RemoteAvatar {
   uid: string;
   group: THREE.Group;
+  charLight: THREE.PointLight;
+  weaponMat: THREE.MeshStandardMaterial;
+  trimMat: THREE.MeshStandardMaterial;
+  glowEnabled: boolean;
   rig: CharacterRig;
   animator: CharacterRigAnimator;
   servantClass: ServantClass;
@@ -92,11 +97,14 @@ export class RemotePlayerManager {
         this.removeAvatar(p.uid);
         av = undefined;
       }
+      const glowEnabled = activeZone !== 'park_lobby';
       if (!av) {
-        av = this.createAvatar(p);
+        av = this.createAvatar(p, glowEnabled);
         this.avatars.set(p.uid, av);
         this.root.add(av.group);
         this.rebuildHitboxList();
+      } else if (av.glowEnabled !== glowEnabled) {
+        this.applyAvatarGlow(av, glowEnabled);
       }
 
       if (activeZone === 'park_lobby') {
@@ -190,10 +198,12 @@ export class RemotePlayerManager {
           critRate: 0.1,
         },
         online: true,
-      });
+      }, true);
       this.avatars.set(opponent.uid, av);
       this.root.add(av.group);
       this.rebuildHitboxList();
+    } else if (!av.glowEnabled) {
+      this.applyAvatarGlow(av, true);
     }
 
     const dx = opponent.x - av.targetX;
@@ -303,7 +313,15 @@ export class RemotePlayerManager {
     }
   }
 
-  private createAvatar(p: RemotePlayerState): RemoteAvatar {
+  private applyAvatarGlow(av: RemoteAvatar, enabled: boolean): void {
+    av.glowEnabled = enabled;
+    av.charLight.visible = enabled;
+    av.charLight.intensity = enabled ? 24 : 0;
+    av.weaponMat.emissiveIntensity = enabled ? 0.45 : 0;
+    av.trimMat.emissiveIntensity = enabled ? 2.4 : 0;
+  }
+
+  private createAvatar(p: RemotePlayerState, glowEnabled: boolean): RemoteAvatar {
     const group = new THREE.Group();
     group.position.set(p.x, p.y, p.z);
     group.rotation.y = p.rotY;
@@ -367,7 +385,7 @@ export class RemotePlayerManager {
       new THREE.MeshStandardMaterial({
         color: colors.armor,
         emissive: elemHex,
-        emissiveIntensity: 0.45,
+        emissiveIntensity: glowEnabled ? 0.45 : 0,
         metalness: 0.72,
         roughness: 0.28,
       })
@@ -376,12 +394,19 @@ export class RemotePlayerManager {
     attachPartToBone(rig, 'Weapon_R', weaponMesh);
 
     const trimMat = localRegistry.trackMat(
-      new THREE.MeshBasicMaterial({ color: elemHex, toneMapped: false })
+      new THREE.MeshStandardMaterial({
+        color: elemHex,
+        emissive: elemHex,
+        emissiveIntensity: glowEnabled ? 2.4 : 0,
+        roughness: 0.2,
+        metalness: 0.1,
+      })
     );
 
     topo.finalizeToRig(this.palette, localRegistry, trimMat);
 
     rig.root.scale.setScalar(1.42);
+    setHierarchyLayer(rig.root, RENDER_LAYERS.CHARACTERS);
     group.add(rig.root);
 
     // Invisible tap/click hitbox for Player Interaction Menu
@@ -410,11 +435,23 @@ export class RemotePlayerManager {
     labelSprite.renderOrder = 20;
     group.add(labelSprite);
 
+    // Dedicated real PointLight on remote player casting elemental light onto scene
+    const charLight = new THREE.PointLight(elemHex, glowEnabled ? 24 : 0, 12, 2.0);
+    charLight.position.set(0, 1.45, 0.15);
+    charLight.castShadow = false;
+    charLight.visible = glowEnabled;
+    setHierarchyLayer(charLight, RENDER_LAYERS.CHARACTERS);
+    group.add(charLight);
+
     const animator = new CharacterRigAnimator(rig);
 
     const avatar: RemoteAvatar = {
       uid: p.uid,
       group,
+      charLight,
+      weaponMat,
+      trimMat,
+      glowEnabled,
       rig,
       animator,
       servantClass: p.servantClass,
@@ -551,6 +588,7 @@ export class RemotePlayerManager {
     const av = this.avatars.get(uid);
     if (!av) return;
     this.root.remove(av.group);
+    av.charLight.dispose();
     av.localRegistry.disposeAll();
     this.avatars.delete(uid);
     this.rebuildHitboxList();

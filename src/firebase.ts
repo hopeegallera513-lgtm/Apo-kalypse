@@ -224,6 +224,10 @@ export async function loadCloudUserProfile(user: User): Promise<CloudLoadedData 
         shakeStrength:
           typeof data.shakeStrength === 'number' ? Math.max(0, Math.min(1, data.shakeStrength)) : 1,
         reducedMotion: Boolean(data.reducedMotion),
+        bloomStrength:
+          typeof data.bloomStrength === 'number' ? Math.max(0, Math.min(2, data.bloomStrength)) : 1,
+        bloomRadius:
+          typeof data.bloomRadius === 'number' ? Math.max(0.1, Math.min(2, data.bloomRadius)) : 1,
       },
       existsInCloud: true,
       updatedAtMs: updatedTs,
@@ -281,6 +285,8 @@ function buildUserProfilePayload(
     achievements: rpg.achievements,
     shakeStrength: Math.max(0, Math.min(1, accessibility.shakeStrength)),
     reducedMotion: Boolean(accessibility.reducedMotion),
+    bloomStrength: Math.max(0, Math.min(2, accessibility.bloomStrength)),
+    bloomRadius: Math.max(0.1, Math.min(2, accessibility.bloomRadius)),
     pvpRating: Math.max(0, Math.min(10000, Math.round(pvpStats?.pvpRating ?? 400))),
     pvpWins: Math.max(0, Math.min(100000, Math.round(pvpStats?.pvpWins ?? 0))),
     pvpLosses: Math.max(0, Math.min(100000, Math.round(pvpStats?.pvpLosses ?? 0))),

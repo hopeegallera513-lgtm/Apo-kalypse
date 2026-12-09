@@ -1432,6 +1432,8 @@ export interface SavedProfile {
   bestWave: number;
   shakeStrength: number;
   reducedMotion: boolean;
+  bloomStrength: number;
+  bloomRadius: number;
 }
 
 const SAVE_STORAGE_KEY = 'apokalypse_save_v1';
@@ -1557,6 +1559,8 @@ export function loadSavedProfile(): SavedProfile {
     bestWave: 1,
     shakeStrength: 1,
     reducedMotion: false,
+    bloomStrength: 1,
+    bloomRadius: 1,
   };
   if (typeof window === 'undefined') return fallback;
   try {
@@ -1571,6 +1575,8 @@ export function loadSavedProfile(): SavedProfile {
       bestWave: typeof parsed.bestWave === 'number' ? parsed.bestWave : 1,
       shakeStrength: typeof parsed.shakeStrength === 'number' ? Math.max(0, Math.min(1, parsed.shakeStrength)) : 1,
       reducedMotion: Boolean(parsed.reducedMotion),
+      bloomStrength: typeof parsed.bloomStrength === 'number' ? Math.max(0, Math.min(2, parsed.bloomStrength)) : 1,
+      bloomRadius: typeof parsed.bloomRadius === 'number' ? Math.max(0.1, Math.min(2, parsed.bloomRadius)) : 1,
     };
   } catch {
     return fallback;
@@ -1601,6 +1607,8 @@ export function resetSavedProfile(): SavedProfile {
     bestWave: 1,
     shakeStrength: 1,
     reducedMotion: false,
+    bloomStrength: 1,
+    bloomRadius: 1,
   };
 }
 

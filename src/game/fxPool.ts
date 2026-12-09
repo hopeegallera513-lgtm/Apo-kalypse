@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { EnemyTier, getGroundElevation, ZombieKind } from './constants';
+import { EnemyTier, getGroundElevation, RENDER_LAYERS, ZombieKind } from './constants';
+import { setHierarchyLayer } from './layerBloomPass';
 import {
   BilePoolHazard,
   createBilePoolHazard,
@@ -137,6 +138,7 @@ export class FxPool {
     const mesh = new THREE.Mesh(this.geos[kind], mat);
     mesh.visible = false;
     mesh.renderOrder = kind === 'dome' || kind === 'slashArc' ? 7 : 5;
+    setHierarchyLayer(mesh, RENDER_LAYERS.ATTACK_FX);
     this.group.add(mesh);
     return {
       kind,

@@ -213,6 +213,8 @@ function GameViewport() {
   const [accessibility, setAccessibility] = useState<AccessibilitySettings>(() => ({
     shakeStrength: initialSave.shakeStrength,
     reducedMotion: initialSave.reducedMotion,
+    bloomStrength: initialSave.bloomStrength ?? 1.0,
+    bloomRadius: initialSave.bloomRadius ?? 1.0,
   }));
 
   const [menu, setMenu] = useState<MenuTab | null>(null);
@@ -793,6 +795,8 @@ function GameViewport() {
       bestWave,
       shakeStrength: accessibility.shakeStrength,
       reducedMotion: accessibility.reducedMotion,
+      bloomStrength: accessibility.bloomStrength,
+      bloomRadius: accessibility.bloomRadius,
     });
   }, [rpg, bestScore, bestWave, accessibility]);
 
@@ -1229,7 +1233,12 @@ function GameViewport() {
     setRpg(fresh.rpg);
     setBestScore(fresh.bestScore);
     setBestWave(fresh.bestWave);
-    setAccessibility({ shakeStrength: fresh.shakeStrength, reducedMotion: fresh.reducedMotion });
+    setAccessibility({
+      shakeStrength: fresh.shakeStrength,
+      reducedMotion: fresh.reducedMotion,
+      bloomStrength: fresh.bloomStrength,
+      bloomRadius: fresh.bloomRadius,
+    });
   };
 
   const handleJoystickMove = useCallback((nx: number, ny: number) => {
@@ -1423,19 +1432,22 @@ function GameViewport() {
         ))}
       </div>
 
-      {/* Rare / Event Loot Toast Stack */}
+      {/* Rare / Event Loot Toast Stack (constrained to right HUD band so it never overlaps center Boss Bar) */}
       {lootToasts.length > 0 && (
         <div
-          className="pointer-events-none fixed z-30 flex flex-col items-end gap-2"
+          className="pointer-events-none fixed z-30 flex max-w-[min(27vw,290px)] flex-col items-end gap-[clamp(4px,1.2dvh,8px)]"
           style={{
-            top: 'max(68px, calc(env(safe-area-inset-top, 0px) + 56px))',
-            right: 'max(12px, env(safe-area-inset-right, 0px))',
+            top:
+              phase === 'playing' && !inLobby && hud.combo > 0 && !anyModalOpen
+                ? 'max(92px, calc(env(safe-area-inset-top, 0px) + 23dvh))'
+                : 'max(48px, calc(env(safe-area-inset-top, 0px) + 12.5dvh))',
+            right: 'max(1.2vw, env(safe-area-inset-right, 0px))',
           }}
         >
           {lootToasts.map((t) => (
             <div
               key={t.id}
-              className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-2 shadow-xl ${
+              className={`flex w-full items-center gap-[clamp(6px,1vw,10px)] rounded-xl border px-[clamp(8px,1.1vw,14px)] py-[clamp(5px,1.2dvh,8px)] shadow-xl ${
                 t.rarity >= 5
                   ? 'border-amber-400/90 bg-stone-950/96 text-amber-200 shadow-[0_0_20px_rgba(251,191,36,0.3)]'
                   : 'border-purple-400/80 bg-stone-950/96 text-purple-200 shadow-[0_0_16px_rgba(192,132,252,0.25)]'
@@ -1445,13 +1457,13 @@ function GameViewport() {
                 kind={t.name.toLowerCase().includes('shard') ? 'shard' : t.name.toLowerCase().includes('ore') || t.name.toLowerCase().includes('core') || t.name.toLowerCase().includes('dust') ? 'material' : 'artifact'}
                 rarity={t.rarity}
                 alt={t.name}
-                sizeClass="h-9 w-9"
+                sizeClass="h-[clamp(24px,6.5dvh,36px)] w-[clamp(24px,6.5dvh,36px)]"
               />
-              <div>
-                <div className="font-display text-xs font-extrabold">
+              <div className="min-w-0 flex-1">
+                <div className="font-display truncate text-[clamp(10px,1.3vw,12px)] font-extrabold">
                   {'★'.repeat(t.rarity)} {t.name}
                 </div>
-                <div className="text-[10px] text-stone-400">{t.subtitle}</div>
+                <div className="truncate text-[clamp(9px,1.1vw,10px)] text-stone-400">{t.subtitle}</div>
               </div>
             </div>
           ))}
@@ -1461,20 +1473,27 @@ function GameViewport() {
       {/* Cinematic Wave Start Banner */}
       {waveBanner && phase === 'playing' && !anyModalOpen && (
         <div
-          className="pointer-events-none fixed left-1/2 z-25 -translate-x-1/2 px-3"
-          style={{ top: 'max(64px, calc(env(safe-area-inset-top, 0px) + 52px))' }}
+          className="pointer-events-none fixed left-1/2 z-25 w-[min(46vw,420px)] max-w-[90vw] -translate-x-1/2"
+          style={{
+            top: hud.activeBoss
+              ? 'max(106px, calc(env(safe-area-inset-top, 0px) + 25dvh))'
+              : 'max(46px, calc(env(safe-area-inset-top, 0px) + 12dvh))',
+          }}
         >
           <div
-            className="animate-banner-slam rounded-2xl border bg-stone-950/94 px-6 py-2.5 text-center shadow-2xl"
+            className="animate-banner-slam rounded-2xl border bg-stone-950/94 px-[clamp(12px,2vw,24px)] py-[clamp(6px,1.6dvh,10px)] text-center shadow-2xl"
             style={{
               borderColor: `${accent}99`,
               boxShadow: `0 0 28px ${accent}44`,
             }}
           >
-            <div className="font-display text-sm font-extrabold tracking-[0.22em] uppercase sm:text-lg" style={{ color: accent }}>
+            <div
+              className="font-display truncate text-[clamp(11px,1.8vw,17px)] font-extrabold tracking-[0.18em] uppercase"
+              style={{ color: accent }}
+            >
               WAVE {waveBanner.wave} · {hud.waveName}
             </div>
-            <div className="mt-0.5 text-[11px] font-semibold tracking-wide text-stone-200 sm:text-xs">
+            <div className="mt-0.5 truncate text-[clamp(9.5px,1.3vw,12px)] font-semibold tracking-wide text-stone-200">
               {waveBanner.subtitle}
             </div>
           </div>
@@ -1485,18 +1504,22 @@ function GameViewport() {
       {streakCallout && !waveBanner && phase === 'playing' && !inLobby && !anyModalOpen && (
         <div
           key={streakCallout.id}
-          className="pointer-events-none fixed left-1/2 z-25 -translate-x-1/2 px-3"
-          style={{ top: 'max(64px, calc(env(safe-area-inset-top, 0px) + 52px))' }}
+          className="pointer-events-none fixed left-1/2 z-25 max-w-[min(44vw,380px)] -translate-x-1/2"
+          style={{
+            top: hud.activeBoss
+              ? 'max(106px, calc(env(safe-area-inset-top, 0px) + 25dvh))'
+              : 'max(46px, calc(env(safe-area-inset-top, 0px) + 12dvh))',
+          }}
         >
           <div
-            className="animate-banner-slam rounded-xl border bg-stone-950/92 px-5 py-1.5 text-center shadow-2xl"
+            className="animate-banner-slam rounded-xl border bg-stone-950/92 px-[clamp(12px,1.8vw,20px)] py-[clamp(4px,1.2dvh,6px)] text-center shadow-2xl"
             style={{
               borderColor: `${streakCallout.color}aa`,
               boxShadow: `0 0 24px ${streakCallout.color}44`,
             }}
           >
             <div
-              className="font-display text-sm font-black tracking-[0.2em] uppercase sm:text-base"
+              className="font-display truncate text-[clamp(11px,1.7vw,16px)] font-black tracking-[0.18em] uppercase"
               style={{ color: streakCallout.color }}
             >
               {streakCallout.title}
@@ -1508,91 +1531,90 @@ function GameViewport() {
       {/* Wave Completed Notification + Extraction / Next Wave Choice */}
       {phase === 'playing' && !inLobby && hud.waveCleared && !anyModalOpen && (
         <div
-          className="pointer-events-auto fixed left-1/2 z-30 w-[92vw] max-w-md -translate-x-1/2 rounded-2xl border-2 border-cyan-400/75 bg-stone-950/95 p-4 text-center shadow-[0_0_32px_rgba(56,189,248,0.28)]"
-          style={{ top: 'max(64px, calc(env(safe-area-inset-top, 0px) + 52px))' }}
+          className="pointer-events-auto fixed left-1/2 z-30 w-[min(54vw,420px)] max-w-[90vw] max-h-[82dvh] overflow-y-auto -translate-x-1/2 rounded-2xl border-2 border-cyan-400/75 bg-stone-950/95 p-[clamp(10px,2.4dvh,16px)] text-center shadow-[0_0_32px_rgba(56,189,248,0.28)]"
+          style={{ top: 'max(48px, calc(env(safe-area-inset-top, 0px) + 12dvh))' }}
         >
-          <div className="text-[11px] font-bold tracking-[0.2em] text-cyan-300 uppercase">
+          <div className="text-[clamp(10px,2.4dvh,12px)] font-bold tracking-[0.2em] text-cyan-300 uppercase">
             Wave {hud.wave} Cleared
           </div>
           {waveClearNotice && (
-            <div className="mt-2 flex flex-wrap items-center justify-center gap-2 font-mono-num text-xs font-bold">
-              <span className="inline-flex items-center gap-1.5 rounded bg-cyan-950/70 px-2.5 py-1 text-cyan-200 border border-cyan-500/40">
-                <ItemArtwork kind="shard" itemId="apo" alt="Apo Shard" sizeClass="h-5 w-5" accentColor="#22d3ee" />
+            <div className="mt-[clamp(6px,1.5dvh,10px)] flex flex-wrap items-center justify-center gap-[clamp(4px,1vw,8px)] font-mono-num text-[clamp(10px,1.35vw,12px)] font-bold">
+              <span className="inline-flex items-center gap-1.5 rounded bg-cyan-950/70 px-2 py-0.5 text-cyan-200 border border-cyan-500/40">
+                <ItemArtwork kind="shard" itemId="apo" alt="Apo Shard" sizeClass="h-[clamp(14px,4dvh,20px)] w-[clamp(14px,4dvh,20px)]" accentColor="#22d3ee" />
                 <span>+{waveClearNotice.apoShards} Apo Shards</span>
               </span>
               {waveClearNotice.radiantShards > 0 && (
-                <span className="inline-flex items-center gap-1.5 rounded bg-amber-950/70 px-2.5 py-1 text-amber-200 border border-amber-500/40">
-                  <ItemArtwork kind="shard" itemId="radiant" alt="Radiant Shard" sizeClass="h-5 w-5" accentColor="#fbbf24" />
+                <span className="inline-flex items-center gap-1.5 rounded bg-amber-950/70 px-2 py-0.5 text-amber-200 border border-amber-500/40">
+                  <ItemArtwork kind="shard" itemId="radiant" alt="Radiant Shard" sizeClass="h-[clamp(14px,4dvh,20px)] w-[clamp(14px,4dvh,20px)]" accentColor="#fbbf24" />
                   <span>+{waveClearNotice.radiantShards} Radiant</span>
                 </span>
               )}
-              <span className="rounded bg-sky-950/70 px-2.5 py-1 text-sky-200 border border-sky-500/40">
+              <span className="rounded bg-sky-950/70 px-2 py-0.5 text-sky-200 border border-sky-500/40">
                 +{waveClearNotice.bonusExp} EXP
               </span>
             </div>
           )}
-          <div className="mt-3 grid grid-cols-2 gap-2">
+          <div className="mt-[clamp(8px,2dvh,14px)] grid grid-cols-2 gap-[1.5vw]">
             <button
               type="button"
               onClick={() => engineRef.current?.returnToParkLobby()}
-              className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-sky-400/60 bg-sky-500/20 px-3 py-2 font-display text-xs font-extrabold text-sky-100 hover:bg-sky-500/30 active:scale-95"
+              className="flex min-h-[clamp(34px,9dvh,44px)] items-center justify-center gap-1.5 rounded-xl border border-sky-400/60 bg-sky-500/20 px-2.5 py-1.5 font-display text-[clamp(10px,1.35vw,12px)] font-extrabold text-sky-100 hover:bg-sky-500/30 active:scale-95"
             >
-              <DoorOpen className="h-4 w-4 text-sky-300" />
-              <span>Return to Park</span>
+              <DoorOpen className="h-3.5 w-3.5 shrink-0 text-sky-300" />
+              <span className="truncate">Return to Park</span>
             </button>
             <button
               type="button"
               onClick={() => engineRef.current?.advanceNextWave()}
-              className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2 font-display text-xs font-extrabold text-stone-950 hover:bg-amber-300 active:scale-95"
+              className="flex min-h-[clamp(34px,9dvh,44px)] items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-2.5 py-1.5 font-display text-[clamp(10px,1.35vw,12px)] font-extrabold text-stone-950 hover:bg-amber-300 active:scale-95"
             >
-              <Swords className="h-4 w-4" />
-              <span>Wave {hud.wave + 1}</span>
+              <Swords className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Wave {hud.wave + 1}</span>
             </button>
           </div>
         </div>
       )}
 
-      {/* Main Playing HUD (Scaled ~35% down for landscape battlefield visibility + Safe Areas) */}
+      {/* Main Playing HUD (Viewport-percentage bands for zero overlap across mobile landscape & desktop) */}
       {phase !== 'title' && (
         <div
           className={`pointer-events-none fixed inset-0 z-10 flex flex-col justify-between hud-safe-inset transition-opacity duration-150 ${
             fountainOpen ? 'opacity-0' : anyModalOpen ? 'opacity-15' : 'opacity-100'
           }`}
         >
-          <div className="flex items-start justify-between gap-2">
-            {/* Top-Left Compact Status Cluster (Wave + Always-Expanded Metrics & Enemy Counts) */}
-            <div className="pointer-events-auto w-44 rounded-xl border border-stone-700/75 bg-stone-950/92 px-2.5 py-1.5 text-stone-100 shadow-lg sm:w-52">
+          <div className="flex items-start justify-between gap-[1.5vw]">
+            {/* Top-Left Compact Status Cluster (22% width band) */}
+            <div className="pointer-events-auto w-[clamp(142px,22vw,224px)] rounded-xl border border-stone-700/75 bg-stone-950/92 px-[clamp(8px,1.1vw,12px)] py-[clamp(5px,1.2dvh,8px)] text-stone-100 shadow-lg">
               {/* Row 1: Class, Wave, Remaining Count */}
               <div className="flex items-center justify-between gap-1">
                 <div className="flex min-w-0 items-center gap-1.5">
                   <span style={{ color: el.color }}>
-                    <ClassEmblem servantClass={activeLoadout.servantClass} className="h-3.5 w-3.5 shrink-0" />
+                    <ClassEmblem servantClass={activeLoadout.servantClass} className="h-[clamp(12px,1.6vw,14px)] w-[clamp(12px,1.6vw,14px)] shrink-0" />
                   </span>
-                  <span className="font-display truncate text-[11px] font-bold tracking-tight text-amber-400 sm:text-xs">
+                  <span className="font-display truncate text-[clamp(10px,1.3vw,12px)] font-bold tracking-tight text-amber-400">
                     {inLobby ? `Park · W${hud.wave}` : `Wave ${hud.wave}`}
                   </span>
                   {!inLobby && (
-                    <span className="font-mono-num shrink-0 text-[10px] text-stone-300">
+                    <span className="font-mono-num shrink-0 text-[clamp(9px,1.15vw,10.5px)] text-stone-300">
                       {hud.waveCleared ? '· Clear' : `· ${hud.waveRemaining} left`}
                     </span>
                   )}
                 </div>
               </div>
 
-              {/* Secondary Metrics (EXP, Shards, Rad, Tier, Score, Kills, Target) — Always Expanded */}
-              <div className="mt-1.5 space-y-1 border-t border-stone-800/80 pt-1.5 text-[10px]">
-
-                <div className="flex items-center justify-between text-stone-400">
+              {/* Secondary Metrics */}
+              <div className="mt-[clamp(4px,1dvh,6px)] space-y-0.5 border-t border-stone-800/80 pt-[clamp(4px,1dvh,6px)] text-[clamp(9px,1.15vw,10.5px)]">
+                <div className="flex items-center justify-between gap-1 text-stone-400">
                   <span className="truncate font-semibold text-emerald-300">
                     MR {rpg.masteryRank} · {(FOUNTAIN_TIER_LABELS[hud.fountainVisualTier] ?? FOUNTAIN_TIER_LABELS[0]).split('·')[1]?.trim() ?? 'Font'}
                   </span>
-                  <span className="font-mono-num text-amber-200">{hud.score.toLocaleString()}</span>
+                  <span className="font-mono-num shrink-0 text-amber-200">{hud.score.toLocaleString()}</span>
                 </div>
                 {!inLobby && (
-                  <div className="flex items-center justify-between font-mono-num text-stone-300">
-                    <span>Kills {hud.kills}</span>
+                  <div className="flex items-center justify-between gap-1 font-mono-num text-stone-300">
+                    <span className="shrink-0">Kills {hud.kills}</span>
                     {hud.lockedTargetName && (
-                      <span className="inline-flex max-w-[100px] items-center gap-1 truncate text-cyan-200 capitalize">
+                      <span className="inline-flex min-w-0 items-center gap-1 truncate text-cyan-200 capitalize">
                         <Crosshair className="h-2.5 w-2.5 shrink-0" />
                         <span className="truncate">{hud.lockedTargetName}</span>
                       </span>
@@ -1602,10 +1624,10 @@ function GameViewport() {
               </div>
             </div>
 
-            {/* Top-Center Zone Pill + Compass Strip + Compact Boss HP & Poise Break Bar */}
-            <div className="flex flex-col items-center gap-1.5">
+            {/* Top-Center Zone Pill + Compass Strip + Compact Boss HP & Poise Break Bar (35% width band) */}
+            <div className="flex w-[clamp(185px,35vw,380px)] flex-col items-center gap-[clamp(4px,1dvh,6px)]">
               <div
-                className={`hidden items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold tracking-wide shadow-md lg:flex ${
+                className={`hidden items-center gap-1.5 rounded-lg border px-[1.1vw] py-[0.6dvh] text-[clamp(10px,1.2vw,11px)] font-bold tracking-wide shadow-md lg:flex ${
                   inLobby
                     ? 'border-emerald-400/60 bg-stone-950/88 text-emerald-200'
                     : 'border-red-400/55 bg-red-950/90 text-red-100'
@@ -1626,27 +1648,27 @@ function GameViewport() {
 
               {/* Compass Strip for Active Per-Wave Commission / World Event */}
               {!inLobby && (hud.activeBounty || hud.activeWorldEvent) && !anyModalOpen && (
-                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                <div className="flex w-full flex-wrap items-center justify-center gap-1">
                   {hud.activeBounty && !hud.activeBounty.completed && (
-                    <div className="flex items-center gap-1.5 rounded-lg border border-amber-400/45 bg-stone-950/88 px-2.5 py-0.5 text-[10px] text-amber-100 shadow-md">
+                    <div className="flex max-w-full items-center gap-1.5 rounded-lg border border-amber-400/45 bg-stone-950/88 px-[clamp(7px,1vw,10px)] py-0.5 text-[clamp(9px,1.15vw,10.5px)] text-amber-100 shadow-md">
                       <Navigation
-                        className="h-3 w-3 text-amber-300"
+                        className="h-3 w-3 shrink-0 text-amber-300"
                         style={{ transform: `rotate(${hud.activeBounty.dirDeg}deg)` }}
                       />
-                      <span className="max-w-[110px] truncate font-semibold sm:max-w-none">
+                      <span className="min-w-0 truncate font-semibold">
                         {hud.activeBounty.title}
                       </span>
-                      <span className="font-mono-num text-amber-300">
+                      <span className="font-mono-num shrink-0 text-amber-300">
                         {hud.activeBounty.progress}/{hud.activeBounty.target}
                         {commissionStreak >= 2 ? ` · ${commissionStreak}x` : ''}
                       </span>
                     </div>
                   )}
                   {hud.activeWorldEvent && !hud.activeWorldEvent.completed && (
-                    <div className="hidden items-center gap-1.5 rounded-lg border border-purple-400/50 bg-stone-950/88 px-2.5 py-0.5 text-[10px] text-purple-100 shadow-md md:flex">
-                      <Sparkles className="h-3 w-3 text-purple-300" />
-                      <span className="font-semibold">{hud.activeWorldEvent.title}</span>
-                      <span className="font-mono-num text-purple-300">
+                    <div className="hidden max-w-full items-center gap-1.5 rounded-lg border border-purple-400/50 bg-stone-950/88 px-[clamp(7px,1vw,10px)] py-0.5 text-[clamp(9px,1.15vw,10.5px)] text-purple-100 shadow-md md:flex">
+                      <Sparkles className="h-3 w-3 shrink-0 text-purple-300" />
+                      <span className="truncate font-semibold">{hud.activeWorldEvent.title}</span>
+                      <span className="font-mono-num shrink-0 text-purple-300">
                         {hud.activeWorldEvent.distanceM}m · {hud.activeWorldEvent.progress}/{hud.activeWorldEvent.target} ·{' '}
                         {hud.activeWorldEvent.remainingSec}s
                       </span>
@@ -1658,26 +1680,26 @@ function GameViewport() {
               {/* Compact Boss Health + Poise / Stagger Break Bar */}
               {hud.activeBoss && (
                 <div
-                  className="w-[clamp(180px,30vw,320px)] rounded-xl border bg-stone-950/92 px-3 py-1.5 shadow-xl"
+                  className="w-full rounded-xl border bg-stone-950/92 px-[clamp(8px,1.2vw,12px)] py-[clamp(5px,1.2dvh,8px)] shadow-xl"
                   style={{
                     borderColor: hud.activeBoss.color,
                     boxShadow: `0 0 18px ${hud.activeBoss.color}38`,
                   }}
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-[1vw]">
                     <div className="min-w-0">
-                      <div className="font-display truncate text-[11px] font-extrabold tracking-wide text-white sm:text-xs">
+                      <div className="font-display truncate text-[clamp(10px,1.35vw,12.5px)] font-extrabold tracking-wide text-white">
                         {hud.activeBoss.name}
                       </div>
-                      <div className="hidden truncate text-[9px] font-medium text-stone-400 sm:block">
+                      <div className="hidden truncate text-[clamp(8.5px,1.05vw,10px)] font-medium text-stone-400 sm:block">
                         {hud.activeBoss.subtitle}
                       </div>
                     </div>
-                    <span className="font-mono-num shrink-0 text-[10px] font-bold text-rose-200">
+                    <span className="font-mono-num shrink-0 text-[clamp(9.5px,1.2vw,11px)] font-bold text-rose-200">
                       {hud.activeBoss.hp}/{hud.activeBoss.maxHp}
                     </span>
                   </div>
-                  <div className="mt-1 h-2 w-full overflow-hidden rounded-full border border-stone-700 bg-stone-900">
+                  <div className="mt-[clamp(3px,0.8dvh,5px)] h-[clamp(5px,1.4dvh,8px)] w-full overflow-hidden rounded-full border border-stone-700 bg-stone-900">
                     <div
                       className="h-full transition-all duration-150"
                       style={{
@@ -1686,7 +1708,7 @@ function GameViewport() {
                       }}
                     />
                   </div>
-                  <div className="mt-1 flex items-center justify-between text-[9px]">
+                  <div className="mt-[clamp(3px,0.7dvh,4px)] flex items-center justify-between text-[clamp(8.5px,1.05vw,10px)]">
                     <span className={hud.activeBoss.isBroken ? 'font-extrabold text-amber-300' : 'text-stone-400'}>
                       {hud.activeBoss.isBroken
                         ? `POISE BROKEN (${hud.activeBoss.breakRemainingSec.toFixed(1)}s)`
@@ -1696,7 +1718,7 @@ function GameViewport() {
                       {Math.round(hud.activeBoss.poise)}/{Math.round(hud.activeBoss.maxPoise)}
                     </span>
                   </div>
-                  <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full bg-stone-800">
+                  <div className="mt-0.5 h-[clamp(3px,0.8dvh,4px)] w-full overflow-hidden rounded-full bg-stone-800">
                     <div
                       className={`h-full transition-all duration-100 ${
                         hud.activeBoss.isBroken ? 'bg-amber-300' : 'bg-amber-500/80'
@@ -1710,17 +1732,17 @@ function GameViewport() {
               )}
             </div>
 
-            {/* Top-Right Consolidated 3-Target Utility Bar (Gear, Bounties, Pause) + Live Style Meter */}
-            <div className="flex flex-col items-end gap-1.5">
-              <div className="pointer-events-auto flex items-center justify-end gap-1.5">
+            {/* Top-Right Consolidated 3-Target Utility Bar + Live Style Meter (24% width band) */}
+            <div className="flex w-[clamp(132px,24vw,250px)] flex-col items-end gap-[clamp(4px,1dvh,6px)]">
+              <div className="pointer-events-auto flex items-center justify-end gap-[clamp(4px,0.7vw,8px)]">
                 {/* 1. Gear / Inventory */}
                 <button
                   type="button"
                   onClick={() => openMenu('character')}
                   aria-label="Gear & Inventory"
-                  className="relative flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border border-stone-700/85 bg-stone-950/92 px-2.5 text-xs font-bold text-stone-200 shadow-md hover:border-amber-400/60 hover:bg-stone-800 active:scale-95 whitespace-nowrap"
+                  className="relative flex min-h-[clamp(34px,9dvh,44px)] min-w-[clamp(34px,9dvh,44px)] items-center justify-center gap-1.5 rounded-xl border border-stone-700/85 bg-stone-950/92 px-[clamp(7px,1vw,12px)] text-[clamp(10px,1.3vw,12px)] font-bold text-stone-200 shadow-md hover:border-amber-400/60 hover:bg-stone-800 active:scale-95 whitespace-nowrap"
                 >
-                  <Backpack className="h-4 w-4 text-sky-300" />
+                  <Backpack className="h-[clamp(14px,1.8vw,16px)] w-[clamp(14px,1.8vw,16px)] text-sky-300" />
                   <span className="hidden md:inline">Gear</span>
                 </button>
 
@@ -1733,9 +1755,9 @@ function GameViewport() {
                     setBountyOpen(true);
                   }}
                   aria-label="Bounties & Quests"
-                  className="relative flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border border-amber-400/45 bg-stone-950/92 px-2.5 text-xs font-bold text-amber-200 shadow-md hover:border-amber-400 hover:bg-stone-800 active:scale-95 whitespace-nowrap"
+                  className="relative flex min-h-[clamp(34px,9dvh,44px)] min-w-[clamp(34px,9dvh,44px)] items-center justify-center gap-1.5 rounded-xl border border-amber-400/45 bg-stone-950/92 px-[clamp(7px,1vw,12px)] text-[clamp(10px,1.3vw,12px)] font-bold text-amber-200 shadow-md hover:border-amber-400 hover:bg-stone-800 active:scale-95 whitespace-nowrap"
                 >
-                  <Compass className="h-4 w-4 text-amber-300" />
+                  <Compass className="h-[clamp(14px,1.8vw,16px)] w-[clamp(14px,1.8vw,16px)] text-amber-300" />
                   <span className="hidden md:inline">Bounties</span>
                   {claimableOpCount > 0 && (
                     <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-emerald-400 px-1 font-mono-num text-[9px] font-extrabold text-stone-950">
@@ -1751,7 +1773,7 @@ function GameViewport() {
                     phase === 'paused' ? engineRef.current?.resumeGame() : engineRef.current?.pauseGame()
                   }
                   aria-label={phase === 'paused' ? 'Resume Game' : 'Pause & Settings'}
-                  className="relative flex h-11 w-11 items-center justify-center rounded-xl border border-stone-700/85 bg-stone-950/92 text-stone-200 shadow-md hover:bg-stone-800 active:scale-95"
+                  className="relative flex h-[clamp(34px,9dvh,44px)] w-[clamp(34px,9dvh,44px)] items-center justify-center rounded-xl border border-stone-700/85 bg-stone-950/92 text-stone-200 shadow-md hover:bg-stone-800 active:scale-95"
                 >
                   {phase === 'paused' ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
                 </button>
@@ -1761,11 +1783,11 @@ function GameViewport() {
               {phase === 'playing' && !inLobby && hud.combo > 0 && !anyModalOpen && (
                 <div
                   key={hud.combo}
-                  className="animate-combo-pop w-36 rounded-xl border border-amber-400/50 bg-stone-950/88 px-2.5 py-1.5 text-right shadow-lg"
+                  className="animate-combo-pop w-[clamp(106px,15.5vw,156px)] rounded-xl border border-amber-400/50 bg-stone-950/88 px-[clamp(7px,1vw,10px)] py-[clamp(4px,1dvh,6px)] text-right shadow-lg"
                 >
                   <div className="flex items-baseline justify-between gap-1.5">
                     <span
-                      className={`font-display text-lg font-black leading-none ${
+                      className={`font-display text-[clamp(14px,2vw,18px)] font-black leading-none ${
                         hud.comboRank === 'SSS'
                           ? 'text-amber-300'
                           : hud.comboRank === 'SS'
@@ -1779,7 +1801,7 @@ function GameViewport() {
                     >
                       {hud.comboRank}
                     </span>
-                    <div className="font-mono-num text-[10px] font-extrabold text-amber-200">
+                    <div className="font-mono-num truncate text-[clamp(9px,1.15vw,10.5px)] font-extrabold text-amber-200">
                       {hud.combo} HIT{hud.combo > 1 ? 'S' : ''} · {hud.comboMult.toFixed(1)}x
                     </div>
                   </div>
@@ -1794,10 +1816,10 @@ function GameViewport() {
             </div>
           </div>
 
-          {/* Bottom-Center Banner-Free 7-Sigil Bar / Overdrive Timer + Single-Line Health Bar */}
-          <div className="mx-auto flex w-[clamp(150px,30vw,280px)] flex-col gap-1 pb-0.5">
+          {/* Bottom-Center Banner-Free 7-Sigil Bar / Overdrive Timer + Single-Line Health Bar (30% center band) */}
+          <div className="mx-auto flex w-[clamp(150px,30vw,280px)] flex-col gap-[clamp(3px,0.8dvh,5px)] pb-0.5">
             <div
-              className="flex items-center justify-between text-[10px] font-bold leading-none"
+              className="flex items-center justify-between text-[clamp(9px,2.3dvh,11px)] font-bold leading-none"
               style={{ textShadow: '0 1px 3px rgba(0, 0, 0, 0.95)' }}
             >
               <span className="truncate text-stone-200">
@@ -1825,7 +1847,7 @@ function GameViewport() {
                 aria-valuenow={Math.round(hud.overdriveActiveSec * 10) / 10}
                 aria-valuemin={0}
                 aria-valuemax={OVERDRIVE_DURATION_SEC}
-                className="h-1.5 w-full overflow-hidden rounded-full bg-stone-950/60 shadow-[0_0_8px_rgba(251,191,36,0.45)]"
+                className="h-[clamp(4px,1.2dvh,6px)] w-full overflow-hidden rounded-full bg-stone-950/60 shadow-[0_0_8px_rgba(251,191,36,0.45)]"
               >
                 <div
                   className="h-full rounded-full bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 transition-[width] duration-100"
@@ -1839,14 +1861,14 @@ function GameViewport() {
                 aria-valuenow={Math.floor(hud.classGauge)}
                 aria-valuemin={0}
                 aria-valuemax={SIGIL_MAX_COUNT}
-                className="flex gap-1"
+                className="flex gap-[0.5vw]"
               >
                 {Array.from({ length: sigilPips }).map((_, i) => {
                   const lit = hud.classGauge >= i + 1;
                   return (
                     <span
                       key={i}
-                      className="h-1 flex-1 rounded-full transition-colors"
+                      className="h-[clamp(3px,0.9dvh,5px)] flex-1 rounded-full transition-colors"
                       style={{
                         backgroundColor: lit ? el.color : 'rgba(28, 25, 23, 0.55)',
                         boxShadow: lit ? `0 0 6px ${el.color}99` : '0 1px 2px rgba(0, 0, 0, 0.7)',
@@ -1862,7 +1884,7 @@ function GameViewport() {
               aria-valuenow={Math.ceil(hud.hp)}
               aria-valuemin={0}
               aria-valuemax={hud.maxHp}
-              className="h-[5px] w-full overflow-hidden rounded-full bg-stone-950/55 shadow-[0_1px_4px_rgba(0,0,0,0.85)]"
+              className="h-[clamp(4px,1.2dvh,6px)] w-full overflow-hidden rounded-full bg-stone-950/55 shadow-[0_1px_4px_rgba(0,0,0,0.85)]"
             >
               <div
                 className={`h-full rounded-full transition-all duration-150 ${hpColor}`}
@@ -2104,184 +2126,234 @@ function GameViewport() {
         />
       )}
 
-      {/* Pause Modal with Fused Settings Bar, Audio Sliders, Bounties & FPS Display */}
+      {/* Pause Modal with Viewport-Percentage Sizing & 2-Column Compact Audio Grid */}
       {phase === 'paused' && !anyModalOpen && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-stone-950/78 modal-safe-inset">
-          <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-stone-700 bg-stone-950/96 p-5 sm:p-6 text-center shadow-2xl">
+          <div className="max-h-[88dvh] w-[min(68vw,460px)] max-w-[92vw] overflow-y-auto rounded-2xl border border-stone-700 bg-stone-950/96 p-[clamp(12px,2.8dvh,22px)] text-center shadow-2xl">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-xl font-bold text-stone-50 sm:text-2xl">Game Paused</h2>
-              <span className="rounded-md border border-stone-700 bg-stone-900 px-2 py-0.5 font-mono-num text-[11px] font-bold text-emerald-300">
+              <h2 className="font-display text-[clamp(1rem,4dvh,1.5rem)] font-bold text-stone-50">Game Paused</h2>
+              <span className="rounded-md border border-stone-700 bg-stone-900 px-2 py-0.5 font-mono-num text-[clamp(9.5px,2.2dvh,11px)] font-bold text-emerald-300">
                 {hud.fps} FPS
               </span>
             </div>
-            <p className="mt-1 text-left font-mono-num text-xs text-stone-400">
+            <p className="mt-0.5 text-left font-mono-num text-[clamp(10px,2.3dvh,12px)] text-stone-400">
               Wave {hud.wave} · {hud.kills} Kills · {rpg.apoShards} Shards · {rpg.bankedExp.toLocaleString()} EXP
             </p>
 
-            {/* Fused Settings Bar inside Pause Banner with Real Volume Sliders */}
-            <div className="my-3.5 rounded-xl border border-stone-800 bg-stone-900/90 p-3 space-y-2.5 text-left">
-              <div className="text-[10px] font-bold tracking-wider text-stone-400 uppercase">
+            {/* Fused Settings Bar inside Pause Banner (2 columns on landscape mobile for zero vertical crowding) */}
+            <div className="my-[clamp(8px,2dvh,14px)] rounded-xl border border-stone-800 bg-stone-900/90 p-[clamp(8px,2dvh,12px)] text-left">
+              <div className="mb-[clamp(4px,1.2dvh,8px)] text-[clamp(9px,2dvh,10px)] font-bold tracking-wider text-stone-400 uppercase">
                 Quick Settings &amp; Audio
               </div>
 
-              {/* SFX Audio Slider */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="flex items-center gap-1.5 text-stone-300 font-semibold">
-                    {hud.isMuted || hud.sfxVolume <= 0.01 ? (
-                      <VolumeX className="h-3.5 w-3.5 text-red-400" />
-                    ) : (
-                      <Volume2 className="h-3.5 w-3.5 text-sky-400" />
-                    )}
-                    <span>Sound Effects (SFX)</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => engineRef.current?.toggleMute()}
-                    className="min-h-[28px] px-1.5 text-[11px] font-bold text-sky-400 hover:underline"
-                  >
-                    {hud.isMuted ? 'Unmute' : 'Mute'}
-                  </button>
+              <div className="grid grid-cols-1 gap-x-[2vw] gap-y-[clamp(6px,1.4dvh,10px)] sm:grid-cols-2">
+                {/* SFX Audio Slider */}
+                <div className="space-y-0.5">
+                  <div className="flex items-center justify-between text-[clamp(10px,2.3dvh,12px)]">
+                    <span className="flex items-center gap-1 text-stone-300 font-semibold">
+                      {hud.isMuted || hud.sfxVolume <= 0.01 ? (
+                        <VolumeX className="h-3.5 w-3.5 text-red-400" />
+                      ) : (
+                        <Volume2 className="h-3.5 w-3.5 text-sky-400" />
+                      )}
+                      <span>SFX</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.toggleMute()}
+                      className="px-1 text-[clamp(9.5px,2.1dvh,11px)] font-bold text-sky-400 hover:underline"
+                    >
+                      {hud.isMuted ? 'Unmute' : 'Mute'}
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.05"
+                      value={hud.sfxVolume}
+                      onChange={(e) => engineRef.current?.setSfxVolume(parseFloat(e.target.value))}
+                      className="h-2 w-full cursor-pointer accent-sky-400 rounded-lg bg-stone-800"
+                    />
+                    <span className="font-mono-num w-8 text-right text-[clamp(9.5px,2.1dvh,11px)] text-stone-300">
+                      {Math.round(hud.sfxVolume * 100)}%
+                    </span>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
+
+                {/* Music Audio Slider */}
+                <div className="space-y-0.5">
+                  <div className="flex items-center justify-between text-[clamp(10px,2.3dvh,12px)]">
+                    <span className="flex items-center gap-1 text-stone-300 font-semibold">
+                      <Music className="h-3.5 w-3.5 text-amber-400" />
+                      <span>Music</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.toggleMusicMute()}
+                      className="px-1 text-[clamp(9.5px,2.1dvh,11px)] font-bold text-amber-400 hover:underline"
+                    >
+                      {hud.isMusicMuted ? 'Unmute' : 'Mute'}
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.05"
+                      value={hud.musicVolume}
+                      onChange={(e) => engineRef.current?.setMusicVolume(parseFloat(e.target.value))}
+                      className="h-2 w-full cursor-pointer accent-amber-400 rounded-lg bg-stone-800"
+                    />
+                    <span className="font-mono-num w-8 text-right text-[clamp(9.5px,2.1dvh,11px)] text-stone-300">
+                      {Math.round(hud.musicVolume * 100)}%
+                    </span>
+                  </div>
+                </div>
+
+                {/* Camera Zoom Slider */}
+                <div className="space-y-0.5">
+                  <div className="flex items-center justify-between text-[clamp(10px,2.3dvh,12px)]">
+                    <span className="flex items-center gap-1 text-stone-300 font-semibold">
+                      <ZoomIn className="h-3.5 w-3.5 text-amber-300" />
+                      <span>Camera Zoom</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.resetZoom()}
+                      className="px-1 text-[clamp(9.5px,2.1dvh,11px)] font-bold text-amber-300 hover:underline"
+                    >
+                      Reset
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="range"
+                      min={MIN_ZOOM}
+                      max={MAX_ZOOM}
+                      step="0.05"
+                      value={hud.zoom}
+                      onChange={(e) => engineRef.current?.setZoom(parseFloat(e.target.value))}
+                      className="h-2 w-full cursor-pointer accent-amber-400 rounded-lg bg-stone-800"
+                    />
+                    <span className="font-mono-num w-9 text-right text-[clamp(9.5px,2.1dvh,11px)] text-stone-300">
+                      {hud.zoom.toFixed(2)}x
+                    </span>
+                  </div>
+                </div>
+
+                {/* Screen Shake Slider */}
+                <div className="space-y-0.5">
+                  <div className="flex items-center justify-between text-[clamp(10px,2.3dvh,12px)]">
+                    <span className="text-stone-300 font-semibold">Screen Shake</span>
+                    <span className="font-mono-num text-[clamp(9.5px,2.1dvh,11px)] font-bold text-amber-300">
+                      {Math.round(accessibility.shakeStrength * 100)}%
+                    </span>
+                  </div>
                   <input
                     type="range"
                     min="0"
                     max="1"
-                    step="0.05"
-                    value={hud.sfxVolume}
-                    onChange={(e) => engineRef.current?.setSfxVolume(parseFloat(e.target.value))}
-                    className="h-2.5 w-full cursor-pointer accent-sky-400 rounded-lg bg-stone-800"
+                    step="0.1"
+                    value={accessibility.shakeStrength}
+                    onChange={(e) =>
+                      setAccessibility((prev) => ({
+                        ...prev,
+                        shakeStrength: parseFloat(e.target.value),
+                      }))
+                    }
+                    className="h-2 w-full cursor-pointer accent-amber-400 rounded-lg bg-stone-800"
                   />
-                  <span className="font-mono-num text-[11px] text-stone-300 w-9 text-right">
-                    {Math.round(hud.sfxVolume * 100)}%
-                  </span>
                 </div>
-              </div>
 
-              {/* Music Audio Slider */}
-              <div className="space-y-1 border-t border-stone-800 pt-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="flex items-center gap-1.5 text-stone-300 font-semibold">
-                    <Music className="h-3.5 w-3.5 text-amber-400" />
-                    <span>Background Music</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => engineRef.current?.toggleMusicMute()}
-                    className="min-h-[28px] px-1.5 text-[11px] font-bold text-amber-400 hover:underline"
-                  >
-                    {hud.isMusicMuted ? 'Unmute' : 'Mute'}
-                  </button>
-                </div>
-                <div className="flex items-center gap-2">
+                {/* Bloom Strength Slider */}
+                <div className="space-y-0.5">
+                  <div className="flex items-center justify-between text-[clamp(10px,2.3dvh,12px)]">
+                    <span className="text-stone-300 font-semibold">Bloom Strength</span>
+                    <span className="font-mono-num text-[clamp(9.5px,2.1dvh,11px)] font-bold text-amber-300">
+                      {Math.round((accessibility.bloomStrength ?? 1.0) * 100)}%
+                    </span>
+                  </div>
                   <input
                     type="range"
                     min="0"
-                    max="1"
-                    step="0.05"
-                    value={hud.musicVolume}
-                    onChange={(e) => engineRef.current?.setMusicVolume(parseFloat(e.target.value))}
-                    className="h-2.5 w-full cursor-pointer accent-amber-400 rounded-lg bg-stone-800"
+                    max="2"
+                    step="0.1"
+                    value={accessibility.bloomStrength ?? 1.0}
+                    onChange={(e) =>
+                      setAccessibility((prev) => ({
+                        ...prev,
+                        bloomStrength: parseFloat(e.target.value),
+                      }))
+                    }
+                    className="h-2 w-full cursor-pointer accent-amber-400 rounded-lg bg-stone-800"
                   />
-                  <span className="font-mono-num text-[11px] text-stone-300 w-9 text-right">
-                    {Math.round(hud.musicVolume * 100)}%
-                  </span>
                 </div>
-              </div>
 
-              {/* Camera Zoom Slider (Moved into Pause Banner) */}
-              <div className="space-y-1 border-t border-stone-800 pt-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="flex items-center gap-1.5 text-stone-300 font-semibold">
-                    <ZoomIn className="h-3.5 w-3.5 text-amber-300" />
-                    <span>Camera Zoom</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => engineRef.current?.resetZoom()}
-                    className="min-h-[28px] px-1.5 text-[11px] font-bold text-amber-300 hover:underline"
-                  >
-                    Reset
-                  </button>
-                </div>
-                <div className="flex items-center gap-2">
+                {/* Bloom Radius Slider */}
+                <div className="space-y-0.5">
+                  <div className="flex items-center justify-between text-[clamp(10px,2.3dvh,12px)]">
+                    <span className="text-stone-300 font-semibold">Bloom Radius</span>
+                    <span className="font-mono-num text-[clamp(9.5px,2.1dvh,11px)] font-bold text-amber-300">
+                      {Math.round((accessibility.bloomRadius ?? 1.0) * 100)}%
+                    </span>
+                  </div>
                   <input
                     type="range"
-                    min={MIN_ZOOM}
-                    max={MAX_ZOOM}
-                    step="0.05"
-                    value={hud.zoom}
-                    onChange={(e) => engineRef.current?.setZoom(parseFloat(e.target.value))}
-                    className="h-2.5 w-full cursor-pointer accent-amber-400 rounded-lg bg-stone-800"
+                    min="0.1"
+                    max="2"
+                    step="0.1"
+                    value={accessibility.bloomRadius ?? 1.0}
+                    onChange={(e) =>
+                      setAccessibility((prev) => ({
+                        ...prev,
+                        bloomRadius: parseFloat(e.target.value),
+                      }))
+                    }
+                    className="h-2 w-full cursor-pointer accent-amber-400 rounded-lg bg-stone-800"
                   />
-                  <span className="font-mono-num text-[11px] text-stone-300 w-10 text-right">
-                    {hud.zoom.toFixed(2)}x
-                  </span>
                 </div>
-              </div>
-
-              {/* Screen Shake Slider */}
-              <div className="space-y-1 border-t border-stone-800 pt-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-stone-300 font-semibold">Screen Shake Intensity</span>
-                  <span className="font-mono-num text-xs font-bold text-amber-300">
-                    {Math.round(accessibility.shakeStrength * 100)}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.1"
-                  value={accessibility.shakeStrength}
-                  onChange={(e) =>
-                    setAccessibility((prev) => ({
-                      ...prev,
-                      shakeStrength: parseFloat(e.target.value),
-                    }))
-                  }
-                  className="h-2.5 w-full cursor-pointer accent-amber-400 rounded-lg bg-stone-800"
-                />
               </div>
             </div>
 
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-[clamp(6px,1.5dvh,8px)]">
               <button
                 type="button"
                 onClick={() => engineRef.current?.resumeGame()}
-                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-5 py-2.5 font-display text-sm font-bold text-stone-950 active:scale-95 shadow-lg"
+                className="flex min-h-[clamp(36px,9dvh,44px)] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-1.5 font-display text-[clamp(11px,2.6dvh,14px)] font-bold text-stone-950 active:scale-95 shadow-lg"
               >
                 <Play className="h-4 w-4 fill-current" />
                 <span>Resume Game</span>
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  engineRef.current?.resumeGame();
-                  openMenu('settings');
-                }}
-                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 font-display text-xs font-semibold text-stone-200 hover:bg-stone-800 active:scale-95"
-              >
-                <Settings className="h-4 w-4" />
-                <span>Cloud &amp; More Settings</span>
-              </button>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-[1.2vw]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    engineRef.current?.resumeGame();
+                    openMenu('settings');
+                  }}
+                  className="flex min-h-[clamp(34px,8.5dvh,42px)] items-center justify-center gap-1 rounded-xl border border-stone-700 bg-stone-900 px-2 py-1 font-display text-[clamp(9.5px,2.2dvh,12px)] font-semibold text-stone-200 hover:bg-stone-800 active:scale-95"
+                >
+                  <Settings className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Settings</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => engineRef.current?.restartGame()}
-                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 font-display text-xs font-semibold text-stone-200 hover:bg-stone-800 active:scale-95"
+                  className="flex min-h-[clamp(34px,8.5dvh,42px)] items-center justify-center gap-1 rounded-xl border border-stone-700 bg-stone-900 px-2 py-1 font-display text-[clamp(9.5px,2.2dvh,12px)] font-semibold text-stone-200 hover:bg-stone-800 active:scale-95"
                 >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  <span>Restart Wave 1</span>
+                  <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Restart W1</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => engineRef.current?.returnToCharacterSelect()}
-                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 font-display text-xs font-semibold text-amber-300 hover:bg-stone-800 active:scale-95"
+                  className="flex min-h-[clamp(34px,8.5dvh,42px)] items-center justify-center gap-1 rounded-xl border border-stone-700 bg-stone-900 px-2 py-1 font-display text-[clamp(9.5px,2.2dvh,12px)] font-semibold text-amber-300 hover:bg-stone-800 active:scale-95"
                 >
-                  <Users className="h-3.5 w-3.5" />
-                  <span>Characters</span>
+                  <Users className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Heroes</span>
                 </button>
               </div>
             </div>
@@ -2289,57 +2361,59 @@ function GameViewport() {
         </div>
       )}
 
-      {/* Game Over Modal — Allows Retreating to Park Fountain keeping EXP & Apo Shards */}
+      {/* Game Over Modal — Viewport-percentage sizing so all stats & actions fit cleanly inside mobile landscape */}
       {phase === 'gameover' && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-stone-950/84 modal-safe-inset">
-          <div className="max-h-[92dvh] w-full max-w-sm overflow-y-auto rounded-2xl border border-red-500/40 bg-stone-950/96 p-6 text-center shadow-2xl">
-            <h2 className="font-display text-balance text-2xl font-extrabold text-red-400 sm:text-3xl">
+          <div className="max-h-[88dvh] w-[min(90vw,380px)] overflow-y-auto rounded-2xl border border-red-500/40 bg-stone-950/96 p-[clamp(12px,3dvh,24px)] text-center shadow-2xl">
+            <h2 className="font-display text-balance text-[clamp(1.15rem,4.8dvh,1.875rem)] leading-tight font-extrabold text-red-400">
               Fallen in Combat
             </h2>
-            <p className="mt-2 text-xs text-stone-300">
+            <p className="mt-[clamp(4px,1.2dvh,8px)] text-[clamp(10px,2.5dvh,12px)] leading-snug text-stone-300">
               Your banked EXP ({rpg.bankedExp.toLocaleString()}) and Apo Shards ({rpg.apoShards}) are preserved. Empower at the Spring Water Sanctuary before your next deployment.
             </p>
 
-            <div className="mt-5 grid grid-cols-3 gap-2 rounded-xl border border-stone-800 bg-stone-900/90 p-3">
+            <div className="mt-[clamp(8px,2.2dvh,18px)] grid grid-cols-3 gap-[1.5vw] rounded-xl border border-stone-800 bg-stone-900/90 p-[clamp(8px,2dvh,12px)]">
               <div>
-                <div className="text-[11px] text-stone-400">Kills</div>
-                <div className="font-mono-num mt-0.5 text-lg font-bold text-stone-50">{hud.kills}</div>
+                <div className="text-[clamp(9px,2.2dvh,11px)] text-stone-400">Kills</div>
+                <div className="font-mono-num mt-0.5 text-[clamp(14px,3.8dvh,18px)] font-bold text-stone-50">{hud.kills}</div>
               </div>
               <div>
-                <div className="text-[11px] text-stone-400">Wave</div>
-                <div className="font-mono-num mt-0.5 text-lg font-bold text-amber-400">{hud.wave}</div>
+                <div className="text-[clamp(9px,2.2dvh,11px)] text-stone-400">Wave</div>
+                <div className="font-mono-num mt-0.5 text-[clamp(14px,3.8dvh,18px)] font-bold text-amber-400">{hud.wave}</div>
               </div>
               <div>
-                <div className="text-[11px] text-stone-400">Shards</div>
-                <div className="font-mono-num mt-0.5 text-lg font-bold text-cyan-300">{rpg.apoShards}</div>
+                <div className="text-[clamp(9px,2.2dvh,11px)] text-stone-400">Shards</div>
+                <div className="font-mono-num mt-0.5 text-[clamp(14px,3.8dvh,18px)] font-bold text-cyan-300">{rpg.apoShards}</div>
               </div>
             </div>
 
-            <div className="mt-6 flex flex-col gap-2.5">
+            <div className="mt-[clamp(10px,2.4dvh,20px)] flex flex-col gap-[clamp(6px,1.6dvh,10px)]">
               <button
                 type="button"
                 onClick={() => engineRef.current?.reviveAtParkLobby()}
-                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-sky-400 px-6 py-3.5 font-display text-sm font-extrabold text-stone-950 shadow-lg transition hover:bg-sky-300 active:scale-95"
+                className="flex min-h-[clamp(36px,9.5dvh,46px)] w-full items-center justify-center gap-2 rounded-xl bg-sky-400 px-4 py-[clamp(6px,1.6dvh,12px)] font-display text-[clamp(11px,2.6dvh,14px)] font-extrabold text-stone-950 shadow-lg transition hover:bg-sky-300 active:scale-95"
               >
-                <Droplets className="h-4 w-4" />
+                <Droplets className="h-4 w-4 shrink-0" />
                 <span>Retreat to Sanctuary</span>
               </button>
-              <button
-                type="button"
-                onClick={() => engineRef.current?.restartGame()}
-                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-5 py-2.5 font-display text-xs font-bold text-stone-950 hover:bg-amber-400 active:scale-95"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>Fresh Wave 1 Run</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => engineRef.current?.returnToCharacterSelect()}
-                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-stone-700 bg-stone-900 px-5 py-2.5 font-display text-xs font-semibold text-stone-200 hover:bg-stone-800"
-              >
-                <Users className="h-3.5 w-3.5" />
-                <span>Character Selection</span>
-              </button>
+              <div className="grid grid-cols-2 gap-[1.5vw]">
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.restartGame()}
+                  className="flex min-h-[clamp(34px,8.5dvh,44px)] items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-2.5 py-[clamp(5px,1.4dvh,10px)] font-display text-[clamp(10px,2.3dvh,12px)] font-bold text-stone-950 hover:bg-amber-400 active:scale-95"
+                >
+                  <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Fresh Wave 1</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.returnToCharacterSelect()}
+                  className="flex min-h-[clamp(34px,8.5dvh,44px)] items-center justify-center gap-1.5 rounded-xl border border-stone-700 bg-stone-900 px-2.5 py-[clamp(5px,1.4dvh,10px)] font-display text-[clamp(10px,2.3dvh,12px)] font-semibold text-stone-200 hover:bg-stone-800 active:scale-95"
+                >
+                  <Users className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Characters</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -123,8 +123,8 @@ export const PvPWagerModal: React.FC<WagerModalProps> = ({
   // Phase 1: Invitation popup
   if (session.phase === 'invited') {
     return (
-      <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4">
-        <div className="w-full max-w-sm rounded-xl border border-rose-500/70 bg-slate-950 p-5 shadow-2xl">
+      <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/65 modal-safe-inset">
+        <div className="max-h-[88dvh] w-[min(86vw,380px)] overflow-y-auto rounded-xl border border-rose-500/70 bg-slate-950 p-[clamp(12px,3dvh,20px)] shadow-2xl">
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-2 text-sm font-black uppercase tracking-wider text-rose-400">
               <Swords className="h-4 w-4" /> 1v1 Betting PvP Challenge
@@ -182,8 +182,8 @@ export const PvPWagerModal: React.FC<WagerModalProps> = ({
       session.challengerWager && session.targetWager && session.valueDisparityRatio >= 1.5;
 
     return (
-      <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3">
-        <div className="flex max-h-[92vh] w-full max-w-2xl flex-col rounded-xl border border-amber-500/70 bg-slate-950 p-4 shadow-2xl">
+      <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/75 modal-safe-inset">
+        <div className="flex max-h-[88dvh] w-[min(90vw,42rem)] flex-col overflow-y-auto rounded-xl border border-amber-500/70 bg-slate-950 p-[clamp(10px,2.4dvh,16px)] shadow-2xl">
           <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
             <div>
               <h2 className="flex items-center gap-2 text-sm font-black uppercase tracking-wider text-amber-300">
@@ -226,7 +226,7 @@ export const PvPWagerModal: React.FC<WagerModalProps> = ({
             </span>
           </div>
 
-          <div className="mt-1.5 grid max-h-56 grid-cols-1 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
+          <div className="mt-1.5 grid max-h-[30dvh] grid-cols-1 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
             {inventoryEntries.map(({ item, value, check }) => {
               const selected = myWager?.id === item.id;
               return (
@@ -316,7 +316,7 @@ export const PvPArenaHUD: React.FC<ArenaHudProps> = ({ session, selfUid }) => {
   return (
     <div className="pointer-events-none fixed inset-0 z-30">
       {/* Top 1v1 Head-to-Head Bar */}
-      <div className="mx-auto mt-3 flex max-w-2xl items-center gap-3 px-3">
+      <div className="mx-auto mt-[clamp(6px,1.6dvh,12px)] flex w-[min(82vw,680px)] items-center gap-[1.5vw]">
         <div className="flex-1 rounded-lg border border-cyan-500/60 bg-slate-950/90 p-2">
           <div className="flex justify-between text-xs font-black text-cyan-300">
             <span className="truncate">{me?.username ?? 'You'}</span>
@@ -421,9 +421,9 @@ export const PvPMatchResultsModal: React.FC<ResultsModalProps> = ({
       : 'Combat Knockout (0 HP)';
 
   return (
-    <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+    <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/75 modal-safe-inset">
       <div
-        className={`w-full max-w-md rounded-xl border-2 bg-slate-950 p-5 shadow-2xl ${
+        className={`max-h-[88dvh] w-[min(86vw,420px)] overflow-y-auto rounded-xl border-2 bg-slate-950 p-[clamp(12px,2.8dvh,20px)] shadow-2xl ${
           isWinner ? 'border-amber-400' : 'border-rose-600'
         }`}
       >

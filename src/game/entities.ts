@@ -10,7 +10,8 @@ import {
   HumanoidBoneName,
 } from './characterRig';
 import { CharacterMatBucket, CharacterTopologyBuilder } from './characterTopology';
-import { ENEMY_TIER_MODS, EnemyTier, getGroundElevation, ZombieKind } from './constants';
+import { ENEMY_TIER_MODS, EnemyTier, getGroundElevation, RENDER_LAYERS, ZombieKind } from './constants';
+import { setHierarchyLayer } from './layerBloomPass';
 import { ElementType, ServantClass } from './loadout';
 import { colorizeGeometry, MaterialPalette, ResourceRegistry } from './materials';
 import {
@@ -22,6 +23,7 @@ import { wasmKernels } from './wasmKernels';
 
 export interface PlayerRig {
   group: THREE.Group;
+  charLight: THREE.PointLight;
   slashMesh: THREE.Mesh;
   slashMat: THREE.ShaderMaterial;
   slashCoreMat: THREE.MeshBasicMaterial;
@@ -32,6 +34,7 @@ export interface PlayerRig {
   triangleCount: number;
   classTriangleCounts: Record<ServantClass, number>;
   setWeaponClass: (cls: ServantClass, elementHex: number, element?: ElementType) => void;
+  setGlowEnabled: (enabled: boolean) => void;
   playAttackClip: (clipName: string, durationSec?: number) => void;
   playSkillClip: (slot: 'skill1' | 'skill2') => void;
   playHitReact: () => void;
@@ -196,8 +199,22 @@ export function createPlayerRig(palette: MaterialPalette, registry: ResourceRegi
   shadow.position.y = 0.025;
   group.add(shadow);
 
+  // Dedicated real PointLight: actively casts rich saturated colored light onto the ground and scene
+  // Modern Three.js physically correct decay=2: high intensity (28) and distance (14) with castShadow=false prevents self-shadowing
+  const charLight = new THREE.PointLight(0xff5a36, 0, 14, 2.0);
+  charLight.position.set(0, 1.45, 0.15);
+  charLight.castShadow = false;
+  charLight.visible = false;
+  group.add(charLight);
+
   const elementalTrimMat = registry.trackMat(
-    new THREE.MeshBasicMaterial({ color: 0xff5a36, toneMapped: false })
+    new THREE.MeshStandardMaterial({
+      color: 0xff5a36,
+      emissive: 0xff5a36,
+      emissiveIntensity: 0,
+      roughness: 0.15,
+      metalness: 0.1,
+    })
   );
 
   const WORLD_RIG_SCALE = 1.42;
@@ -875,6 +892,7 @@ export function createPlayerRig(palette: MaterialPalette, registry: ResourceRegi
 
   const elementalAuraGroup = new THREE.Group();
   elementalAuraGroup.position.y = 1.38;
+  elementalAuraGroup.visible = false;
   const elementOrbMeshes: THREE.Mesh[] = [];
   for (let i = 0; i < 3; i++) {
     const orb = new THREE.Mesh(registry.trackGeo(new THREE.SphereGeometry(0.11, 14, 10)), elementalTrimMat);
@@ -885,9 +903,11 @@ export function createPlayerRig(palette: MaterialPalette, registry: ResourceRegi
   }
 
   let activeClass: ServantClass = 'saber';
+  let glowEnabled = false;
 
   const result: PlayerRig = {
     group,
+    charLight,
     slashMesh: null as unknown as THREE.Mesh,
     slashMat: null as unknown as THREE.ShaderMaterial,
     slashCoreMat: null as unknown as THREE.MeshBasicMaterial,
@@ -897,10 +917,23 @@ export function createPlayerRig(palette: MaterialPalette, registry: ResourceRegi
     bodyParts,
     triangleCount: classBundles.saber.triangleCount,
     classTriangleCounts,
+    setGlowEnabled: (enabled: boolean) => {
+      if (glowEnabled === enabled) return;
+      glowEnabled = enabled;
+      charLight.visible = enabled;
+      charLight.intensity = enabled ? (activeClass === 'berserker' ? 36 : 28) : 0;
+      elementalTrimMat.emissiveIntensity = enabled ? 3.8 : 0;
+      elementalAuraGroup.visible = enabled;
+    },
     setWeaponClass: (cls: ServantClass, elementHex: number, element?: ElementType) => {
       activeClass = cls;
       elementalTrimMat.color.setHex(elementHex);
+      elementalTrimMat.emissive.setHex(elementHex);
       palette.characterUniforms.uRimColor.value.setHex(elementHex);
+      charLight.color.setHex(elementHex);
+      charLight.visible = glowEnabled;
+      charLight.intensity = glowEnabled ? (cls === 'berserker' ? 36 : 28) : 0;
+      charLight.distance = 14;
       result.triangleCount = classTriangleCounts[cls];
 
       for (const [key, bundle] of Object.entries(classBundles)) {
@@ -945,6 +978,12 @@ export function createPlayerRig(palette: MaterialPalette, registry: ResourceRegi
     },
     updateAnimation: (dt: number, planarSpeed: number, isDashing: boolean, yawDeltaRad = 0) => {
       classBundles[activeClass].animator.update(dt, planarSpeed, isDashing, yawDeltaRad);
+      if (glowEnabled) {
+        const targetIntensity = isDashing ? 38 : (activeClass === 'berserker' ? 36 : 28);
+        charLight.intensity = THREE.MathUtils.damp(charLight.intensity, targetIntensity, 8.0, dt);
+      } else if (charLight.intensity !== 0) {
+        charLight.intensity = 0;
+      }
     },
   };
 
@@ -990,6 +1029,15 @@ export function createPlayerRig(palette: MaterialPalette, registry: ResourceRegi
   battleAuraMesh.position.y = 0.08;
   battleAuraMesh.renderOrder = 5;
   battleAuraMesh.visible = false;
+
+  // Tag character bodies with CHARACTERS layer and combat FX with ATTACK_FX layer
+  for (const cls of Object.keys(classBundles) as ServantClass[]) {
+    setHierarchyLayer(classBundles[cls].rig.root, RENDER_LAYERS.CHARACTERS);
+  }
+  setHierarchyLayer(charLight, RENDER_LAYERS.CHARACTERS);
+  setHierarchyLayer(slashMesh, RENDER_LAYERS.ATTACK_FX);
+  setHierarchyLayer(battleAuraMesh, RENDER_LAYERS.ATTACK_FX);
+  setHierarchyLayer(elementalAuraGroup, RENDER_LAYERS.ATTACK_FX);
 
   group.add(slashMesh, battleAuraMesh, elementalAuraGroup);
 
@@ -1329,6 +1377,7 @@ export interface ZombieEntity {
   accent: THREE.Mesh;
   eliteCrown?: THREE.Group;
   eliteCrownGem?: THREE.Mesh;
+  eliteLight?: THREE.PointLight;
   telegraphRing: THREE.Mesh | null;
   staggerHalo: THREE.Mesh;
   flashMeshes: Array<{ mesh: THREE.Mesh; defaultMat: THREE.Material }>;
@@ -1383,7 +1432,7 @@ interface EntitySharedCache {
   orbGeoSm: THREE.BufferGeometry;
   orbGeoLg: THREE.BufferGeometry;
   orbRingGeo: THREE.BufferGeometry;
-  orbCrystalMats: Record<'low' | 'mid' | 'high', THREE.MeshBasicMaterial>;
+  orbCrystalMats: Record<'low' | 'mid' | 'high', THREE.MeshStandardMaterial>;
   orbRingMats: Record<'high' | 'std', THREE.MeshBasicMaterial>;
   projArrowGeo: THREE.BufferGeometry;
   projOrbGeo: THREE.BufferGeometry;
@@ -1393,15 +1442,15 @@ interface EntitySharedCache {
   projCoreMat: THREE.MeshBasicMaterial;
   bilePoolGeo: THREE.BufferGeometry;
   bilePoolMat: THREE.MeshBasicMaterial;
-  projMats: Map<number, THREE.MeshBasicMaterial>;
+  projMats: Map<number, THREE.MeshStandardMaterial>;
 }
 
 const entityCacheMap = new WeakMap<ResourceRegistry, EntitySharedCache>();
 
 function getEntityCache(registry: ResourceRegistry): EntitySharedCache {
-  let c = entityCacheMap.get(registry);
-  if (c) return c;
-  c = {
+  const cached = entityCacheMap.get(registry);
+  if (cached) return cached;
+  const c: EntitySharedCache = {
     huskRingMat: registry.trackMat(
       new THREE.MeshBasicMaterial({
         color: 0xef4444,
@@ -1478,9 +1527,9 @@ function getEntityCache(registry: ResourceRegistry): EntitySharedCache {
     orbGeoLg: registry.trackGeo(new THREE.SphereGeometry(0.32, 14, 10)),
     orbRingGeo: registry.trackGeo(new THREE.RingGeometry(0.3, 0.48, 24).rotateX(-Math.PI / 2)),
     orbCrystalMats: {
-      high: registry.trackMat(new THREE.MeshBasicMaterial({ color: 0xfacc15 })),
-      mid: registry.trackMat(new THREE.MeshBasicMaterial({ color: 0x38bdf8 })),
-      low: registry.trackMat(new THREE.MeshBasicMaterial({ color: 0xc084fc })),
+      high: registry.trackMat(new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xfacc15, emissiveIntensity: 1.6, roughness: 0.2, toneMapped: false })),
+      mid: registry.trackMat(new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 1.6, roughness: 0.2, toneMapped: false })),
+      low: registry.trackMat(new THREE.MeshStandardMaterial({ color: 0xc084fc, emissive: 0xc084fc, emissiveIntensity: 1.6, roughness: 0.2, toneMapped: false })),
     },
     orbRingMats: {
       high: registry.trackMat(
@@ -1529,7 +1578,7 @@ function getEntityCache(registry: ResourceRegistry): EntitySharedCache {
         depthWrite: false,
       })
     ),
-    projMats: new Map<number, THREE.MeshBasicMaterial>(),
+    projMats: new Map<number, THREE.MeshStandardMaterial>(),
   };
   entityCacheMap.set(registry, c);
   return c;
@@ -1665,21 +1714,35 @@ export function createZombieEntity(
 
   let eliteCrown: THREE.Group | undefined;
   let eliteCrownGem: THREE.Mesh | undefined;
+  let eliteLight: THREE.PointLight | undefined;
   if (eliteElement && elementHex !== undefined) {
     eliteCrown = new THREE.Group();
     eliteCrown.position.set(0, headY + (isBoss ? 0.82 : 0.62), 0);
-    let elMat = cache.projMats.get(elementHex);
-    if (!elMat) {
-      elMat = registry.trackMat(new THREE.MeshBasicMaterial({ color: elementHex }));
-      cache.projMats.set(elementHex, elMat);
-    }
+    const elMat = getProjectileMat(cache, elementHex, registry);
     const halo = new THREE.Mesh(cache.eliteCrownGeo, cache.goldCrownMat);
     eliteCrownGem = new THREE.Mesh(cache.orbGeoSm, elMat);
     eliteCrownGem.position.y = 0.22;
     eliteCrown.add(halo, eliteCrownGem);
     if (isBoss) eliteCrown.scale.setScalar(1.35);
+    setHierarchyLayer(eliteCrown, RENDER_LAYERS.ATTACK_FX);
     group.add(eliteCrown);
+
+    // Dynamic real PointLight on elite and boss enemies casting elemental light on surroundings
+    eliteLight = new THREE.PointLight(elementHex, isBoss ? 32 : 18, isBoss ? 15 : 9, 2.0);
+    eliteLight.position.set(0, headY + 0.25, 0.2);
+    eliteLight.castShadow = false;
+    setHierarchyLayer(eliteLight, RENDER_LAYERS.CHARACTERS);
+    group.add(eliteLight);
   }
+
+  setHierarchyLayer(leftLeg, RENDER_LAYERS.CHARACTERS);
+  setHierarchyLayer(rightLeg, RENDER_LAYERS.CHARACTERS);
+  setHierarchyLayer(torso, RENDER_LAYERS.CHARACTERS);
+  setHierarchyLayer(leftArm, RENDER_LAYERS.CHARACTERS);
+  setHierarchyLayer(rightArm, RENDER_LAYERS.CHARACTERS);
+  setHierarchyLayer(head, RENDER_LAYERS.CHARACTERS);
+  setHierarchyLayer(accent, RENDER_LAYERS.CHARACTERS);
+  setHierarchyLayer(staggerHalo, RENDER_LAYERS.ATTACK_FX);
 
   group.add(leftLeg, rightLeg, torso, leftArm, rightArm, head, accent);
   group.scale.setScalar(baseScale);
@@ -1727,6 +1790,7 @@ export function createZombieEntity(
     accent,
     eliteCrown,
     eliteCrownGem,
+    eliteLight,
     telegraphRing,
     staggerHalo,
     flashMeshes: [
@@ -1830,11 +1894,7 @@ export function reconfigureZombieEntity(
   z.head.rotation.set(0, 0, 0);
 
   if (eliteElement && elementHex !== undefined) {
-    let elMat = cache.projMats.get(elementHex);
-    if (!elMat) {
-      elMat = registry.trackMat(new THREE.MeshBasicMaterial({ color: elementHex }));
-      cache.projMats.set(elementHex, elMat);
-    }
+    const elMat = getProjectileMat(cache, elementHex, registry);
     if (!z.eliteCrown) {
       const crown = new THREE.Group();
       crown.position.set(0, headY + (isBoss ? 0.82 : 0.62), 0);
@@ -1843,6 +1903,7 @@ export function reconfigureZombieEntity(
       gem.position.y = 0.22;
       crown.add(halo, gem);
       if (isBoss) crown.scale.setScalar(1.35);
+      setHierarchyLayer(crown, RENDER_LAYERS.ATTACK_FX);
       z.group.add(crown);
       z.eliteCrown = crown;
       z.eliteCrownGem = gem;
@@ -1850,8 +1911,21 @@ export function reconfigureZombieEntity(
       z.eliteCrown.visible = true;
       if (z.eliteCrownGem) z.eliteCrownGem.material = elMat;
     }
-  } else if (z.eliteCrown) {
-    z.eliteCrown.visible = false;
+    if (!z.eliteLight) {
+      z.eliteLight = new THREE.PointLight(elementHex, isBoss ? 32 : 18, isBoss ? 15 : 9, 2.0);
+      z.eliteLight.position.set(0, headY + 0.25, 0.2);
+      z.eliteLight.castShadow = false;
+      setHierarchyLayer(z.eliteLight, RENDER_LAYERS.CHARACTERS);
+      z.group.add(z.eliteLight);
+    } else {
+      z.eliteLight.color.setHex(elementHex);
+      z.eliteLight.intensity = isBoss ? 32 : 18;
+      z.eliteLight.distance = isBoss ? 15 : 9;
+      z.eliteLight.visible = true;
+    }
+  } else {
+    if (z.eliteCrown) z.eliteCrown.visible = false;
+    if (z.eliteLight) z.eliteLight.visible = false;
   }
 
   if (z.telegraphRing) z.telegraphRing.visible = false;
@@ -2114,7 +2188,17 @@ export function createPickupEntity(
   group.position.set(x, 0.2, z);
 
   const crateGeo = kind === 'medkit' ? cache.medkitCrateGeo : cache.overdriveCrateGeo;
-  const crate = new THREE.Mesh(crateGeo, palette.matte);
+  const crateMat = registry.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: kind === 'medkit' ? 0x22c55e : 0xf59e0b,
+      emissive: kind === 'medkit' ? 0x22c55e : 0xf59e0b,
+      emissiveIntensity: 0.85,
+      roughness: 0.35,
+      metalness: 0.1,
+      toneMapped: false,
+    })
+  );
+  const crate = new THREE.Mesh(crateGeo, crateMat);
   crate.position.y = 0.65;
   crate.castShadow = true;
 
@@ -2129,6 +2213,7 @@ export function createPickupEntity(
   ring.position.y = 0.06;
 
   group.add(crate, cross1, cross2, ring);
+  setHierarchyLayer(group, RENDER_LAYERS.ATTACK_FX);
   return { kind, group, x, z, phase: Math.random() * Math.PI * 2 };
 }
 
@@ -2170,6 +2255,7 @@ export function createExpOrb(
   glowMesh.position.y = -0.32;
 
   group.add(mesh, glowMesh);
+  setHierarchyLayer(group, RENDER_LAYERS.ATTACK_FX);
 
   return {
     id: nextExpOrbId++,
@@ -2231,14 +2317,16 @@ export interface ProjectileEntity {
 
 let nextProjId = 1;
 
-function getProjectileMat(cache: EntitySharedCache, colorHex: number, registry: ResourceRegistry): THREE.MeshBasicMaterial {
+function getProjectileMat(cache: EntitySharedCache, colorHex: number, registry: ResourceRegistry): THREE.MeshStandardMaterial {
   let mat = cache.projMats.get(colorHex);
   if (!mat) {
     mat = registry.trackMat(
-      new THREE.MeshBasicMaterial({
+      new THREE.MeshStandardMaterial({
         color: colorHex,
+        emissive: colorHex,
+        emissiveIntensity: 1.8,
         transparent: true,
-        opacity: 0.88,
+        opacity: 0.95,
         side: THREE.DoubleSide,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
@@ -2316,6 +2404,7 @@ export function createProjectileEntity(
   coreMesh.scale.set(coreScale[0], coreScale[1], coreScale[2]);
   coreMesh.renderOrder = 7;
   group.add(mesh, coreMesh);
+  setHierarchyLayer(group, RENDER_LAYERS.ATTACK_FX);
 
   return {
     id: nextProjId++,
@@ -2486,6 +2575,7 @@ export class ParticlePool {
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
+    setHierarchyLayer(this.mesh, RENDER_LAYERS.ATTACK_FX);
 
     const colors = new Float32Array(this.capacity * 3);
     for (let i = 0; i < colors.length; i++) colors[i] = 1;
@@ -2698,6 +2788,7 @@ export class SparkStreakPool {
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 7;
     this.mesh.visible = false;
+    setHierarchyLayer(this.mesh, RENDER_LAYERS.ATTACK_FX);
 
     const colors = new Float32Array(this.capacity * 3);
     for (let i = 0; i < colors.length; i++) colors[i] = 1;
@@ -3218,6 +3309,7 @@ export class DashAfterimagePool {
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 6;
+    setHierarchyLayer(this.mesh, RENDER_LAYERS.ATTACK_FX);
 
     const colors = new Float32Array(this.capacity * 3);
     for (let i = 0; i < this.capacity * 3; i++) colors[i] = 1.0;

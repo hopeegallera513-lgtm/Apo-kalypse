@@ -33,6 +33,8 @@ export interface ActiveBossHud {
 export interface AccessibilitySettings {
   shakeStrength: number; // 0..1
   reducedMotion: boolean;
+  bloomStrength: number; // multiplier: 1.0 = 100%
+  bloomRadius: number;   // multiplier: 1.0 = 100%
 }
 
 export interface Bounds2D {
@@ -538,3 +540,9 @@ export function getGroundElevation(x: number, z: number): number {
 
   return 0.14;
 }
+
+export const RENDER_LAYERS = {
+  DEFAULT: 0,
+  CHARACTERS: 1,
+  ATTACK_FX: 2,
+} as const;

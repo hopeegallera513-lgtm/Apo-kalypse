@@ -229,7 +229,7 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
         onPointerCancel={resetStick}
         onLostPointerCapture={resetStick}
         aria-label="Movement Joystick"
-        className="pointer-events-auto fixed bottom-0 left-0 h-[54dvh] w-[34vw] min-w-[140px] touch-none"
+        className="pointer-events-auto fixed bottom-0 left-0 h-[52dvh] w-[33vw] touch-none"
       >
         <div
           className={`pointer-events-none absolute flex items-center justify-center rounded-full border-2 border-stone-400/50 bg-stone-950/65 shadow-[0_0_16px_rgba(0,0,0,0.45)] transition-opacity duration-150 ${
@@ -241,8 +241,8 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
             ...(stickOrigin
               ? { left: `${stickOrigin.left}px`, bottom: `${stickOrigin.bottom}px` }
               : {
-                  left: 'max(14px, env(safe-area-inset-left, 0px))',
-                  bottom: 'max(14px, env(safe-area-inset-bottom, 0px))',
+                  left: 'max(1.5vw, env(safe-area-inset-left, 0px))',
+                  bottom: 'max(2dvh, env(safe-area-inset-bottom, 0px))',
                 }),
           }}
         >
@@ -278,8 +278,8 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
         style={{
           width: 'calc(210 * var(--tc-u))',
           height: 'calc(210 * var(--tc-u))',
-          right: 'max(14px, env(safe-area-inset-right, 0px))',
-          bottom: 'max(14px, env(safe-area-inset-bottom, 0px))',
+          right: 'max(1.5vw, env(safe-area-inset-right, 0px))',
+          bottom: 'max(2dvh, env(safe-area-inset-bottom, 0px))',
         }}
       >
         {/* Contextual Park / Portal Interact Button */}
@@ -290,19 +290,20 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
               e.stopPropagation();
               onInteract();
             }}
-            className="pointer-events-auto absolute flex items-center gap-1.5 rounded-xl border-2 border-sky-300 bg-sky-500 font-display font-extrabold text-stone-950 shadow-[0_0_20px_rgba(56,189,248,0.65)] transition-transform active:scale-95 touch-none opacity-50 scale-50 origin-right"
+            className="pointer-events-auto absolute flex items-center justify-center gap-1.5 rounded-xl border-2 border-sky-300 bg-sky-500 font-display font-extrabold text-stone-950 shadow-[0_0_16px_rgba(56,189,248,0.65)] transition-transform active:scale-95 touch-none opacity-85 origin-right"
             style={{
               right: 'calc(2 * var(--tc-u))',
               bottom: 'calc(150 * var(--tc-u))',
-              minHeight: 'calc(21 * var(--tc-u))',
-              padding: 'calc(3 * var(--tc-u)) calc(6 * var(--tc-u))',
-              fontSize: 'calc(5.75 * var(--tc-u))',
+              width: '123.66px',
+              height: '33.125px',
+              padding: '0 8px',
+              fontSize: '8px',
             }}
           >
-            <Hand style={{ width: 'calc(7.5 * var(--tc-u))', height: 'calc(7.5 * var(--tc-u))' }} />
-            <span className="whitespace-nowrap">{interactLabel}</span>
+            <Hand className="h-3 w-3 shrink-0" />
+            <span className="truncate whitespace-nowrap text-[8px]">{interactLabel}</span>
             {showKeyHints && (
-              <span className="desktop-keyhint rounded bg-stone-950/25 px-1 font-mono text-[9px]">F</span>
+              <span className="desktop-keyhint rounded bg-stone-950/25 px-1 font-mono text-[8px]">F</span>
             )}
           </button>
         )}
