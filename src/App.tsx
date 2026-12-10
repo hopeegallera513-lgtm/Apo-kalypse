@@ -1004,21 +1004,6 @@ function GameViewport() {
                     next = addMasteryXp(next, 55);
                     return next;
                   });
-                  const evtToastId = allocToastId();
-                  setLootToasts((cur) => [
-                    ...cur.filter((x) => x.id !== evtToastId).slice(-3),
-                    {
-                      id: evtToastId,
-                      name: `${curEvt.def.title} Cleared`,
-                      rarity: 5,
-                      subtitle: `+${curEvt.def.rewardApoShards} Apo Shards · +${curEvt.def.rewardExp} EXP`,
-                    },
-                  ]);
-                  const evtTid = window.setTimeout(() => {
-                    toastTimers.delete(evtTid);
-                    setLootToasts((cur) => cur.filter((x) => x.id !== evtToastId));
-                  }, 3800);
-                  toastTimers.add(evtTid);
                 }
                 setActiveWorldEvent({
                   ...curEvt,
@@ -1135,67 +1120,43 @@ function GameViewport() {
     setFountainOpen(true);
   };
 
-  const pushLootToast = useCallback((toast: LootToastItem) => {
-    const safeToast: LootToastItem = { ...toast, id: allocToastId() };
-    setLootToasts((cur) => [...cur.slice(-3), safeToast]);
-    window.setTimeout(() => {
-      setLootToasts((latest) => latest.filter((x) => x.id !== safeToast.id));
-    }, 3800);
+  const completeAndClaimCommission = useCallback((targetBounty: ActiveBountyState) => {
+    if (targetBounty.claimed) return;
+    const def = targetBounty.def;
+    const nextStreak = commissionStreakRef.current + 1;
+    const streakBonusApo = nextStreak >= 2 ? Math.min(3, nextStreak - 1) : 0;
+    const streakMxpMult = nextStreak >= 2 ? 1 + Math.min(0.75, (nextStreak - 1) * 0.25) : 1;
+    setCommissionStreak(nextStreak);
+
+    setRpg((prev) => {
+      let next: RpgState = {
+        ...prev,
+        apoShards: prev.apoShards + def.rewardApoShards + streakBonusApo,
+        radiantShards: prev.radiantShards + def.rewardRadiantShards,
+        bountiesCompleted: prev.bountiesCompleted + 1,
+        materials: {
+          ...prev.materials,
+          reforgeCore: prev.materials.reforgeCore + def.rewardReforgeCores,
+          awakeningShard: prev.materials.awakeningShard + def.rewardAwakeningShards,
+        },
+        updatedAtMs: Date.now(),
+      };
+      next = addMasteryXp(next, Math.round(def.rewardMasteryXp * streakMxpMult));
+      next = recordQuestProgress(next, 'bounties', 1);
+      next = updateAchievementProgress(next, 'bounties', next.bountiesCompleted, true);
+      if (def.hasMysteryCache) {
+        next = rollMysteryCache(next, 'Apex Wave Cache').next;
+      }
+      return next;
+    });
+
+    setActiveBounty({
+      ...targetBounty,
+      progress: def.targetCount,
+      completed: true,
+      claimed: true,
+    });
   }, []);
-
-  const completeAndClaimCommission = useCallback(
-    (targetBounty: ActiveBountyState) => {
-      if (targetBounty.claimed) return;
-      const def = targetBounty.def;
-      const nextStreak = commissionStreakRef.current + 1;
-      const streakBonusApo = nextStreak >= 2 ? Math.min(3, nextStreak - 1) : 0;
-      const streakMxpMult = nextStreak >= 2 ? 1 + Math.min(0.75, (nextStreak - 1) * 0.25) : 1;
-      setCommissionStreak(nextStreak);
-
-      let cacheToast: LootToastItem | null = null;
-      setRpg((prev) => {
-        let next: RpgState = {
-          ...prev,
-          apoShards: prev.apoShards + def.rewardApoShards + streakBonusApo,
-          radiantShards: prev.radiantShards + def.rewardRadiantShards,
-          bountiesCompleted: prev.bountiesCompleted + 1,
-          materials: {
-            ...prev.materials,
-            reforgeCore: prev.materials.reforgeCore + def.rewardReforgeCores,
-            awakeningShard: prev.materials.awakeningShard + def.rewardAwakeningShards,
-          },
-          updatedAtMs: Date.now(),
-        };
-        next = addMasteryXp(next, Math.round(def.rewardMasteryXp * streakMxpMult));
-        next = recordQuestProgress(next, 'bounties', 1);
-        next = updateAchievementProgress(next, 'bounties', next.bountiesCompleted, true);
-        if (def.hasMysteryCache) {
-          const rolled = rollMysteryCache(next, 'Apex Wave Cache');
-          next = rolled.next;
-          cacheToast = rolled.toast;
-        }
-        return next;
-      });
-
-      pushLootToast({
-        id: allocToastId(),
-        name: `${def.title} Cleared!`,
-        rarity: def.tier === 'apex' ? 5 : 4,
-        subtitle: `+${def.rewardApoShards + streakBonusApo} Apo Shards · +${def.rewardReforgeCores} Cores${
-          nextStreak >= 2 ? ` · ${nextStreak}x Streak` : ''
-        }`,
-      });
-      if (cacheToast) pushLootToast(cacheToast);
-
-      setActiveBounty({
-        ...targetBounty,
-        progress: def.targetCount,
-        completed: true,
-        claimed: true,
-      });
-    },
-    [pushLootToast]
-  );
 
   grantCommissionRef.current = completeAndClaimCommission;
 
@@ -1475,9 +1436,7 @@ function GameViewport() {
         <div
           className="pointer-events-none fixed left-1/2 z-25 w-[min(46vw,420px)] max-w-[90vw] -translate-x-1/2"
           style={{
-            top: hud.activeBoss
-              ? 'max(106px, calc(env(safe-area-inset-top, 0px) + 25dvh))'
-              : 'max(46px, calc(env(safe-area-inset-top, 0px) + 12dvh))',
+            top: 'max(46px, calc(env(safe-area-inset-top, 0px) + 12dvh))',
           }}
         >
           <div
@@ -1506,9 +1465,7 @@ function GameViewport() {
           key={streakCallout.id}
           className="pointer-events-none fixed left-1/2 z-25 max-w-[min(44vw,380px)] -translate-x-1/2"
           style={{
-            top: hud.activeBoss
-              ? 'max(106px, calc(env(safe-area-inset-top, 0px) + 25dvh))'
-              : 'max(46px, calc(env(safe-area-inset-top, 0px) + 12dvh))',
+            top: 'max(46px, calc(env(safe-area-inset-top, 0px) + 12dvh))',
           }}
         >
           <div
@@ -1645,91 +1602,6 @@ function GameViewport() {
                   </>
                 )}
               </div>
-
-              {/* Compass Strip for Active Per-Wave Commission / World Event */}
-              {!inLobby && (hud.activeBounty || hud.activeWorldEvent) && !anyModalOpen && (
-                <div className="flex w-full flex-wrap items-center justify-center gap-1">
-                  {hud.activeBounty && !hud.activeBounty.completed && (
-                    <div className="flex max-w-full items-center gap-1.5 rounded-lg border border-amber-400/45 bg-stone-950/88 px-[clamp(7px,1vw,10px)] py-0.5 text-[clamp(9px,1.15vw,10.5px)] text-amber-100 shadow-md">
-                      <Navigation
-                        className="h-3 w-3 shrink-0 text-amber-300"
-                        style={{ transform: `rotate(${hud.activeBounty.dirDeg}deg)` }}
-                      />
-                      <span className="min-w-0 truncate font-semibold">
-                        {hud.activeBounty.title}
-                      </span>
-                      <span className="font-mono-num shrink-0 text-amber-300">
-                        {hud.activeBounty.progress}/{hud.activeBounty.target}
-                        {commissionStreak >= 2 ? ` · ${commissionStreak}x` : ''}
-                      </span>
-                    </div>
-                  )}
-                  {hud.activeWorldEvent && !hud.activeWorldEvent.completed && (
-                    <div className="hidden max-w-full items-center gap-1.5 rounded-lg border border-purple-400/50 bg-stone-950/88 px-[clamp(7px,1vw,10px)] py-0.5 text-[clamp(9px,1.15vw,10.5px)] text-purple-100 shadow-md md:flex">
-                      <Sparkles className="h-3 w-3 shrink-0 text-purple-300" />
-                      <span className="truncate font-semibold">{hud.activeWorldEvent.title}</span>
-                      <span className="font-mono-num shrink-0 text-purple-300">
-                        {hud.activeWorldEvent.distanceM}m · {hud.activeWorldEvent.progress}/{hud.activeWorldEvent.target} ·{' '}
-                        {hud.activeWorldEvent.remainingSec}s
-                      </span>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Compact Boss Health + Poise / Stagger Break Bar */}
-              {hud.activeBoss && (
-                <div
-                  className="w-full rounded-xl border bg-stone-950/92 px-[clamp(8px,1.2vw,12px)] py-[clamp(5px,1.2dvh,8px)] shadow-xl"
-                  style={{
-                    borderColor: hud.activeBoss.color,
-                    boxShadow: `0 0 18px ${hud.activeBoss.color}38`,
-                  }}
-                >
-                  <div className="flex items-center justify-between gap-[1vw]">
-                    <div className="min-w-0">
-                      <div className="font-display truncate text-[clamp(10px,1.35vw,12.5px)] font-extrabold tracking-wide text-white">
-                        {hud.activeBoss.name}
-                      </div>
-                      <div className="hidden truncate text-[clamp(8.5px,1.05vw,10px)] font-medium text-stone-400 sm:block">
-                        {hud.activeBoss.subtitle}
-                      </div>
-                    </div>
-                    <span className="font-mono-num shrink-0 text-[clamp(9.5px,1.2vw,11px)] font-bold text-rose-200">
-                      {hud.activeBoss.hp}/{hud.activeBoss.maxHp}
-                    </span>
-                  </div>
-                  <div className="mt-[clamp(3px,0.8dvh,5px)] h-[clamp(5px,1.4dvh,8px)] w-full overflow-hidden rounded-full border border-stone-700 bg-stone-900">
-                    <div
-                      className="h-full transition-all duration-150"
-                      style={{
-                        width: `${Math.max(0, Math.min(100, (hud.activeBoss.hp / Math.max(1, hud.activeBoss.maxHp)) * 100))}%`,
-                        backgroundColor: hud.activeBoss.color,
-                      }}
-                    />
-                  </div>
-                  <div className="mt-[clamp(3px,0.7dvh,4px)] flex items-center justify-between text-[clamp(8.5px,1.05vw,10px)]">
-                    <span className={hud.activeBoss.isBroken ? 'font-extrabold text-amber-300' : 'text-stone-400'}>
-                      {hud.activeBoss.isBroken
-                        ? `POISE BROKEN (${hud.activeBoss.breakRemainingSec.toFixed(1)}s)`
-                        : 'POISE'}
-                    </span>
-                    <span className="font-mono-num text-stone-300">
-                      {Math.round(hud.activeBoss.poise)}/{Math.round(hud.activeBoss.maxPoise)}
-                    </span>
-                  </div>
-                  <div className="mt-0.5 h-[clamp(3px,0.8dvh,4px)] w-full overflow-hidden rounded-full bg-stone-800">
-                    <div
-                      className={`h-full transition-all duration-100 ${
-                        hud.activeBoss.isBroken ? 'bg-amber-300' : 'bg-amber-500/80'
-                      }`}
-                      style={{
-                        width: `${Math.max(0, Math.min(100, (hud.activeBoss.poise / Math.max(1, hud.activeBoss.maxPoise)) * 100))}%`,
-                      }}
-                    />
-                  </div>
-                </div>
-              )}
             </div>
 
             {/* Top-Right Consolidated 3-Target Utility Bar + Live Style Meter (24% width band) */}
@@ -1928,7 +1800,6 @@ function GameViewport() {
           onSelectBounty={handleSelectBounty}
           onRerollCommissions={handleRerollCommissions}
           onClaimBounty={handleClaimBounty}
-          onPushToast={pushLootToast}
           onRpgChange={setRpg}
           onClose={() => setBountyOpen(false)}
         />

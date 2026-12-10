@@ -1,4 +1,53 @@
 import { EnemyTier, WaveDefinition, WaveEnemySpec, ZombieKind } from './constants';
+import {
+  TIER_ALPHA,
+  TIER_BOSS,
+  TIER_RUNT,
+  wasmKernels,
+  ZKIND_BLOAT,
+  ZKIND_BOSS,
+  ZKIND_HUSK,
+  ZKIND_SHRIEKER,
+  ZKIND_STALKER,
+} from './wasmKernels';
+
+const WAVE_TIER_LABELS = [
+  'Outbreak Patrol',
+  'Street Escalation',
+  'Mutated Surge',
+  'Elite Swarm',
+  'Apo Cataclysm',
+] as const;
+
+function decodeZombieKind(code: number): ZombieKind {
+  switch (code) {
+    case ZKIND_STALKER:
+      return 'stalker';
+    case ZKIND_BLOAT:
+      return 'bloat';
+    case ZKIND_HUSK:
+      return 'husk';
+    case ZKIND_SHRIEKER:
+      return 'shrieker';
+    case ZKIND_BOSS:
+      return 'boss';
+    default:
+      return 'shambler';
+  }
+}
+
+function decodeEnemyTier(code: number): EnemyTier {
+  switch (code) {
+    case TIER_RUNT:
+      return 'runt';
+    case TIER_ALPHA:
+      return 'alpha';
+    case TIER_BOSS:
+      return 'boss';
+    default:
+      return 'standard';
+  }
+}
 
 export interface WaveDifficultyProfile {
   wave: number;
@@ -81,34 +130,23 @@ export interface ActiveWorldEventState {
 export const ENEMY_DIFFICULTY_MULT = 1.4;
 
 export function getWaveDifficultyProfile(wave: number): WaveDifficultyProfile {
-  const w = Math.max(1, Math.floor(wave));
-  const isBossWave = w === 5 || w === 10 || w === 15 || (w >= 16 && w % 4 === 0);
-
-  let tierLabel = 'Outbreak Patrol';
-  if (w >= 16) tierLabel = 'Apo Cataclysm';
-  else if (w >= 11) tierLabel = 'Elite Swarm';
-  else if (w >= 7) tierLabel = 'Mutated Surge';
-  else if (w >= 4) tierLabel = 'Street Escalation';
-
-  const hpMult = (1 + (w - 1) * 0.22 + Math.max(0, w - 10) * 0.14) * ENEMY_DIFFICULTY_MULT * 2.0;
-  const damageMult = (1 + (w - 1) * 0.12 + Math.max(0, w - 10) * 0.06) * ENEMY_DIFFICULTY_MULT;
-  const speedMult = Math.min(1.46, 1.06 + Math.max(0, w - 3) * 0.028);
-  const poiseMult = (1 + Math.max(0, w - 3) * 0.12) * ENEMY_DIFFICULTY_MULT;
-
+  wasmKernels.generateWaveRoster(Math.max(1, Math.floor(wave)));
+  const meta = wasmKernels.wgWaveMeta;
+  const mult = wasmKernels.wgWaveMult;
   return {
-    wave: w,
-    tierLabel,
-    hpMult,
-    damageMult,
-    speedMult,
-    poiseMult,
-    hasEliteAbilities: w >= 11,
-    isBossWave,
+    wave: meta[0],
+    tierLabel: WAVE_TIER_LABELS[meta[5]] ?? 'Outbreak Patrol',
+    hpMult: mult[0],
+    damageMult: mult[1],
+    speedMult: mult[2],
+    poiseMult: mult[3],
+    hasEliteAbilities: meta[4] !== 0,
+    isBossWave: meta[3] !== 0,
   };
 }
 
 /**
- * Generates Wave 1..16+ enemy rosters following the progressive difficulty curve:
+ * Generates Wave 1..16+ enemy rosters via the Rust/Wasm procedural wave kernel:
  * - Waves 1-3: Basic zombies
  * - Waves 4-6: Larger packs, higher stats, early special variants
  * - Waves 7-10: Faster, stronger variants
@@ -117,148 +155,57 @@ export function getWaveDifficultyProfile(wave: number): WaveDifficultyProfile {
  */
 export function generateWaveDefinition(waveNumber: number): WaveDefinition {
   const w = Math.max(1, Math.floor(waveNumber));
-  const profile = getWaveDifficultyProfile(w);
+  wasmKernels.generateWaveRoster(w);
+  const meta = wasmKernels.wgWaveMeta;
+  const initCount = meta[1];
+  const reinfCount = meta[2];
+  const isBoss = meta[3] !== 0;
 
-  const initial: WaveEnemySpec[] = [];
-  const reinforcements: WaveEnemySpec[] = [];
-
-  if (w <= 3) {
-    const baseShamblers = 7 + w * 2;
-    for (let i = 0; i < baseShamblers; i++) {
-      initial.push({ kind: 'shambler', tier: i === 0 && w >= 2 ? 'standard' : w === 1 && i > 2 ? 'runt' : 'standard' });
-    }
-    if (w >= 2) {
-      initial.push({ kind: 'stalker', tier: 'runt' });
-      initial.push({ kind: 'stalker', tier: 'standard' });
-    }
-    for (let i = 0; i < 4 + w * 2; i++) {
-      reinforcements.push({ kind: i % 3 === 0 && w === 3 ? 'stalker' : 'shambler', tier: 'standard' });
-    }
-    return {
-      wave: w,
-      name: w === 1 ? 'First Dusk Patrol' : w === 2 ? 'Alleyway Pack' : 'Plaza Perimeter Breach',
-      subtitle: 'Basic infected roam the streets — learn Stamina & Perfect Dodge timing.',
-      initial,
-      reinforcements,
-    };
-  }
-
-  if (w <= 6) {
-    const count = 9 + Math.floor(w * 1.3);
-    for (let i = 0; i < count; i++) {
-      const kind: ZombieKind =
-        i === 0 ? (w === 5 ? 'boss' : 'husk') : i % 3 === 1 ? 'stalker' : i % 4 === 2 ? 'bloat' : 'shambler';
-      const tier: EnemyTier = kind === 'boss' ? 'boss' : 'standard';
-      initial.push({ kind, tier, elemental: kind === 'boss' });
-    }
-    const rCount = 6 + Math.floor(w * 1.0);
-    for (let i = 0; i < rCount; i++) {
-      reinforcements.push({
-        kind: i % 2 === 0 ? 'stalker' : i === 1 ? 'bloat' : 'shambler',
-        tier: 'standard',
-      });
-    }
-    return {
-      wave: w,
-      name: w === 5 ? 'Warden of Quezon Blvd' : `Street Escalation ${w}`,
-      subtitle:
-        w === 5
-          ? 'Boss Encounter! Shatter the Alpha Husk Poise bar for Execution Finishers.'
-          : 'Larger packs with Bloat hazards and armored Ironclad Husks.',
-      initial,
-      reinforcements,
-    };
-  }
-
-  if (w <= 10) {
-    const isBoss = profile.isBossWave;
-    if (isBoss) initial.push({ kind: 'boss', tier: 'boss', elemental: true });
-    const count = 12 + Math.floor((w - 6) * 1.4);
-    for (let i = 0; i < count; i++) {
-      const mod = i % 5;
-      const kind: ZombieKind =
-        mod === 0 ? 'stalker' : mod === 1 ? 'shrieker' : mod === 2 ? 'husk' : mod === 3 ? 'bloat' : 'shambler';
-      initial.push({
-        kind,
-        tier: i % 4 === 0 ? 'alpha' : 'standard',
-        elemental: i % 3 === 0,
-      });
-    }
-    for (let i = 0; i < 7 + Math.floor((w - 6) * 1.2); i++) {
-      reinforcements.push({
-        kind: i % 3 === 0 ? 'stalker' : i % 3 === 1 ? 'shrieker' : 'husk',
-        tier: 'standard',
-        elemental: i % 2 === 0,
-      });
-    }
-    return {
-      wave: w,
-      name: isBoss ? `Apex Surge · Wave ${w}` : `Mutated Surge · Wave ${w}`,
-      subtitle: 'Faster Stalkers and Wraith Shriekers empower nearby undead.',
-      initial,
-      reinforcements,
-    };
-  }
-
-  if (w <= 15) {
-    const isBoss = profile.isBossWave;
-    if (isBoss) initial.push({ kind: 'boss', tier: 'boss', elemental: true });
-    const count = 15 + Math.floor((w - 10) * 1.5);
-    for (let i = 0; i < count; i++) {
-      const mod = i % 5;
-      const kind: ZombieKind =
-        mod === 0 ? 'husk' : mod === 1 ? 'shrieker' : mod === 2 ? 'stalker' : mod === 3 ? 'bloat' : 'shambler';
-      initial.push({
-        kind,
-        tier: i % 3 === 0 ? 'alpha' : 'standard',
-        elemental: true,
-      });
-    }
-    for (let i = 0; i < 10; i++) {
-      reinforcements.push({
-        kind: i % 2 === 0 ? 'stalker' : i === 1 ? 'shrieker' : 'husk',
-        tier: i === 0 ? 'alpha' : 'standard',
-        elemental: true,
-      });
-    }
-    return {
-      wave: w,
-      name: isBoss ? `Elite Warden Siege · Wave ${w}` : `Elite Swarm · Wave ${w}`,
-      subtitle: 'Elites unleash seismic slams, necrotic haste auras, and heavy Poise shields.',
-      initial,
-      reinforcements,
-    };
-  }
-
-  // Wave 16+: Endless escalating combinations + periodic Boss Encounters
-  const extra = Math.min(10, w - 15);
-  if (profile.isBossWave) {
-    initial.push({ kind: 'boss', tier: 'boss', elemental: true });
-  }
-  const initCount = 18 + Math.floor(extra * 1.5);
+  const { wgWaveKind, wgWaveTier, wgWaveElem } = wasmKernels;
+  const initial: WaveEnemySpec[] = new Array(initCount);
   for (let i = 0; i < initCount; i++) {
-    const mod = i % 5;
-    const kind: ZombieKind =
-      mod === 0 ? 'husk' : mod === 1 ? 'shrieker' : mod === 2 ? 'stalker' : mod === 3 ? 'bloat' : 'shambler';
-    initial.push({
-      kind,
-      tier: i % 2 === 0 ? 'alpha' : 'standard',
-      elemental: true,
-    });
+    initial[i] = {
+      kind: decodeZombieKind(wgWaveKind[i]),
+      tier: decodeEnemyTier(wgWaveTier[i]),
+      ...(wgWaveElem[i] !== 0 ? { elemental: true } : {}),
+    };
   }
-  const reinfCount = 12 + Math.floor(extra * 1.2);
+  const reinforcements: WaveEnemySpec[] = new Array(reinfCount);
   for (let i = 0; i < reinfCount; i++) {
-    reinforcements.push({
-      kind: i % 4 === 0 ? 'husk' : i % 4 === 1 ? 'stalker' : i % 4 === 2 ? 'shrieker' : 'bloat',
-      tier: i % 3 === 0 ? 'alpha' : 'standard',
-      elemental: true,
-    });
+    const idx = initCount + i;
+    reinforcements[i] = {
+      kind: decodeZombieKind(wgWaveKind[idx]),
+      tier: decodeEnemyTier(wgWaveTier[idx]),
+      ...(wgWaveElem[idx] !== 0 ? { elemental: true } : {}),
+    };
+  }
+
+  let name: string;
+  let subtitle: string;
+  if (w <= 3) {
+    name = w === 1 ? 'First Dusk Patrol' : w === 2 ? 'Alleyway Pack' : 'Plaza Perimeter Breach';
+    subtitle = 'Basic infected roam the streets — learn Stamina & Perfect Dodge timing.';
+  } else if (w <= 6) {
+    name = w === 5 ? 'Warden of Quezon Blvd' : `Street Escalation ${w}`;
+    subtitle =
+      w === 5
+        ? 'Boss Encounter! Shatter the Alpha Husk Poise bar for Execution Finishers.'
+        : 'Larger packs with Bloat hazards and armored Ironclad Husks.';
+  } else if (w <= 10) {
+    name = isBoss ? `Apex Surge · Wave ${w}` : `Mutated Surge · Wave ${w}`;
+    subtitle = 'Faster Stalkers and Wraith Shriekers empower nearby undead.';
+  } else if (w <= 15) {
+    name = isBoss ? `Elite Warden Siege · Wave ${w}` : `Elite Swarm · Wave ${w}`;
+    subtitle = 'Elites unleash seismic slams, necrotic haste auras, and heavy Poise shields.';
+  } else {
+    name = isBoss ? `Apo Cataclysm Boss · Wave ${w}` : `Apo Cataclysm · Wave ${w}`;
+    subtitle = 'Apex enemy combinations — extract to Kidapawan Park or risk it all for Radiant Shards.';
   }
 
   return {
     wave: w,
-    name: profile.isBossWave ? `Apo Cataclysm Boss · Wave ${w}` : `Apo Cataclysm · Wave ${w}`,
-    subtitle: 'Apex enemy combinations — extract to Kidapawan Park or risk it all for Radiant Shards.',
+    name,
+    subtitle,
     initial,
     reinforcements,
   };

@@ -10,7 +10,14 @@ import {
   HumanoidBoneName,
 } from './characterRig';
 import { CharacterMatBucket, CharacterTopologyBuilder } from './characterTopology';
-import { ENEMY_TIER_MODS, EnemyTier, getGroundElevation, RENDER_LAYERS, ZombieKind } from './constants';
+import {
+  ENEMY_TIER_MODS,
+  EnemyTier,
+  getGroundElevation,
+  POISE_BREAK_DURATION_SEC,
+  RENDER_LAYERS,
+  ZombieKind,
+} from './constants';
 import { setHierarchyLayer } from './layerBloomPass';
 import { ElementType, ServantClass } from './loadout';
 import { colorizeGeometry, MaterialPalette, ResourceRegistry } from './materials';
@@ -1380,6 +1387,12 @@ export interface ZombieEntity {
   eliteLight?: THREE.PointLight;
   telegraphRing: THREE.Mesh | null;
   staggerHalo: THREE.Mesh;
+  overheadBars?: THREE.Group;
+  overheadHpFill?: THREE.Mesh;
+  overheadHpFillMat?: THREE.MeshBasicMaterial;
+  overheadPoiseFill?: THREE.Mesh;
+  overheadPoiseFillMat?: THREE.MeshBasicMaterial;
+  overheadBarWidth?: number;
   flashMeshes: Array<{ mesh: THREE.Mesh; defaultMat: THREE.Material }>;
   hp: number;
   maxHp: number;
@@ -1423,6 +1436,9 @@ interface EntitySharedCache {
   wailEmissiveMat: THREE.MeshBasicMaterial;
   goldCrownMat: THREE.MeshBasicMaterial;
   eliteCrownGeo: THREE.BufferGeometry;
+  barTrackGeo: THREE.BufferGeometry;
+  barFillGeo: THREE.BufferGeometry;
+  barTrackMat: THREE.MeshBasicMaterial;
   medkitCrateGeo: THREE.BufferGeometry;
   overdriveCrateGeo: THREE.BufferGeometry;
   crossGeo: THREE.BufferGeometry;
@@ -1501,6 +1517,19 @@ function getEntityCache(registry: ResourceRegistry): EntitySharedCache {
     ),
     goldCrownMat: registry.trackMat(new THREE.MeshBasicMaterial({ color: 0xfbbf24 })),
     eliteCrownGeo: registry.trackGeo(new THREE.TorusGeometry(0.42, 0.06, 5, 10).rotateX(Math.PI / 2)),
+    barTrackGeo: registry.trackGeo(new THREE.PlaneGeometry(1, 1)),
+    barFillGeo: registry.trackGeo(new THREE.PlaneGeometry(1, 1).translate(0.5, 0, 0)),
+    barTrackMat: registry.trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0x0c0a09,
+        transparent: true,
+        opacity: 0.84,
+        depthTest: false,
+        depthWrite: false,
+        fog: false,
+        toneMapped: false,
+      })
+    ),
     medkitCrateGeo: colorizeGeometry(new THREE.BoxGeometry(1.15, 0.9, 1.15), 0x22c55e, 0.04, registry),
     overdriveCrateGeo: colorizeGeometry(new THREE.BoxGeometry(1.15, 0.9, 1.15), 0xf59e0b, 0.04, registry),
     crossGeo: colorizeGeometry(new THREE.BoxGeometry(0.75, 0.2, 0.28), 0xf8fafc, 0.02, registry),
@@ -1735,6 +1764,31 @@ export function createZombieEntity(
     group.add(eliteLight);
   }
 
+  let overheadBars: THREE.Group | undefined;
+  let overheadHpFill: THREE.Mesh | undefined;
+  let overheadHpFillMat: THREE.MeshBasicMaterial | undefined;
+  let overheadPoiseFill: THREE.Mesh | undefined;
+  let overheadPoiseFillMat: THREE.MeshBasicMaterial | undefined;
+  let overheadBarWidth: number | undefined;
+
+  if (isBoss || Boolean(eliteElement)) {
+    const built = buildOverheadBars(
+      cache,
+      registry,
+      headY,
+      baseScale,
+      isBoss,
+      elementHex ?? 0xff0055
+    );
+    overheadBars = built.group;
+    overheadHpFill = built.hpFill;
+    overheadHpFillMat = built.hpFillMat;
+    overheadPoiseFill = built.poiseFill;
+    overheadPoiseFillMat = built.poiseFillMat;
+    overheadBarWidth = built.barWidth;
+    group.add(overheadBars);
+  }
+
   setHierarchyLayer(leftLeg, RENDER_LAYERS.CHARACTERS);
   setHierarchyLayer(rightLeg, RENDER_LAYERS.CHARACTERS);
   setHierarchyLayer(torso, RENDER_LAYERS.CHARACTERS);
@@ -1793,6 +1847,12 @@ export function createZombieEntity(
     eliteLight,
     telegraphRing,
     staggerHalo,
+    overheadBars,
+    overheadHpFill,
+    overheadHpFillMat,
+    overheadPoiseFill,
+    overheadPoiseFillMat,
+    overheadBarWidth,
     flashMeshes: [
       { mesh: torso, defaultMat: isHusk ? palette.zombieBone : palette.zombieCloth },
       { mesh: head, defaultMat: isHusk ? palette.zombieBone : isShrieker ? palette.zombieCloth : palette.zombieFlesh },
@@ -1928,6 +1988,24 @@ export function reconfigureZombieEntity(
     if (z.eliteLight) z.eliteLight.visible = false;
   }
 
+  if (isBoss || Boolean(eliteElement)) {
+    const barColorHex = elementHex ?? 0xff0055;
+    if (!z.overheadBars) {
+      const built = buildOverheadBars(cache, registry, headY, baseScale, isBoss, barColorHex);
+      z.overheadBars = built.group;
+      z.overheadHpFill = built.hpFill;
+      z.overheadHpFillMat = built.hpFillMat;
+      z.overheadPoiseFill = built.poiseFill;
+      z.overheadPoiseFillMat = built.poiseFillMat;
+      z.overheadBarWidth = built.barWidth;
+      z.group.add(z.overheadBars);
+    } else {
+      configureOverheadBars(z, headY, baseScale, isBoss, barColorHex);
+    }
+  } else if (z.overheadBars) {
+    z.overheadBars.visible = false;
+  }
+
   if (z.telegraphRing) z.telegraphRing.visible = false;
   z.staggerHalo.visible = false;
 
@@ -1960,6 +2038,136 @@ export function reconfigureZombieEntity(
   z.hitRecoilTimer = 0;
   z.hitRecoilDir = 1;
   z.walkPhase = Math.random() * Math.PI * 2;
+}
+
+const _barScratchQuat = new THREE.Quaternion();
+
+function buildOverheadBars(
+  cache: EntitySharedCache,
+  registry: ResourceRegistry,
+  headY: number,
+  baseScale: number,
+  isBoss: boolean,
+  hpColorHex: number
+): {
+  group: THREE.Group;
+  hpFill: THREE.Mesh;
+  hpFillMat: THREE.MeshBasicMaterial;
+  poiseFill: THREE.Mesh;
+  poiseFillMat: THREE.MeshBasicMaterial;
+  barWidth: number;
+} {
+  const barWidth = isBoss ? 3.4 : 2.35;
+  const hpH = isBoss ? 0.2 : 0.14;
+  const poiseH = isBoss ? 0.12 : 0.085;
+  const pad = 0.08;
+  const poiseY = -(hpH * 0.5 + poiseH * 0.5 + 0.09);
+
+  const group = new THREE.Group();
+  const invScale = 1 / Math.max(0.2, baseScale);
+  group.scale.setScalar(invScale);
+  group.position.set(0, headY + (isBoss ? 1.6 : 1.25), 0);
+
+  const hpTrack = new THREE.Mesh(cache.barTrackGeo, cache.barTrackMat);
+  hpTrack.scale.set(barWidth + pad, hpH + pad, 1);
+  hpTrack.position.set(0, 0, 0);
+  hpTrack.renderOrder = 25;
+
+  const hpFillMat = registry.trackMat(
+    new THREE.MeshBasicMaterial({
+      color: hpColorHex,
+      transparent: true,
+      opacity: 0.96,
+      depthTest: false,
+      depthWrite: false,
+      fog: false,
+      toneMapped: false,
+    })
+  );
+  const hpFill = new THREE.Mesh(cache.barFillGeo, hpFillMat);
+  hpFill.scale.set(barWidth, hpH, 1);
+  hpFill.position.set(-barWidth * 0.5, 0, 0.002);
+  hpFill.renderOrder = 26;
+
+  const poiseTrack = new THREE.Mesh(cache.barTrackGeo, cache.barTrackMat);
+  poiseTrack.scale.set(barWidth + pad, poiseH + pad * 0.85, 1);
+  poiseTrack.position.set(0, poiseY, 0);
+  poiseTrack.renderOrder = 25;
+
+  const poiseFillMat = registry.trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      transparent: true,
+      opacity: 0.94,
+      depthTest: false,
+      depthWrite: false,
+      fog: false,
+      toneMapped: false,
+    })
+  );
+  const poiseFill = new THREE.Mesh(cache.barFillGeo, poiseFillMat);
+  poiseFill.scale.set(0.0001, poiseH, 1);
+  poiseFill.position.set(-barWidth * 0.5, poiseY, 0.002);
+  poiseFill.renderOrder = 26;
+
+  group.add(hpTrack, hpFill, poiseTrack, poiseFill);
+  setHierarchyLayer(group, RENDER_LAYERS.DEFAULT);
+
+  return { group, hpFill, hpFillMat, poiseFill, poiseFillMat, barWidth };
+}
+
+function configureOverheadBars(
+  z: ZombieEntity,
+  headY: number,
+  baseScale: number,
+  isBoss: boolean,
+  hpColorHex: number
+): void {
+  if (!z.overheadBars || !z.overheadHpFill || !z.overheadHpFillMat || !z.overheadPoiseFill || !z.overheadPoiseFillMat) {
+    return;
+  }
+  const barWidth = isBoss ? 3.4 : 2.35;
+  const invScale = 1 / Math.max(0.2, baseScale);
+  z.overheadBarWidth = barWidth;
+  z.overheadBars.scale.setScalar(invScale);
+  z.overheadBars.position.set(0, headY + (isBoss ? 1.6 : 1.25), 0);
+  z.overheadBars.visible = true;
+  z.overheadHpFillMat.color.setHex(hpColorHex);
+  z.overheadHpFill.scale.x = barWidth;
+  z.overheadPoiseFillMat.color.setHex(0xf59e0b);
+  z.overheadPoiseFill.scale.x = 0.0001;
+}
+
+/**
+ * Keeps overhead Health + Poise bar lines facing the camera and synced to live HP/Poise.
+ */
+export function updateZombieOverheadBars(
+  z: ZombieEntity,
+  cameraQuat: THREE.Quaternion
+): void {
+  if (!z.overheadBars || !z.overheadBars.visible || !z.overheadHpFill || !z.overheadPoiseFill || !z.overheadPoiseFillMat) {
+    return;
+  }
+  if (z.hp <= 0 || !z.group.visible) {
+    z.overheadBars.visible = false;
+    return;
+  }
+
+  _barScratchQuat.copy(z.group.quaternion).invert().multiply(cameraQuat);
+  z.overheadBars.quaternion.copy(_barScratchQuat);
+
+  const barW = z.overheadBarWidth ?? (z.kind === 'boss' ? 3.4 : 2.35);
+  const hpRatio = Math.max(0, Math.min(1, z.hp / Math.max(1, z.maxHp)));
+  z.overheadHpFill.scale.x = Math.max(0.0001, hpRatio * barW);
+  z.overheadHpFill.visible = hpRatio > 0.001;
+
+  const isBroken = z.state === 'staggered';
+  const poiseRatio = isBroken
+    ? Math.max(0, Math.min(1, z.staggerTimer / Math.max(0.1, POISE_BREAK_DURATION_SEC)))
+    : Math.max(0, Math.min(1, z.stagger / Math.max(1, z.maxStagger)));
+  z.overheadPoiseFill.scale.x = Math.max(0.0001, poiseRatio * barW);
+  z.overheadPoiseFill.visible = poiseRatio > 0.001;
+  z.overheadPoiseFillMat.color.setHex(isBroken ? 0xfde047 : 0xf59e0b);
 }
 
 /**

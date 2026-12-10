@@ -88,13 +88,14 @@ function useDesktopKeyHints(): boolean {
   return showHints;
 }
 
-const STICK_RADIUS_U = 62.4;
-const KNOB_MAX_TRAVEL_U = 45.6;
+const STICK_DIAMETER_U = 128;
+const STICK_RADIUS_U = STICK_DIAMETER_U / 2;
+const KNOB_MAX_TRAVEL_U = 44;
 
 function getUiScale(): number {
   if (typeof window === 'undefined') return 1;
   const minDim = Math.min(window.innerWidth, window.innerHeight);
-  return Math.max(0.5, Math.min(1.25, minDim * 0.0022));
+  return Math.max(0.95, Math.min(1.22, minDim * 0.00285));
 }
 
 export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
@@ -162,7 +163,7 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
     const rect = zone.getBoundingClientRect();
     const stickRadius = STICK_RADIUS_U * getUiScale();
 
-    // Clamp floating joystick origin comfortably inside the left-third capture zone
+    // Clamp floating joystick origin comfortably inside the left capture zone
     const pad = stickRadius + 8;
     const clampedX = Math.max(rect.left + pad, Math.min(rect.right - pad, e.clientX));
     const clampedY = Math.max(rect.top + pad, Math.min(rect.bottom - pad, e.clientY));
@@ -218,9 +219,9 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
   return (
     <div
       className="pointer-events-none fixed inset-0 z-20 select-none"
-      style={{ '--tc-u': 'clamp(0.5px, 0.22vmin, 1.25px)' } as React.CSSProperties}
+      style={{ '--tc-u': 'clamp(0.95px, 0.285vmin, 1.22px)' } as React.CSSProperties}
     >
-      {/* Left-Third Floating Virtual Movement Joystick Capture Zone */}
+      {/* Left Floating Virtual Movement Joystick Capture Zone */}
       <div
         ref={leftZoneRef}
         onPointerDown={handlePointerDown}
@@ -229,42 +230,42 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
         onPointerCancel={resetStick}
         onLostPointerCapture={resetStick}
         aria-label="Movement Joystick"
-        className="pointer-events-auto fixed bottom-0 left-0 h-[52dvh] w-[33vw] touch-none"
+        className="pointer-events-auto fixed bottom-0 left-0 h-[62dvh] w-[38vw] touch-none"
       >
         <div
-          className={`pointer-events-none absolute flex items-center justify-center rounded-full border-2 border-stone-400/50 bg-stone-950/65 shadow-[0_0_16px_rgba(0,0,0,0.45)] transition-opacity duration-150 ${
-            stickActive ? 'opacity-95' : 'opacity-40'
+          className={`pointer-events-none absolute flex items-center justify-center rounded-full border-2 border-stone-300/60 bg-stone-950/65 shadow-[0_0_20px_rgba(0,0,0,0.5)] transition-opacity duration-150 ${
+            stickActive ? 'opacity-95' : 'opacity-60'
           }`}
           style={{
-            width: 'calc(104 * var(--tc-u))',
-            height: 'calc(104 * var(--tc-u))',
+            width: `calc(${STICK_DIAMETER_U} * var(--tc-u))`,
+            height: `calc(${STICK_DIAMETER_U} * var(--tc-u))`,
             ...(stickOrigin
               ? { left: `${stickOrigin.left}px`, bottom: `${stickOrigin.bottom}px` }
               : {
-                  left: 'max(1.5vw, env(safe-area-inset-left, 0px))',
-                  bottom: 'max(2dvh, env(safe-area-inset-bottom, 0px))',
+                  left: 'max(20px, 2.8vw, env(safe-area-inset-left, 0px))',
+                  bottom: 'max(18px, 4dvh, env(safe-area-inset-bottom, 0px))',
                 }),
           }}
         >
           <div
-            className="pointer-events-none absolute rounded-full border border-dashed border-stone-500/45"
-            style={{ inset: 'calc(10 * var(--tc-u))' }}
+            className="pointer-events-none absolute rounded-full border border-dashed border-stone-400/50"
+            style={{ inset: 'calc(12 * var(--tc-u))' }}
           />
           <div
             ref={knobRef}
             className="pointer-events-none flex items-center justify-center rounded-full border-2 shadow-lg will-change-transform"
             style={{
-              width: 'calc(44 * var(--tc-u))',
-              height: 'calc(44 * var(--tc-u))',
+              width: 'calc(54 * var(--tc-u))',
+              height: 'calc(54 * var(--tc-u))',
               borderColor: elDef.color,
-              backgroundColor: `${elDef.color}38`,
-              boxShadow: stickActive ? `0 0 12px ${elDef.color}88` : undefined,
+              backgroundColor: `${elDef.color}42`,
+              boxShadow: stickActive ? `0 0 14px ${elDef.color}99` : undefined,
               transform: `translate3d(${knobOffsetRef.current.x}px, ${knobOffsetRef.current.y}px, 0)`,
             }}
           >
             <span
               className="inline-flex items-center justify-center text-white/95"
-              style={{ width: 'calc(20 * var(--tc-u))', height: 'calc(20 * var(--tc-u))' }}
+              style={{ width: 'calc(24 * var(--tc-u))', height: 'calc(24 * var(--tc-u))' }}
             >
               <ElementEmblem element={element} className="h-full w-full" />
             </span>
@@ -272,14 +273,14 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
         </div>
       </div>
 
-      {/* Right Ergonomic Radial Thumb Arc (Consistent Viewport Ratio, Safe-area anchored) */}
+      {/* Right Ergonomic Radial Thumb Arc (Aligned baseline with Joystick, Safe-area anchored) */}
       <div
         className="pointer-events-none fixed"
         style={{
           width: 'calc(210 * var(--tc-u))',
-          height: 'calc(210 * var(--tc-u))',
-          right: 'max(1.5vw, env(safe-area-inset-right, 0px))',
-          bottom: 'max(2dvh, env(safe-area-inset-bottom, 0px))',
+          height: 'calc(216 * var(--tc-u))',
+          right: 'max(18px, 2.8vw, env(safe-area-inset-right, 0px))',
+          bottom: 'max(18px, 4dvh, env(safe-area-inset-bottom, 0px))',
         }}
       >
         {/* Contextual Park / Portal Interact Button */}
@@ -290,18 +291,21 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
               e.stopPropagation();
               onInteract();
             }}
-            className="pointer-events-auto absolute flex items-center justify-center gap-1.5 rounded-xl border-2 border-sky-300 bg-sky-500 font-display font-extrabold text-stone-950 shadow-[0_0_16px_rgba(56,189,248,0.65)] transition-transform active:scale-95 touch-none opacity-85 origin-right"
+            className="pointer-events-auto absolute flex items-center justify-center gap-1.5 rounded-xl border-2 border-sky-300 bg-sky-500 font-display font-extrabold text-stone-950 shadow-[0_0_16px_rgba(56,189,248,0.65)] transition-transform active:scale-95 touch-none opacity-95 origin-right"
             style={{
-              right: 'calc(2 * var(--tc-u))',
-              bottom: 'calc(150 * var(--tc-u))',
-              width: '123.66px',
-              height: '33.125px',
-              padding: '0 8px',
-              fontSize: '8px',
+              right: 'calc(4 * var(--tc-u))',
+              bottom: 'calc(170 * var(--tc-u))',
+              minWidth: 'calc(126 * var(--tc-u))',
+              height: 'calc(38 * var(--tc-u))',
+              padding: '0 calc(10 * var(--tc-u))',
+              fontSize: 'calc(10.5 * var(--tc-u))',
             }}
           >
-            <Hand className="h-3 w-3 shrink-0" />
-            <span className="truncate whitespace-nowrap text-[8px]">{interactLabel}</span>
+            <Hand
+              className="shrink-0"
+              style={{ width: 'calc(14 * var(--tc-u))', height: 'calc(14 * var(--tc-u))' }}
+            />
+            <span className="truncate whitespace-nowrap">{interactLabel}</span>
             {showKeyHints && (
               <span className="desktop-keyhint rounded bg-stone-950/25 px-1 font-mono text-[8px]">F</span>
             )}
@@ -316,22 +320,22 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
             onToggleLock();
           }}
           aria-label="Toggle Target Lock-On"
-          className={`pointer-events-auto absolute flex flex-col items-center justify-center rounded-full border-2 bg-stone-950/92 font-bold shadow-lg transition-transform active:scale-90 touch-none ${
+          className={`pointer-events-auto absolute flex flex-col items-center justify-center rounded-full border-2 bg-stone-950/92 font-bold shadow-lg transition-transform active:scale-90 touch-none after:content-[''] after:absolute after:-inset-1 after:rounded-full ${
             isHardLocked
               ? 'border-orange-500 text-orange-300 shadow-[0_0_12px_rgba(249,115,22,0.65)]'
               : lockedTargetId !== null
               ? 'border-cyan-400 text-cyan-200'
-              : 'border-cyan-500/55 text-stone-300 hover:border-cyan-400'
+              : 'border-cyan-500/60 text-stone-200 hover:border-cyan-400'
           }`}
           style={{
-            width: 'calc(42 * var(--tc-u))',
-            height: 'calc(42 * var(--tc-u))',
-            right: 'calc(142 * var(--tc-u))',
-            bottom: 'calc(68 * var(--tc-u))',
-            fontSize: 'calc(8.5 * var(--tc-u))',
+            width: 'calc(50 * var(--tc-u))',
+            height: 'calc(50 * var(--tc-u))',
+            right: 'calc(146 * var(--tc-u))',
+            bottom: 'calc(60 * var(--tc-u))',
+            fontSize: 'calc(9.5 * var(--tc-u))',
           }}
         >
-          <Crosshair style={{ width: 'calc(13 * var(--tc-u))', height: 'calc(13 * var(--tc-u))' }} />
+          <Crosshair style={{ width: 'calc(15 * var(--tc-u))', height: 'calc(15 * var(--tc-u))' }} />
           <span className="mt-0.5 leading-none">{isHardLocked ? 'PIN' : 'LOCK'}</span>
           {showKeyHints && (
             <span className="desktop-keyhint pointer-events-none absolute -top-1.5 right-0 rounded border border-stone-700 bg-stone-900 px-1 py-0.5 font-mono text-[8px] text-stone-300">
@@ -348,17 +352,17 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
             onDash();
           }}
           aria-label="Dash / Perfect Dash"
-          className={`pointer-events-auto absolute flex flex-col items-center justify-center rounded-full border-2 bg-stone-950/92 font-display font-bold tracking-wide shadow-lg transition-transform active:scale-90 touch-none ${
+          className={`pointer-events-auto absolute flex flex-col items-center justify-center rounded-full border-2 bg-stone-950/92 font-display font-bold tracking-wide shadow-lg transition-transform active:scale-90 touch-none after:content-[''] after:absolute after:-inset-1 after:rounded-full ${
             dashReady
               ? 'border-sky-400 text-sky-100 hover:bg-stone-900'
               : 'border-stone-700 text-stone-400'
           }`}
           style={{
-            width: 'calc(48 * var(--tc-u))',
-            height: 'calc(48 * var(--tc-u))',
-            right: 'calc(92 * var(--tc-u))',
-            bottom: 'calc(8 * var(--tc-u))',
-            fontSize: 'calc(9 * var(--tc-u))',
+            width: 'calc(58 * var(--tc-u))',
+            height: 'calc(58 * var(--tc-u))',
+            right: 'calc(98 * var(--tc-u))',
+            bottom: 'calc(6 * var(--tc-u))',
+            fontSize: 'calc(10 * var(--tc-u))',
           }}
         >
           {dashCooldownRatio > 0.01 && (
@@ -369,7 +373,7 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
           )}
           <Zap
             className="relative text-sky-300"
-            style={{ width: 'calc(14 * var(--tc-u))', height: 'calc(14 * var(--tc-u))' }}
+            style={{ width: 'calc(17 * var(--tc-u))', height: 'calc(17 * var(--tc-u))' }}
           />
           <span className="relative font-mono-num leading-tight">
             {dashCooldownRatio <= 0.01 ? (isExhausted ? 'EXH' : 'DASH') : `${dashCooldownSec.toFixed(1)}s`}
@@ -389,15 +393,15 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
             onSkill();
           }}
           aria-label="Cast Class Skill"
-          className="pointer-events-auto absolute flex flex-col items-center justify-center rounded-full border-2 bg-stone-950/92 font-display font-bold text-white shadow-lg transition-transform active:scale-90 touch-none"
+          className="pointer-events-auto absolute flex flex-col items-center justify-center rounded-full border-2 bg-stone-950/92 font-display font-bold text-white shadow-lg transition-transform active:scale-90 touch-none after:content-[''] after:absolute after:-inset-1 after:rounded-full"
           style={{
-            width: 'calc(50 * var(--tc-u))',
-            height: 'calc(50 * var(--tc-u))',
-            right: 'calc(74 * var(--tc-u))',
-            bottom: 'calc(74 * var(--tc-u))',
-            fontSize: 'calc(9 * var(--tc-u))',
+            width: 'calc(60 * var(--tc-u))',
+            height: 'calc(60 * var(--tc-u))',
+            right: 'calc(78 * var(--tc-u))',
+            bottom: 'calc(72 * var(--tc-u))',
+            fontSize: 'calc(10 * var(--tc-u))',
             borderColor: skillReady ? '#34d399' : '#44403c',
-            boxShadow: skillReady ? '0 0 10px rgba(52, 211, 153, 0.4)' : undefined,
+            boxShadow: skillReady ? '0 0 12px rgba(52, 211, 153, 0.45)' : undefined,
           }}
         >
           {!skillReady && (
@@ -409,8 +413,8 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
           <Wand2
             className="relative"
             style={{
-              width: 'calc(15 * var(--tc-u))',
-              height: 'calc(15 * var(--tc-u))',
+              width: 'calc(18 * var(--tc-u))',
+              height: 'calc(18 * var(--tc-u))',
               color: skillReady ? '#6ee7b7' : '#a8a29e',
             }}
           />
@@ -433,32 +437,34 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
             onBurst();
           }}
           aria-label="Unleash Ultimate"
-          className={`pointer-events-auto absolute flex flex-col items-center justify-center overflow-hidden rounded-full border-2 bg-stone-950/95 font-display font-extrabold text-white shadow-xl transition-transform active:scale-90 touch-none ${
+          className={`pointer-events-auto absolute flex flex-col items-center justify-center rounded-full border-2 bg-stone-950/95 font-display font-extrabold text-white shadow-xl transition-transform active:scale-90 touch-none after:content-[''] after:absolute after:-inset-1 after:rounded-full ${
             burstReady ? 'ring-2 ring-amber-300/75' : 'opacity-92'
           }`}
           style={{
-            width: 'calc(54 * var(--tc-u))',
-            height: 'calc(54 * var(--tc-u))',
-            right: 'calc(6 * var(--tc-u))',
-            bottom: 'calc(92 * var(--tc-u))',
-            fontSize: 'calc(9.5 * var(--tc-u))',
+            width: 'calc(62 * var(--tc-u))',
+            height: 'calc(62 * var(--tc-u))',
+            right: 'calc(12 * var(--tc-u))',
+            bottom: 'calc(98 * var(--tc-u))',
+            fontSize: 'calc(10.5 * var(--tc-u))',
             borderColor: burstReady ? '#fbbf24' : '#78350f',
             boxShadow: burstReady ? '0 0 18px rgba(251, 191, 36, 0.7)' : undefined,
           }}
         >
-          <span
-            className="pointer-events-none absolute inset-x-0 bottom-0 transition-all duration-150"
-            style={{
-              height: `${Math.min(1, Math.max(0, energy)) * 100}%`,
-              backgroundColor: burstReady ? 'rgba(251, 191, 36, 0.35)' : `${elDef.color}44`,
-            }}
-          />
+          <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-full">
+            <span
+              className="pointer-events-none absolute inset-x-0 bottom-0 transition-all duration-150"
+              style={{
+                height: `${Math.min(1, Math.max(0, energy)) * 100}%`,
+                backgroundColor: burstReady ? 'rgba(251, 191, 36, 0.35)' : `${elDef.color}44`,
+              }}
+            />
+          </span>
           <RadialSweep ratio={Math.min(1, Math.max(0, energy))} color="#fbbf24" strokeWidth={6} />
           <Flame
             className="relative"
             style={{
-              width: 'calc(16 * var(--tc-u))',
-              height: 'calc(16 * var(--tc-u))',
+              width: 'calc(19 * var(--tc-u))',
+              height: 'calc(19 * var(--tc-u))',
               color: burstReady ? '#fef08a' : '#f59e0b',
             }}
           />
@@ -478,26 +484,27 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
           onPointerDown={startAttackHold}
           onPointerUp={endAttackHold}
           onPointerCancel={endAttackHold}
+          onLostPointerCapture={endAttackHold}
           aria-label="Attack / Counter / Execution"
-          className={`pointer-events-auto absolute flex flex-col items-center justify-center rounded-full border-3 bg-stone-950/95 font-display font-extrabold tracking-wider text-white shadow-2xl transition-transform touch-none ${
+          className={`pointer-events-auto absolute flex flex-col items-center justify-center rounded-full border-[3px] bg-stone-950/95 font-display font-extrabold tracking-wider text-white shadow-2xl transition-transform touch-none after:content-[''] after:absolute after:-inset-1.5 after:rounded-full ${
             attackPressed ? 'scale-92' : 'hover:scale-[1.03]'
           }`}
           style={{
-            width: 'calc(68 * var(--tc-u))',
-            height: 'calc(68 * var(--tc-u))',
-            right: 'calc(2 * var(--tc-u))',
-            bottom: 'calc(2 * var(--tc-u))',
-            fontSize: 'calc(11 * var(--tc-u))',
+            width: 'calc(82 * var(--tc-u))',
+            height: 'calc(82 * var(--tc-u))',
+            right: 'calc(4 * var(--tc-u))',
+            bottom: 'calc(4 * var(--tc-u))',
+            fontSize: 'calc(12.5 * var(--tc-u))',
             borderColor: atkBorderColor,
             boxShadow:
               attackPressed || finisherReady || counterReadySec > 0
-                ? `0 0 20px ${atkBorderColor}`
-                : `0 0 12px ${atkBorderColor}55`,
+                ? `0 0 22px ${atkBorderColor}`
+                : `0 0 14px ${atkBorderColor}55`,
           }}
         >
           <span
             className="mb-0.5 inline-flex items-center justify-center"
-            style={{ width: 'calc(21 * var(--tc-u))', height: 'calc(21 * var(--tc-u))' }}
+            style={{ width: 'calc(26 * var(--tc-u))', height: 'calc(26 * var(--tc-u))' }}
           >
             <ClassEmblem servantClass={servantClass} className="h-full w-full" />
           </span>
@@ -510,8 +517,8 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
                   key={idx}
                   className="rounded-full transition-all"
                   style={{
-                    width: 'calc(8 * var(--tc-u))',
-                    height: 'calc(3.5 * var(--tc-u))',
+                    width: 'calc(9.5 * var(--tc-u))',
+                    height: 'calc(4 * var(--tc-u))',
                     backgroundColor: active ? atkBorderColor : '#44403c',
                     boxShadow: active ? `0 0 4px ${atkBorderColor}` : undefined,
                   }}

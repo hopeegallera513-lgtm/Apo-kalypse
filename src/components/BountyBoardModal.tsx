@@ -13,11 +13,9 @@ import {
 } from 'lucide-react';
 import { PlayZone } from '../game/fountain';
 import {
-  LootToastItem,
   MASTERY_MAX_RANK,
   MILESTONE_CHAINS,
   RpgState,
-  allocToastId,
   claimAchievement,
   claimAllDailyQuests,
   claimAllReadyMilestones,
@@ -41,7 +39,6 @@ interface BountyBoardModalProps {
   onSelectBounty: (def: DistrictBountyDef) => void;
   onRerollCommissions: () => void;
   onClaimBounty: () => void;
-  onPushToast: (toast: LootToastItem) => void;
   onRpgChange: (next: RpgState) => void;
   onClose: () => void;
 }
@@ -59,7 +56,6 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
   onSelectBounty,
   onRerollCommissions,
   onClaimBounty,
-  onPushToast,
   onRpgChange,
   onClose,
 }) => {
@@ -353,19 +349,8 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
                   type="button"
                   disabled={claimableDailyCount === 0}
                   onClick={() => {
-                    const { next, claimedCount, catchUpUsed } = claimAllDailyQuests(rpg);
+                    const { next } = claimAllDailyQuests(rpg);
                     onRpgChange(next);
-                    if (claimedCount > 0) {
-                      onPushToast({
-                        id: allocToastId(),
-                        name: `${claimedCount} Daily Quest${claimedCount > 1 ? 's' : ''} Claimed`,
-                        rarity: 4,
-                        subtitle:
-                          catchUpUsed > 0
-                            ? `Catch-Up 2x MXP applied (${catchUpUsed} charge${catchUpUsed > 1 ? 's' : ''})`
-                            : 'Progress added to Daily Chest Track',
-                      });
-                    }
                   }}
                   className="inline-flex min-h-[clamp(32px,7.5dvh,38px)] items-center gap-1.5 rounded-lg bg-sky-400 px-3 py-1 font-display text-[clamp(10px,2.1dvh,11.5px)] font-extrabold text-stone-950 active:scale-95 disabled:bg-stone-800 disabled:text-stone-500 whitespace-nowrap"
                 >
@@ -393,7 +378,6 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
                         const res = claimDailyChest(rpg, 2);
                         if (res.ok) {
                           onRpgChange(res.next);
-                          if (res.toast) onPushToast(res.toast);
                         }
                       }}
                       className={`inline-flex min-h-[clamp(30px,7dvh,36px)] items-center gap-1 rounded-lg px-2.5 py-1 text-[clamp(9.5px,2dvh,11px)] font-extrabold transition active:scale-95 whitespace-nowrap ${
@@ -415,7 +399,6 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
                         const res = claimDailyChest(rpg, 4);
                         if (res.ok) {
                           onRpgChange(res.next);
-                          if (res.toast) onPushToast(res.toast);
                         }
                       }}
                       className={`inline-flex min-h-[clamp(30px,7dvh,36px)] items-center gap-1 rounded-lg px-2.5 py-1 text-[clamp(9.5px,2dvh,11px)] font-extrabold transition active:scale-95 whitespace-nowrap ${
@@ -502,12 +485,6 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
                     const { next, claimedCount } = claimAllReadyMilestones(rpg);
                     if (claimedCount > 0) {
                       onRpgChange(next);
-                      onPushToast({
-                        id: allocToastId(),
-                        name: `${claimedCount} Milestone${claimedCount > 1 ? 's' : ''} Claimed`,
-                        rarity: 5,
-                        subtitle: 'Next Milestone Tiers unlocked with carried progress',
-                      });
                     }
                   }}
                   className="inline-flex min-h-[clamp(32px,7.5dvh,38px)] items-center gap-1.5 rounded-lg bg-purple-400 px-3 py-1 font-display text-[clamp(10px,2.1dvh,11.5px)] font-extrabold text-stone-950 active:scale-95 disabled:bg-stone-800 disabled:text-stone-500 whitespace-nowrap"

@@ -359,6 +359,7 @@ export class CombatEntityPools {
   public releaseZombie(z: ZombieEntity): void {
     z.group.visible = false;
     if (z.telegraphRing) z.telegraphRing.visible = false;
+    if (z.overheadBars) z.overheadBars.visible = false;
     z.staggerHalo.visible = false;
     if (z.hitFlash > 0) {
       z.hitFlash = 0;

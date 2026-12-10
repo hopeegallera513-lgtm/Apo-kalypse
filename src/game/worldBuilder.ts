@@ -2361,7 +2361,7 @@ export function buildKidapawanWorld(
     combatGroup.add(cLight);
   });
 
-  // Sunlit Floating Dandelion Wisps & Blossom Petals in Kidapawan Plaza (180 GPU particles in 1 draw call)
+  // Sunlit Floating Dandelion Wisps & Blossom Petals in Kidapawan Plaza (180 GPU particles via Rust/Wasm)
   const fireflyCount = 180;
   const ffPos = new Float32Array(fireflyCount * 3);
   const ffColor = new Float32Array(fireflyCount * 3);
@@ -2371,53 +2371,16 @@ export function buildKidapawanWorld(
   const ffTmpCol = new THREE.Color();
   const ffPalette = [0xfff6c4, 0xfde68a, 0xffdbe6, 0xd9f99d, 0xffffff];
 
+  seed = wasmKernels.generateAmbientPoints(0, fireflyCount, seed);
+  ffPos.set(wasmKernels.wgAmbPos.subarray(0, fireflyCount * 3));
+  ffDrift.set(wasmKernels.wgAmbDrift.subarray(0, fireflyCount * 3));
+  ffPhase.set(wasmKernels.wgAmbPhase.subarray(0, fireflyCount));
+  ffSize.set(wasmKernels.wgAmbSize.subarray(0, fireflyCount));
   for (let i = 0; i < fireflyCount; i++) {
-    let fx = 0;
-    let fy = 2.0;
-    let fz = 0;
-    let hex = ffPalette[i % ffPalette.length];
-
-    if (i < 72) {
-      // Sunlit Fountain & Courtyard Deck Petals
-      const ang = (i / 72) * Math.PI * 2 + rand() * 0.4;
-      const rad = 6.5 + rand() * 19.0;
-      fx = Math.cos(ang) * rad;
-      fz = Math.sin(ang) * rad;
-      fy = 1.65 + rand() * 3.4;
-      hex = i % 3 === 0 ? 0xffffff : i % 3 === 1 ? 0xfff6c4 : 0xd9f99d;
-    } else if (i < 118) {
-      // Sunflower Garden & Hedge Flowerbeds
-      if (i < 96) {
-        fx = 22 + (rand() - 0.5) * 20;
-        fz = -20 + (rand() - 0.5) * 14;
-      } else {
-        fx = -42 + (rand() - 0.5) * 8;
-        fz = (i % 2 === 0 ? 24 : -24) + (rand() - 0.5) * 18;
-      }
-      fy = 1.15 + rand() * 2.9;
-      hex = i % 3 === 0 ? 0xfde68a : i % 2 === 0 ? 0xffdbe6 : 0xfff6c4;
-    } else {
-      // Meadow Lawns & beneath Orchard Canopies
-      fx = -46 + rand() * 94;
-      fz = -44 + rand() * 88;
-      fy = 1.1 + rand() * 4.4;
-      hex = ffPalette[i % ffPalette.length];
-    }
-
-    ffPos[i * 3] = fx;
-    ffPos[i * 3 + 1] = fy;
-    ffPos[i * 3 + 2] = fz;
-
-    ffTmpCol.setHex(hex);
+    ffTmpCol.setHex(ffPalette[wasmKernels.wgAmbPalIdx[i]] ?? 0xffffff);
     ffColor[i * 3] = ffTmpCol.r;
     ffColor[i * 3 + 1] = ffTmpCol.g;
     ffColor[i * 3 + 2] = ffTmpCol.b;
-
-    ffPhase[i] = rand() * Math.PI * 2;
-    ffDrift[i * 3] = 0.38 + rand() * 0.68;
-    ffDrift[i * 3 + 1] = 0.55 + rand() * 0.95;
-    ffDrift[i * 3 + 2] = 0.6 + rand() * 1.4;
-    ffSize[i] = 6.0 + rand() * 5.2;
   }
 
   const fireflyGeo = registry.trackGeo(new THREE.BufferGeometry());
@@ -2433,7 +2396,7 @@ export function buildKidapawanWorld(
   parkFireflies.renderOrder = 4;
   parkGroup.add(parkFireflies);
 
-  // Drifting Sunlit Breeze Leaves & Golden Pollen Motes across Town Streets (150 GPU particles)
+  // Drifting Sunlit Breeze Leaves & Golden Pollen Motes across Town Streets (150 GPU particles via Rust/Wasm)
   const ashCount = 150;
   const ashPos = new Float32Array(ashCount * 3);
   const ashColor = new Float32Array(ashCount * 3);
@@ -2442,37 +2405,16 @@ export function buildKidapawanWorld(
   const ashSize = new Float32Array(ashCount);
   const ashPalette = [0xa3d95d, 0xfde08d, 0xe8a768, 0xfff4cf];
 
+  seed = wasmKernels.generateAmbientPoints(1, ashCount, seed);
+  ashPos.set(wasmKernels.wgAmbPos.subarray(0, ashCount * 3));
+  ashDrift.set(wasmKernels.wgAmbDrift.subarray(0, ashCount * 3));
+  ashPhase.set(wasmKernels.wgAmbPhase.subarray(0, ashCount));
+  ashSize.set(wasmKernels.wgAmbSize.subarray(0, ashCount));
   for (let i = 0; i < ashCount; i++) {
-    const ringSide = i % 4;
-    let ax = 0;
-    let az = 0;
-    if (ringSide === 0) {
-      ax = -110 + rand() * 54;
-      az = -105 + rand() * 210;
-    } else if (ringSide === 1) {
-      ax = 60 + rand() * 54;
-      az = -105 + rand() * 210;
-    } else if (ringSide === 2) {
-      ax = -105 + rand() * 210;
-      az = -110 + rand() * 56;
-    } else {
-      ax = -105 + rand() * 210;
-      az = 54 + rand() * 58;
-    }
-    ashPos[i * 3] = ax;
-    ashPos[i * 3 + 1] = 0.8 + rand() * 5.2;
-    ashPos[i * 3 + 2] = az;
-
-    ffTmpCol.setHex(ashPalette[i % ashPalette.length]);
+    ffTmpCol.setHex(ashPalette[wasmKernels.wgAmbPalIdx[i]] ?? 0xfff4cf);
     ashColor[i * 3] = ffTmpCol.r;
     ashColor[i * 3 + 1] = ffTmpCol.g;
     ashColor[i * 3 + 2] = ffTmpCol.b;
-
-    ashPhase[i] = rand() * Math.PI * 2;
-    ashDrift[i * 3] = 0.35 + rand() * 0.65;
-    ashDrift[i * 3 + 1] = 0.4 + rand() * 0.85;
-    ashDrift[i * 3 + 2] = 0.9 + rand() * 1.8;
-    ashSize[i] = 4.5 + rand() * 3.8;
   }
 
   const ashGeo = registry.trackGeo(new THREE.BufferGeometry());

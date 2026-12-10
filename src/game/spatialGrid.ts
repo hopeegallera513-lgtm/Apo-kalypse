@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrientedCollider, WORLD_BOUNDS } from './constants';
-import { fastDistSq2D } from './wasmKernels';
+import { fastDistSq2D, wasmKernels } from './wasmKernels';
 
 export { fastDistSq2D };
 export type DistSq2DFn = (dx: number, dz: number) => number;
@@ -161,6 +161,7 @@ interface PreparedCollider {
 export class StaticColliderGrid {
   private readonly minX: number;
   private readonly minZ: number;
+  private readonly cellSize: number;
   private readonly invCellSize: number;
   private readonly cols: number;
   private readonly rows: number;
@@ -179,6 +180,7 @@ export class StaticColliderGrid {
   ) {
     this.minX = minX;
     this.minZ = minZ;
+    this.cellSize = cellSize;
     this.invCellSize = 1 / cellSize;
     this.cols = Math.max(1, Math.ceil((maxX - minX) * this.invCellSize));
     this.rows = Math.max(1, Math.ceil((maxZ - minZ) * this.invCellSize));
@@ -233,6 +235,38 @@ export class StaticColliderGrid {
   private toRow(z: number): number {
     const r = Math.floor((z - this.minZ) * this.invCellSize);
     return r < 0 ? 0 : r >= this.rows ? this.rows - 1 : r;
+  }
+
+  /**
+   * Uploads precomputed OBB colliders into shared WASM linear memory and rebuilds
+   * the WASM spatial hash buckets for zero-copy 60Hz collision resolution.
+   */
+  public uploadToWasm(): void {
+    const n = Math.min(this.colliders.length, wasmKernels.maxColliders);
+    const {
+      colCx,
+      colCz,
+      colHalfW,
+      colHalfD,
+      colCosY,
+      colSinY,
+      colAabbHx,
+      colAabbHz,
+      colRotated,
+    } = wasmKernels;
+    for (let i = 0; i < n; i++) {
+      const box = this.colliders[i];
+      colCx[i] = box.cx;
+      colCz[i] = box.cz;
+      colHalfW[i] = box.halfW;
+      colHalfD[i] = box.halfD;
+      colCosY[i] = box.cosY;
+      colSinY[i] = box.sinY;
+      colAabbHx[i] = box.aabbHalfX;
+      colAabbHz[i] = box.aabbHalfZ;
+      colRotated[i] = box.rotated ? 1 : 0;
+    }
+    wasmKernels.rebuildColliderGrid(n, this.cellSize, this.minX, this.minZ, this.cols, this.rows);
   }
 
   public resolveCircle(pos: THREE.Vector3, radius: number): void {
