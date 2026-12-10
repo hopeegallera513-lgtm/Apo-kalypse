@@ -12,7 +12,7 @@ pub const NAV_MIN_Z: f32 = -220.0;
 pub const NAV_CELL_SIZE: f32 = 5.5;
 pub const NAV_INV_CELL: f32 = 1.0 / NAV_CELL_SIZE;
 
-const INF_DIST: f32 = 1_000_000_000.0;
+const INF_DIST: i32 = 1_000_000_000;
 const INV_SQRT2: f32 = 0.70710677;
 const NAV_OBB_PAD: f32 = 0.9;
 
@@ -152,7 +152,7 @@ pub fn compute_flow_field_impl(arena: &mut KernelArena, target_x: f32, target_z:
     // BFS flood fill (4-connected shortest hop distance)
     let mut head = 0_usize;
     let mut tail = 0_usize;
-    arena.nav_dist[target_cell as usize] = 0.0;
+    arena.nav_dist[target_cell as usize] = 0;
     arena.nav_queue[tail] = target_cell;
     tail += 1;
 
@@ -160,7 +160,7 @@ pub fn compute_flow_field_impl(arena: &mut KernelArena, target_x: f32, target_z:
         let curr = arena.nav_queue[head];
         head += 1;
         let cur_d = arena.nav_dist[curr as usize];
-        let next_d = cur_d + 1.0;
+        let next_d = cur_d + 1;
         let cc = curr % cols;
         let cr = curr / cols;
 

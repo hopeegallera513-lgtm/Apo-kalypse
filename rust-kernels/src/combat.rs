@@ -203,7 +203,7 @@ pub fn evaluate_melee_arc_hits_impl(
         let iu = i as usize;
         let dx = arena.z_x[iu] - px;
         let dz = arena.z_z[iu] - pz;
-        let dist = (dx * dx + dz * dz).sqrt();
+        let dist = crate::fast_sqrt(dx * dx + dz * dz);
         if dist <= range + arena.z_rad[iu] {
             let mut dir_x = dx;
             let mut dir_z = dz;

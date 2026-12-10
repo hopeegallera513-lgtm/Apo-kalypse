@@ -636,7 +636,7 @@ export function buildKidapawanWorld(
     plazaGroup.add(cyl);
   });
 
-  // Top 1.32m Cream-Sandstone Fountain Courtyard Deck
+  // Top 1.32m Cream-Sandstone Circular Fountain Courtyard Deck
   const starDeckGeo = registry.trackGeo(new THREE.CylinderGeometry(20.2, 20.2, 1.32, 48));
   scaleGeometryUVs(starDeckGeo, 7, 7);
   const starDeck = new THREE.Mesh(starDeckGeo, plazaPavingMat);
@@ -690,45 +690,49 @@ export function buildKidapawanWorld(
   const fountainGroup = new THREE.Group();
   fountainGroup.position.set(0, 1.32, 0);
 
-  // Plump Pillowy Rounded Garden Hedge Collar around Fountain Basin
+  // Octagonal Garden Hedge Collar around Fountain Basin
   const fHedgeBase = new THREE.Mesh(
-    colorizeGeometry(new THREE.TorusGeometry(10.85, 0.88, 12, 36).rotateX(Math.PI / 2), 0x4ca13a, 0.035, registry),
+    colorizeGeometry(new THREE.TorusGeometry(10.85, 0.88, 8, 8).rotateX(Math.PI / 2), 0x4ca13a, 0.035, registry),
     palette.foliage
   );
   fHedgeBase.name = 'fountain_hedge';
   fHedgeBase.position.y = 0.55;
+  fHedgeBase.rotation.y = Math.PI / 8;
   fHedgeBase.scale.set(1, 0.82, 1);
   fHedgeBase.castShadow = true;
   fHedgeBase.receiveShadow = true;
   fountainGroup.add(fHedgeBase);
 
   const fRim = new THREE.Mesh(
-    colorizeGeometry(new THREE.CylinderGeometry(10.0, 10.35, 1.12, 36), 0xf3e4cd, 0.025, registry),
+    colorizeGeometry(new THREE.CylinderGeometry(10.0, 10.35, 1.12, 8), 0xf3e4cd, 0.025, registry),
     palette.stone
   );
   fRim.name = 'fountain_rim';
   fRim.position.y = 0.56;
+  fRim.rotation.y = Math.PI / 8;
   fRim.castShadow = true;
   fRim.receiveShadow = true;
   fountainGroup.add(fRim);
 
-  // Smooth rounded sandstone coping lip around fountain rim
+  // Octagonal faceted sandstone coping lip around fountain rim
   const fRimLip = new THREE.Mesh(
-    colorizeGeometry(new THREE.TorusGeometry(9.45, 0.56, 12, 36).rotateX(Math.PI / 2), 0xf8ecd9, 0.02, registry),
+    colorizeGeometry(new THREE.TorusGeometry(9.45, 0.56, 8, 8).rotateX(Math.PI / 2), 0xf8ecd9, 0.02, registry),
     palette.stone
   );
   fRimLip.name = 'fountain_rim';
   fRimLip.position.y = 1.12;
+  fRimLip.rotation.y = Math.PI / 8;
   fRimLip.scale.set(1, 0.45, 1);
   fRimLip.castShadow = true;
   fRimLip.receiveShadow = true;
   fountainGroup.add(fRimLip);
 
   const fInnerPool = new THREE.Mesh(
-    colorizeGeometry(new THREE.CylinderGeometry(8.95, 8.95, 1.14, 36), 0x2f7d82, 0.025, registry),
+    colorizeGeometry(new THREE.CylinderGeometry(8.95, 8.95, 1.14, 8), 0x269aa0, 0.025, registry),
     palette.stone
   );
   fInnerPool.position.y = 0.57;
+  fInnerPool.rotation.y = Math.PI / 8;
   fountainGroup.add(fInnerPool);
 
   // Smooth river pebbles visible beneath the sunlit jade-turquoise fountain water
@@ -748,10 +752,11 @@ export function buildKidapawanWorld(
   fountainGroup.add(pebbleInst);
 
   const fWater = new THREE.Mesh(
-    colorizeGeometry(new THREE.CylinderGeometry(8.65, 8.65, 0.12, 36), 0x3f9da0, 0.02, registry),
+    colorizeGeometry(new THREE.CylinderGeometry(8.65, 8.65, 0.12, 8), 0x32b8bd, 0.02, registry),
     palette.water
   );
   fWater.position.y = 1.15;
+  fWater.rotation.y = Math.PI / 8;
   fountainGroup.add(fWater);
 
   // Subdivided concentric disc geometry so water vertex waves undulate smoothly across the basin

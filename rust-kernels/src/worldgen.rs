@@ -34,7 +34,7 @@ fn park_miller_next(seed: &mut u32) -> f32 {
 
 #[inline(always)]
 fn rand_u32_f32(seed: &mut u32) -> f32 {
-    *seed = xorshift32(*seed);
+    xorshift32(seed);
     ((*seed & 0x00ff_ffff) as f32) * (1.0 / 16_777_216.0)
 }
 
@@ -397,7 +397,7 @@ pub fn pick_street_spawn_pos_impl(
         let t = rand_u32_f32(&mut seed);
         let dx = x2 - x1;
         let dz = z2 - z1;
-        let mut len = (dx * dx + dz * dz).sqrt();
+        let mut len = crate::fast_sqrt(dx * dx + dz * dz);
         if len < 0.0001 {
             len = 1.0;
         }
@@ -421,11 +421,11 @@ pub fn pick_street_spawn_pos_impl(
         }
         let dpx = rx - player_x;
         let dpz = rz - player_z;
-        let dist_player = (dpx * dpx + dpz * dpz).sqrt();
+        let dist_player = crate::fast_sqrt(dpx * dpx + dpz * dpz);
         if dist_player < min_dist {
             continue;
         }
-        let dist_center = (rx * rx + rz * rz).sqrt();
+        let dist_center = crate::fast_sqrt(rx * rx + rz * rz);
         let score = dist_center + (dist_player - 36.0).abs() * 0.6;
         if score < best_score {
             best_score = score;

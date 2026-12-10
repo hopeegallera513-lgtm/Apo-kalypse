@@ -34,7 +34,7 @@ const PI: f32 = core::f32::consts::PI;
 const TAU: f32 = core::f32::consts::TAU;
 
 #[inline(always)]
-fn xorshift32(state: &mut u32) -> f32 {
+pub(crate) fn xorshift32(state: &mut u32) -> f32 {
     let mut x = if *state == 0 { 0x9E37_79B9 } else { *state };
     x ^= x << 13;
     x ^= x >> 17;

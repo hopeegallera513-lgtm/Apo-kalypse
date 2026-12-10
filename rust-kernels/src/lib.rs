@@ -347,22 +347,15 @@ pub(crate) fn round_even_f32(x: f32) -> f32 {
 
 #[inline(always)]
 pub(crate) fn fast_sqrt(x: f32) -> f32 {
-    #[cfg(target_arch = "wasm32")]
-    {
-        core::arch::wasm32::f32_sqrt(x)
+    if x <= 0.0 {
+        return 0.0;
     }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        if x <= 0.0 {
-            return 0.0;
-        }
-        let mut g = if x > 1.0 { x * 0.5 } else { 1.0 };
-        g = 0.5 * (g + x / g);
-        g = 0.5 * (g + x / g);
-        g = 0.5 * (g + x / g);
-        g = 0.5 * (g + x / g);
-        0.5 * (g + x / g)
-    }
+    let mut g = if x > 1.0 { x * 0.5 } else { 1.0 };
+    g = 0.5 * (g + x / g);
+    g = 0.5 * (g + x / g);
+    g = 0.5 * (g + x / g);
+    g = 0.5 * (g + x / g);
+    0.5 * (g + x / g)
 }
 
 /// Cody-Waite range-reduced pure-f32 (sin, cos) accurate to < 1e-6.
