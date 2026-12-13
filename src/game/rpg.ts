@@ -1559,8 +1559,8 @@ export function loadSavedProfile(): SavedProfile {
     bestWave: 1,
     shakeStrength: 1,
     reducedMotion: false,
-    bloomStrength: 1,
-    bloomRadius: 1,
+    bloomStrength: 0,
+    bloomRadius: 2.0,
   };
   if (typeof window === 'undefined') return fallback;
   try {
@@ -1575,8 +1575,8 @@ export function loadSavedProfile(): SavedProfile {
       bestWave: typeof parsed.bestWave === 'number' ? parsed.bestWave : 1,
       shakeStrength: typeof parsed.shakeStrength === 'number' ? Math.max(0, Math.min(1, parsed.shakeStrength)) : 1,
       reducedMotion: Boolean(parsed.reducedMotion),
-      bloomStrength: typeof parsed.bloomStrength === 'number' ? Math.max(0, Math.min(2, parsed.bloomStrength)) : 1,
-      bloomRadius: typeof parsed.bloomRadius === 'number' ? Math.max(0.1, Math.min(2, parsed.bloomRadius)) : 1,
+      bloomStrength: typeof parsed.bloomStrength === 'number' ? Math.max(0, Math.min(2, parsed.bloomStrength)) : 0,
+      bloomRadius: typeof parsed.bloomRadius === 'number' ? Math.max(0.1, Math.min(2, parsed.bloomRadius)) : 2.0,
     };
   } catch {
     return fallback;
@@ -1607,8 +1607,8 @@ export function resetSavedProfile(): SavedProfile {
     bestWave: 1,
     shakeStrength: 1,
     reducedMotion: false,
-    bloomStrength: 1,
-    bloomRadius: 1,
+    bloomStrength: 0,
+    bloomRadius: 2.0,
   };
 }
 

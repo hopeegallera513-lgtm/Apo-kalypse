@@ -513,11 +513,10 @@ export function getGroundElevation(x: number, z: number): number {
   if (x >= -52 && x <= 56 && z >= -49.5 && z <= 49.5) {
     const r = Math.hypot(x, z);
     if (r <= 20.2) return 1.32;
-    if (r <= 22.4) return 1.24;
-    if (r <= 24.3) return 1.04;
-    if (r <= 26.2) return 0.85;
-    if (r <= 28.1) return 0.68;
-    if (r <= 30.0) return 0.54;
+    if (r <= 21.6) return 1.16;
+    if (r <= 23.0) return 0.98;
+    if (r <= 24.4) return 0.80;
+    if (r <= 25.8) return 0.62;
     return 0.48;
   }
   // City Hall concrete forecourt

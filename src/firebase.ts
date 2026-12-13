@@ -225,9 +225,9 @@ export async function loadCloudUserProfile(user: User): Promise<CloudLoadedData 
           typeof data.shakeStrength === 'number' ? Math.max(0, Math.min(1, data.shakeStrength)) : 1,
         reducedMotion: Boolean(data.reducedMotion),
         bloomStrength:
-          typeof data.bloomStrength === 'number' ? Math.max(0, Math.min(2, data.bloomStrength)) : 1,
+          typeof data.bloomStrength === 'number' ? Math.max(0, Math.min(2, data.bloomStrength)) : 0,
         bloomRadius:
-          typeof data.bloomRadius === 'number' ? Math.max(0.1, Math.min(2, data.bloomRadius)) : 1,
+          typeof data.bloomRadius === 'number' ? Math.max(0.1, Math.min(2, data.bloomRadius)) : 2.0,
       },
       existsInCloud: true,
       updatedAtMs: updatedTs,

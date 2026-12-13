@@ -524,13 +524,14 @@ export function createFairyMistShaderMaterial(): THREE.ShaderMaterial {
 }
 
 /**
- * Sunlit drifting breeze leaves & warm golden dust motes in the outdoor town streets.
+ * Apocalyptic rising glowing fire embers & drifting dark soot ash across the overrun combat zone.
  */
 export function createApocalypseAshShaderMaterial(pixelRatio = 1): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     blending: THREE.NormalBlending,
+    toneMapped: false,
     uniforms: {
       uTime: { value: 0 },
       uPixelRatio: { value: Math.min(2, Math.max(1, pixelRatio)) },
@@ -546,34 +547,285 @@ export function createApocalypseAshShaderMaterial(pixelRatio = 1): THREE.ShaderM
 
       varying vec3 vColor;
       varying float vAlpha;
+      varying float vEmber;
 
       void main() {
         vColor = aColor;
         float t = uTime;
         vec3 pos = position;
-        pos.x += sin(t * aDrift.x * 0.6 + aPhase) * aDrift.z * 1.5;
-        pos.y += mod(t * (0.3 + aDrift.y * 0.22) + aPhase * 1.8, 7.2) - 2.0;
-        pos.z += cos(t * aDrift.x * 0.5 + aPhase * 1.3) * aDrift.z * 1.5;
+        // Swirling thermal updraft drift
+        pos.x += sin(t * aDrift.x * 0.95 + aPhase) * aDrift.z * 2.1 + cos(t * 0.45 + aPhase * 2.3) * 0.8;
+        pos.y += mod(t * (0.65 + aDrift.y * 0.55) + aPhase * 2.4, 11.5) - 1.5;
+        pos.z += cos(t * aDrift.x * 0.82 + aPhase * 1.3) * aDrift.z * 2.1;
 
-        float fadeBand = smoothstep(-1.8, 0.3, pos.y) * smoothstep(6.0, 3.0, pos.y);
-        float shimmer = 0.6 + 0.4 * sin(t * (1.2 + aDrift.y) + aPhase * 3.5);
-        vAlpha = fadeBand * shimmer;
+        float fadeBand = smoothstep(-1.2, 0.8, pos.y) * smoothstep(10.0, 5.5, pos.y);
+        float flicker = 0.55 + 0.45 * sin(t * (3.2 + aDrift.y * 2.4) + aPhase * 4.1);
+        vEmber = smoothstep(0.35, 0.85, aColor.r - aColor.b * 0.5);
+        vAlpha = fadeBand * mix(0.65, flicker, vEmber);
 
         vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
         gl_Position = projectionMatrix * mvPosition;
-        gl_PointSize = clamp(aSize * uPixelRatio, 2.5, 11.0);
+        gl_PointSize = clamp(aSize * uPixelRatio * (0.85 + 0.35 * vEmber * flicker), 2.5, 13.5);
       }
     `,
     fragmentShader: /* glsl */ `
       varying vec3 vColor;
       varying float vAlpha;
+      varying float vEmber;
 
       void main() {
         vec2 d = gl_PointCoord - 0.5;
         float dist = length(d) * 2.0;
         if (dist > 1.0) discard;
-        float soft = exp(-dist * dist * 3.2) * (1.0 - smoothstep(0.55, 1.0, dist));
-        gl_FragColor = vec4(vColor, clamp(soft * vAlpha * 0.65, 0.0, 0.80));
+        float core = exp(-dist * dist * 4.2);
+        float halo = (1.0 - smoothstep(0.35, 1.0, dist));
+        vec3 col = mix(vColor, mix(vColor * 1.45, vec3(1.0, 0.95, 0.72), core * 0.65), vEmber);
+        float alpha = (core * 0.72 + halo * 0.38) * vAlpha * mix(0.62, 0.94, vEmber);
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.96));
+      }
+    `,
+  });
+}
+
+/**
+ * Instanced GPU-animated volumetric-style apocalyptic flame shader (crossed vertical flame cards).
+ * Supports USE_INSTANCING with automatic per-instance flicker phase derived from world translation.
+ */
+export function createApocalypticFireShaderMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+    uniforms: {
+      uTime: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying float vPhase;
+      uniform float uTime;
+
+      void main() {
+        vUv = uv;
+        float phase = 0.0;
+        #ifdef USE_INSTANCING
+          phase = instanceMatrix[3][0] * 0.73 + instanceMatrix[3][2] * 1.19;
+        #endif
+        vPhase = phase;
+
+        vec3 pos = position;
+        // Billowing flame-tip sway anchored firmly at base (uv.y == 0)
+        float tip = pow(clamp(uv.y, 0.0, 1.0), 1.35);
+        pos.x += sin(uTime * 5.8 + uv.y * 5.2 + phase) * 0.14 * tip;
+        pos.z += cos(uTime * 4.9 + uv.y * 4.6 + phase * 1.3) * 0.14 * tip;
+
+        vec4 localPos = vec4(pos, 1.0);
+        #ifdef USE_INSTANCING
+          localPos = instanceMatrix * localPos;
+        #endif
+        gl_Position = projectionMatrix * modelViewMatrix * localPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      varying vec2 vUv;
+      varying float vPhase;
+
+      float hash2(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+      }
+      float vnoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash2(i), hash2(i + vec2(1.0, 0.0)), u.x),
+          mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+
+      void main() {
+        vec2 uv = vUv;
+        float t = uTime * 2.9 + vPhase;
+        float xDist = abs(uv.x - 0.5) * 2.0;
+
+        // Multi-octave upward-scrolling flame turbulence
+        float n1 = vnoise(vec2(uv.x * 4.2 + sin(t * 0.7) * 0.25, uv.y * 3.6 - t * 1.55));
+        float n2 = vnoise(vec2(uv.x * 8.5 - cos(t * 0.9) * 0.2, uv.y * 7.2 - t * 2.65));
+        float turb = n1 * 0.65 + n2 * 0.35;
+
+        // Teardrop silhouette tapering sharply toward licking tongues at top
+        float widthAtY = mix(0.92, 0.12, pow(uv.y, 0.85));
+        float flameEdge = widthAtY - (1.0 - turb) * (0.28 + 0.58 * uv.y);
+        float mask = smoothstep(flameEdge + 0.14, flameEdge - 0.22, xDist);
+        mask *= smoothstep(0.0, 0.14, uv.y) * smoothstep(1.0, 0.62, uv.y + (0.45 - turb) * 0.32);
+
+        if (mask < 0.02) discard;
+
+        // White-yellow hot core -> rich fiery orange -> deep crimson outer licks
+        float heat = clamp(mask * (1.18 - uv.y * 0.72) + turb * 0.28, 0.0, 1.0);
+        vec3 deepRed = vec3(0.88, 0.14, 0.03);
+        vec3 hotOrange = vec3(1.0, 0.48, 0.06);
+        vec3 whiteGold = vec3(1.0, 0.94, 0.68);
+        vec3 col = mix(deepRed, hotOrange, smoothstep(0.18, 0.58, heat));
+        col = mix(col, whiteGold, smoothstep(0.62, 0.96, heat));
+
+        float flicker = 0.88 + 0.12 * sin(uTime * 11.5 + vPhase * 3.1);
+        gl_FragColor = vec4(col * 1.35 * flicker, clamp(mask * 0.92, 0.0, 0.95));
+      }
+    `,
+  });
+}
+
+/**
+ * Instanced rising dark soot & ember-underlit billowing smoke plume shader.
+ */
+export function createApocalypticSmokeShaderMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.NormalBlending,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying float vPhase;
+      uniform float uTime;
+
+      void main() {
+        vUv = uv;
+        float phase = 0.0;
+        #ifdef USE_INSTANCING
+          phase = instanceMatrix[3][0] * 0.41 + instanceMatrix[3][2] * 0.83;
+        #endif
+        vPhase = phase;
+
+        vec3 pos = position;
+        float h = clamp(uv.y, 0.0, 1.0);
+        // Gentle wind shear drifting smoke plume across the ruined skyline
+        pos.x += h * 0.55 + sin(uTime * 1.15 + h * 3.4 + phase) * 0.26 * h;
+        pos.z += h * 0.35 + cos(uTime * 0.95 + h * 2.9 + phase) * 0.22 * h;
+
+        vec4 localPos = vec4(pos, 1.0);
+        #ifdef USE_INSTANCING
+          localPos = instanceMatrix * localPos;
+        #endif
+        gl_Position = projectionMatrix * modelViewMatrix * localPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      varying vec2 vUv;
+      varying float vPhase;
+
+      float hash2(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+      }
+      float vnoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash2(i), hash2(i + vec2(1.0, 0.0)), u.x),
+          mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+
+      void main() {
+        vec2 uv = vUv;
+        float t = uTime * 0.58 + vPhase;
+        float xDist = abs(uv.x - 0.5) * 2.0;
+
+        float n1 = vnoise(vec2(uv.x * 3.2, uv.y * 3.0 - t));
+        float n2 = vnoise(vec2(uv.x * 6.4 + 1.3, uv.y * 5.5 - t * 1.45));
+        float puffs = n1 * 0.62 + n2 * 0.38;
+
+        // Narrow near fire base, billowing wider as it rises
+        float colWidth = mix(0.42, 0.96, pow(uv.y, 0.65));
+        float radial = smoothstep(colWidth, colWidth * 0.18, xDist + (0.48 - puffs) * 0.36);
+        float vertical = smoothstep(0.0, 0.18, uv.y) * smoothstep(1.0, 0.42, uv.y);
+        float alpha = radial * vertical * smoothstep(0.24, 0.82, puffs) * 0.56;
+        if (alpha < 0.012) discard;
+
+        // Charcoal soot illuminated warmly from below by firelight
+        vec3 darkSoot = vec3(0.09, 0.08, 0.09);
+        vec3 ashGrey = vec3(0.22, 0.19, 0.20);
+        vec3 underGlow = vec3(0.88, 0.32, 0.08);
+        vec3 col = mix(darkSoot, ashGrey, puffs * 0.72);
+        float baseLight = smoothstep(0.45, 0.02, uv.y) * (0.45 + 0.55 * puffs);
+        col = mix(col, underGlow, baseLight * 0.48);
+
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.62));
+      }
+    `,
+  });
+}
+
+/**
+ * Instanced pulsing monster corruption / bio-ichor ground fissures beneath overrun hives & craters.
+ */
+export function createCorruptionPoolShaderMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+    uniforms: {
+      uTime: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying float vPhase;
+      void main() {
+        vUv = uv;
+        float phase = 0.0;
+        #ifdef USE_INSTANCING
+          phase = instanceMatrix[3][0] * 0.31 + instanceMatrix[3][2] * 0.53;
+        #endif
+        vPhase = phase;
+        vec4 localPos = vec4(position, 1.0);
+        #ifdef USE_INSTANCING
+          localPos = instanceMatrix * localPos;
+        #endif
+        gl_Position = projectionMatrix * modelViewMatrix * localPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      varying vec2 vUv;
+      varying float vPhase;
+
+      void main() {
+        vec2 p = (vUv - 0.5) * 2.0;
+        float r = length(p);
+        float ang = atan(p.y, p.x);
+
+        // Organic irregular creeping bio-tendril perimeter
+        float warp = 0.18 * sin(ang * 5.0 + vPhase) + 0.11 * cos(ang * 9.0 - vPhase * 1.7);
+        float rad = r + warp * smoothstep(0.15, 0.9, r);
+        if (rad > 1.0) discard;
+
+        // Pulsing necrotic veins radiating from center
+        float veinA = 0.5 + 0.5 * sin(ang * 7.0 + sin(r * 9.0 - uTime * 1.4 + vPhase) * 1.6);
+        float veinB = 0.5 + 0.5 * cos(r * 13.0 - uTime * 2.1 + cos(ang * 4.0) * 1.2 + vPhase);
+        float veins = pow(clamp(veinA * veinB, 0.0, 1.0), 2.4);
+        float pulse = 0.72 + 0.28 * sin(uTime * 2.4 + vPhase * 2.0 - r * 3.5);
+
+        vec3 tarDark = vec3(0.08, 0.03, 0.07);
+        vec3 necroticCrimson = vec3(0.68, 0.10, 0.24);
+        vec3 bioViolet = vec3(0.55, 0.14, 0.62);
+        vec3 glowCol = mix(necroticCrimson, bioViolet, 0.45 + 0.35 * sin(ang * 3.0 + vPhase));
+
+        vec3 col = mix(tarDark, glowCol * (1.25 * pulse), clamp(veins * 0.95 + exp(-r * r * 4.5) * 0.45, 0.0, 1.0));
+        float edgeAlpha = smoothstep(1.0, 0.58, rad);
+        gl_FragColor = vec4(col, clamp(edgeAlpha * 0.86, 0.0, 0.90));
       }
     `,
   });

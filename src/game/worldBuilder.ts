@@ -24,7 +24,8 @@ import {
   createPortalFieldShaderMaterial,
   createWaterShaderMaterial,
 } from './shaders';
-import { buildKidapawanPlazaLandmarks, createLetterBlockMaterials } from './plazaLandmarks';
+import { buildKidapawanPlazaLandmarks } from './plazaLandmarks';
+import { buildCombatZoneApocalypse } from './combatApocalypse';
 import { wasmKernels } from './wasmKernels';
 
 export interface WorldBuildResult {
@@ -330,9 +331,10 @@ export function buildKidapawanWorld(
   const dashMatrices: THREE.Matrix4[] = [];
   const crosswalkMatrices: THREE.Matrix4[] = [];
 
+  // Dark cracked scorched apocalyptic asphalt & weathered concrete sidewalks/curbs
   for (const road of KIDAPAWAN_ROADS) {
     const isHwy = road.id === 'quezon_blvd';
-    const roadCol = isHwy ? 0x6f7c85 : 0x7c8a92;
+    const roadCol = isHwy ? 0x3b4046 : 0x454a50;
     const [x1, z1] = road.points[0];
     const [x2, z2] = road.points[1];
     const dx = x2 - x1;
@@ -345,16 +347,16 @@ export function buildKidapawanWorld(
     addBox(road.carriagewayWidth, 0.18, len + 2, mx, 0.06, mz, roadCol, palette.road, {
       yawRad: yaw,
       receiveShadow: true,
-      jitter: 0.015,
+      jitter: 0.028,
     });
 
     const ux = dx / (len || 1);
     const uz = dz / (len || 1);
 
     if (isHwy) {
-      // Warm sandstone sidewalks flanking M. L. Quezon Blvd
-      addBox(2.8, 0.28, len + 2, -54, 0.14, mz, 0xe3cca9, palette.stone, { receiveShadow: true, jitter: 0.02 });
-      addBox(2.8, 0.28, len + 2, -82, 0.14, mz, 0xe3cca9, palette.stone, { receiveShadow: true, jitter: 0.02 });
+      // Cracked soot-stained concrete sidewalks flanking M. L. Quezon Blvd
+      addBox(2.8, 0.28, len + 2, -54, 0.14, mz, 0x7a756c, palette.stone, { receiveShadow: true, jitter: 0.035 });
+      addBox(2.8, 0.28, len + 2, -82, 0.14, mz, 0x7a756c, palette.stone, { receiveShadow: true, jitter: 0.035 });
 
       for (let z = -220; z <= 308; z += 9.0) {
         for (const lx of [-74.5, -61.5]) {
@@ -366,19 +368,19 @@ export function buildKidapawanWorld(
         }
       }
     } else {
-      // Warm sunlit terracotta-cream curbs along streets
+      // Weathered concrete curbs along ruined streets
       if (Math.abs(dz) < 1) {
-        addBox(len + 2, 0.24, 0.6, mx, 0.12, mz - road.carriagewayWidth / 2 - 0.3, 0xe3cca9, palette.stone, {
+        addBox(len + 2, 0.24, 0.6, mx, 0.12, mz - road.carriagewayWidth / 2 - 0.3, 0x78736a, palette.stone, {
           receiveShadow: true,
         });
-        addBox(len + 2, 0.24, 0.6, mx, 0.12, mz + road.carriagewayWidth / 2 + 0.3, 0xe3cca9, palette.stone, {
+        addBox(len + 2, 0.24, 0.6, mx, 0.12, mz + road.carriagewayWidth / 2 + 0.3, 0x78736a, palette.stone, {
           receiveShadow: true,
         });
       } else if (Math.abs(dx) < 1) {
-        addBox(0.6, 0.24, len + 2, mx - road.carriagewayWidth / 2 - 0.3, 0.12, mz, 0xe3cca9, palette.stone, {
+        addBox(0.6, 0.24, len + 2, mx - road.carriagewayWidth / 2 - 0.3, 0.12, mz, 0x78736a, palette.stone, {
           receiveShadow: true,
         });
-        addBox(0.6, 0.24, len + 2, mx + road.carriagewayWidth / 2 + 0.3, 0.12, mz, 0xe3cca9, palette.stone, {
+        addBox(0.6, 0.24, len + 2, mx + road.carriagewayWidth / 2 + 0.3, 0.12, mz, 0x78736a, palette.stone, {
           receiveShadow: true,
         });
       }
@@ -409,8 +411,8 @@ export function buildKidapawanWorld(
   medianSegments.forEach(([z0, z1]) => {
     const segLen = z1 - z0;
     const cz = (z0 + z1) / 2;
-    addBox(3.6, 0.34, segLen, -68, 0.19, cz, 0xe0c49e, palette.stone, { castShadow: true, jitter: 0.02 });
-    addBox(2.6, 0.4, segLen - 1, -68, 0.23, cz, 0x6fb747, palette.grass, { jitter: 0.035 });
+    addBox(3.6, 0.34, segLen, -68, 0.19, cz, 0x6f6a62, palette.stone, { castShadow: true, jitter: 0.03 });
+    addBox(2.6, 0.4, segLen - 1, -68, 0.23, cz, 0x455436, palette.grass, { jitter: 0.045 });
   });
 
   // Crosswalks across Quezon Blvd, Tomas Claudio St, Osmeña Dr & Laurel St
@@ -438,7 +440,7 @@ export function buildKidapawanWorld(
   pushCrosswalk(66, 135, 6.5, true);
 
   if (dashMatrices.length > 0) {
-    const dashGeo = colorizeGeometry(new THREE.BoxGeometry(0.32, 0.04, 3.4), 0xf1f5f9, 0.01, registry);
+    const dashGeo = colorizeGeometry(new THREE.BoxGeometry(0.32, 0.04, 3.4), 0x8f9499, 0.02, registry);
     const dashInst = new THREE.InstancedMesh(dashGeo, palette.roadMarking, dashMatrices.length);
     dashMatrices.forEach((m, i) => dashInst.setMatrixAt(i, m));
     dashInst.instanceMatrix.needsUpdate = true;
@@ -447,7 +449,7 @@ export function buildKidapawanWorld(
   }
 
   if (crosswalkMatrices.length > 0) {
-    const cwGeo = colorizeGeometry(new THREE.BoxGeometry(0.82, 0.04, 3.6), 0xf1f5f9, 0.01, registry);
+    const cwGeo = colorizeGeometry(new THREE.BoxGeometry(0.82, 0.04, 3.6), 0x91959a, 0.02, registry);
     const cwInst = new THREE.InstancedMesh(cwGeo, palette.roadMarking, crosswalkMatrices.length);
     crosswalkMatrices.forEach((m, i) => cwInst.setMatrixAt(i, m));
     cwInst.instanceMatrix.needsUpdate = true;
@@ -455,17 +457,17 @@ export function buildKidapawanWorld(
     combatGroup.add(cwInst);
   }
 
-  // Tomas Claudio St Center Hedge Planters, Alternating Flagpoles & Warm Dusk Lamps + Marker Monument
+  // Tomas Claudio St Weathered Hedge Planters, Bent Flagpoles & Damaged Dusk Lamps + Scorched Monument
   const tcPlanterXs: number[] = [];
   for (let tx = -44; tx <= 46; tx += 7.5) {
     if (Math.abs(tx) < 3.5 || Math.abs(tx - 36) < 3.2) continue;
     tcPlanterXs.push(tx);
   }
-  const planterCurbGeo = colorizeGeometry(new THREE.BoxGeometry(4.2, 0.44, 2.2), 0xd8a37c, 0.025, registry);
-  // Plump rounded capsule hedge instead of rigid rectangular block
+  const planterCurbGeo = colorizeGeometry(new THREE.BoxGeometry(4.2, 0.44, 2.2), 0x6f685f, 0.035, registry);
+  // Overgrown withered olive-brown shrubs
   const planterHedgeGeo = colorizeGeometry(
     new THREE.CapsuleGeometry(0.62, 2.4, 8, 16).rotateZ(Math.PI / 2),
-    0x55a53d,
+    0x3b4d2f,
     0.055,
     registry
   );
@@ -491,23 +493,29 @@ export function buildKidapawanWorld(
     pHedges.setMatrixAt(idx, dummy.matrix);
 
     if (idx % 2 === 0) {
-      dummy.position.set(tx, 2.8, 56);
+      const lean = (idx % 3 === 0 ? 0.24 : -0.14);
+      dummy.position.set(tx, 2.65, 56);
+      dummy.rotation.set(lean * 0.5, 0, lean);
       dummy.updateMatrix();
       flagPoleMatrices.push(dummy.matrix.clone());
 
-      dummy.position.set(tx + 0.48, 4.65, 56);
-      dummy.rotation.set(0, 0.14, 0);
+      dummy.position.set(tx + 0.48 - lean * 1.4, 4.45, 56);
+      dummy.rotation.set(lean * 0.5, 0.28, lean);
       dummy.updateMatrix();
       flagBannerMatrices.push(dummy.matrix.clone());
     } else {
-      dummy.position.set(tx, 2.95, 56);
-      dummy.rotation.set(0, 0, 0);
+      const broken = idx % 3 === 1;
+      dummy.position.set(tx, broken ? 2.4 : 2.95, 56);
+      dummy.rotation.set(broken ? 0.34 : 0.06, idx * 0.6, broken ? -0.26 : 0);
       dummy.updateMatrix();
       combatLampMatrices.push(dummy.matrix.clone());
 
-      dummy.position.set(tx, 5.55, 56);
-      dummy.updateMatrix();
-      combatLampHeadMatrices.push(dummy.matrix.clone());
+      if (!broken) {
+        dummy.position.set(tx, 5.5, 56);
+        dummy.rotation.set(0, 0, 0);
+        dummy.updateMatrix();
+        combatLampHeadMatrices.push(dummy.matrix.clone());
+      }
     }
   });
   pCurbs.instanceMatrix.needsUpdate = true;
@@ -516,18 +524,12 @@ export function buildKidapawanWorld(
   pHedges.computeBoundingSphere();
   combatGroup.add(pCurbs, pHedges);
 
-  // Tomas Claudio West White Marker Monument (-48, y, 56)
-  addBox(1.5, 2.2, 1.4, -48, 1.25, 56, 0xf1ece1, palette.stone, { castShadow: true, collider: true });
-  const markerCrest = new THREE.Mesh(
-    colorizeGeometry(new THREE.CylinderGeometry(0.65, 0.65, 0.5, 10).rotateZ(Math.PI / 2), 0xfbbf24, 0.02, registry),
-    palette.lanternGlow
-  );
-  markerCrest.position.set(-48, 2.55, 56);
-  combatGroup.add(markerCrest);
+  // Tomas Claudio West Cracked Marker Monument (-48, y, 56)
+  addBox(1.5, 2.0, 1.4, -48, 1.15, 56, 0x6f6a63, palette.stone, { castShadow: true, collider: true, rz: 0.08 });
 
-  // Roundabout at (64, 0, 56) — Smooth Rounded Painterly Stone & Lush Turf
+  // Ruined Overrun Roundabout at (64, 0, 56) — Cracked Asphalt, Scorched Turf & Snapped Leaning Spire
   const rbAsphalt = new THREE.Mesh(
-    colorizeGeometry(new THREE.CylinderGeometry(12.2, 12.4, 0.2, 36), 0x73818a, 0.02, registry),
+    colorizeGeometry(new THREE.CylinderGeometry(12.2, 12.4, 0.2, 36), 0x3b4046, 0.025, registry),
     palette.road
   );
   rbAsphalt.position.set(64, 0.07, 56);
@@ -535,7 +537,7 @@ export function buildKidapawanWorld(
   combatGroup.add(rbAsphalt);
 
   const rbCurb = new THREE.Mesh(
-    colorizeGeometry(new THREE.CylinderGeometry(6.2, 6.6, 0.48, 36), 0xe6d0b1, 0.025, registry),
+    colorizeGeometry(new THREE.CylinderGeometry(6.2, 6.6, 0.48, 36), 0x66625c, 0.03, registry),
     palette.stone
   );
   rbCurb.position.set(64, 0.24, 56);
@@ -544,7 +546,7 @@ export function buildKidapawanWorld(
   combatGroup.add(rbCurb);
 
   const rbTurf = new THREE.Mesh(
-    colorizeGeometry(new THREE.CylinderGeometry(5.2, 5.4, 0.58, 36), 0x72ba49, 0.04, registry),
+    colorizeGeometry(new THREE.CylinderGeometry(5.2, 5.4, 0.58, 36), 0x3b4730, 0.045, registry),
     palette.grass
   );
   rbTurf.position.set(64, 0.3, 56);
@@ -552,26 +554,22 @@ export function buildKidapawanWorld(
   combatGroup.add(rbTurf);
 
   const rbPedestal = new THREE.Mesh(
-    colorizeGeometry(new THREE.CylinderGeometry(1.15, 1.55, 1.6, 20), 0xf3e6cf, 0.03, registry),
+    colorizeGeometry(new THREE.CylinderGeometry(1.15, 1.55, 1.6, 20), 0x625d56, 0.035, registry),
     palette.stone
   );
   rbPedestal.position.set(64, 1.25, 56);
   rbPedestal.castShadow = true;
   combatGroup.add(rbPedestal);
 
+  // Bent, half-snapped rusted roundabout spire (orb shattered!)
   const rbSpire = new THREE.Mesh(
-    colorizeGeometry(new THREE.CylinderGeometry(0.11, 0.18, 8.5, 14), 0x4b745a, 0.02, registry),
+    colorizeGeometry(new THREE.CylinderGeometry(0.11, 0.18, 5.4, 14), 0x3c3f42, 0.03, registry),
     palette.metal
   );
-  rbSpire.position.set(64, 5.6, 56);
+  rbSpire.position.set(64.5, 4.1, 56.2);
+  rbSpire.rotation.set(0.18, 0, -0.32);
+  rbSpire.castShadow = true;
   combatGroup.add(rbSpire);
-
-  const rbGem = new THREE.Mesh(
-    colorizeGeometry(new THREE.SphereGeometry(0.92, 18, 14), 0xfff3c4, 0.02, registry),
-    palette.lanternGlow
-  );
-  rbGem.position.set(64, 10.2, 56);
-  combatGroup.add(rbGem);
   combatColliders.push({ cx: 64, cz: 56, halfW: 5.8, halfD: 5.8, yawRad: 0 });
 
   // =========================================================================
@@ -606,27 +604,76 @@ export function buildKidapawanWorld(
   plazaGroup.add(pTop, pBot, pRight, pLeft);
 
   // Four Cardinal Terracotta Walkways radiating from central fountain terrace
-  const wWest = makeTiledSlab(34, 0.56, 18, 6, 3.2, terracottaWalkMat);
-  wWest.position.set(-33, 0.28, 0);
-  const wEast = makeTiledSlab(34, 0.56, 8, 6, 1.6, terracottaWalkMat);
+  const wWest = makeTiledSlab(34, 0.56, 15.2, 6, 2.8, terracottaWalkMat);
+  wWest.position.set(-34, 0.28, 0);
+  const wEast = makeTiledSlab(34, 0.56, 8.2, 6, 1.6, terracottaWalkMat);
   wEast.position.set(36, 0.28, 0);
-  const wNorth = makeTiledSlab(8, 0.56, 32, 1.6, 5.5, terracottaWalkMat);
+  const wNorth = makeTiledSlab(8.2, 0.56, 34, 1.6, 5.5, terracottaWalkMat);
   wNorth.position.set(0, 0.28, -32);
-  const wSouth = makeTiledSlab(8, 0.56, 32, 1.6, 5.5, terracottaWalkMat);
+  const wSouth = makeTiledSlab(8.2, 0.56, 34, 1.6, 5.5, terracottaWalkMat);
   wSouth.position.set(0, 0.28, 32);
   plazaGroup.add(wWest, wEast, wNorth, wSouth);
 
-  // Complete 360° Smooth Concentric 5-Step Warm Sandstone Terrace Ring stepping up to 1.32m Deck
+  // Grounded Cream-Sandstone Border Curbs flanking cardinal walkways & perimeter sidewalk edges
+  const curbSpecs: ReadonlyArray<readonly [number, number, number, number, number]> = [
+    // West walkway (-47.1..-25.2, z = ±7.82)
+    [22.0, 0.44, -36.1, -7.82, 0.62],
+    [22.0, 0.44, -36.1, 7.82, 0.62],
+    // East walkway (25.2..51.5, z = ±4.32)
+    [26.4, 0.44, 38.35, -4.32, 0.62],
+    [26.4, 0.44, 38.35, 4.32, 0.62],
+    // North walkway (x = ±4.32, z = -45.0..-25.2)
+    [0.44, 19.8, -4.32, -35.1, 0.62],
+    [0.44, 19.8, 4.32, -35.1, 0.62],
+    // South walkway (x = ±4.32, z = 25.2..45.0)
+    [0.44, 19.8, -4.32, 35.1, 0.62],
+    [0.44, 19.8, 4.32, 35.1, 0.62],
+    // Inner perimeter lawn edge curbs framing all 4 grass quadrants
+    [43.0, 0.42, -25.8, -44.85, 0.58],
+    [47.2, 0.42, 27.9, -44.85, 0.58],
+    [43.0, 0.42, -25.8, 44.85, 0.58],
+    [47.2, 0.42, 27.9, 44.85, 0.58],
+    [0.42, 37.2, -46.95, -26.3, 0.58],
+    [0.42, 37.2, -46.95, 26.3, 0.58],
+    [0.42, 40.6, 51.45, -24.6, 0.58],
+    [0.42, 40.6, 51.45, 24.6, 0.58],
+  ];
+  curbSpecs.forEach(([cw, cd, cx, cz, ch]) => {
+    addBox(cw, ch, cd, cx, ch * 0.5, cz, 0xebd9bc, palette.stone, {
+      castShadow: true,
+      receiveShadow: true,
+      parent: plazaGroup,
+    });
+  });
+
+  // Recessed Sandstone Threshold Strips where cardinal walks meet perimeter sidewalks
+  const thresholdSpecs: ReadonlyArray<readonly [number, number, number, number]> = [
+    [1.6, 15.2, -46.8, 0],
+    [1.6, 8.2, 51.2, 0],
+    [8.2, 1.6, 0, -44.8],
+    [8.2, 1.6, 0, 44.8],
+  ];
+  thresholdSpecs.forEach(([tw, td, tx, tz]) => {
+    const strip = new THREE.Mesh(
+      scaleGeometryUVs(colorizeGeometry(new THREE.BoxGeometry(tw, 0.58, td), 0xf0e1c8, 0.02, registry), 2, 2),
+      plazaPavingMat
+    );
+    strip.name = 'plaza_tile';
+    strip.position.set(tx, 0.29, tz);
+    strip.receiveShadow = true;
+    plazaGroup.add(strip);
+  });
+
+  // Complete 360° Smooth Concentric 4-Step Warm Sandstone Terrace Ring stepping up to 1.32m Deck
   const stepSpecs: ReadonlyArray<{ r: number; h: number; col: number }> = [
-    { r: 29.9, h: 0.54, col: 0xdfb992 },
-    { r: 28.0, h: 0.68, col: 0xe6c6a2 },
-    { r: 26.1, h: 0.85, col: 0xecd1b0 },
-    { r: 24.2, h: 1.04, col: 0xf1dbc0 },
-    { r: 22.3, h: 1.24, col: 0xf5e5ce },
+    { r: 25.8, h: 0.62, col: 0xe3cca8 },
+    { r: 24.4, h: 0.80, col: 0xe9d4b4 },
+    { r: 23.0, h: 0.98, col: 0xefddc0 },
+    { r: 21.6, h: 1.16, col: 0xf4e5cc },
   ];
   stepSpecs.forEach((st) => {
     const cyl = new THREE.Mesh(
-      colorizeGeometry(new THREE.CylinderGeometry(st.r, st.r + 0.16, st.h, 48), st.col, 0.025, registry),
+      colorizeGeometry(new THREE.CylinderGeometry(st.r, st.r + 0.14, st.h, 64), st.col, 0.02, registry),
       palette.stone
     );
     cyl.name = 'stair_step';
@@ -636,114 +683,227 @@ export function buildKidapawanWorld(
     plazaGroup.add(cyl);
   });
 
-  // Top 1.32m Cream-Sandstone Circular Fountain Courtyard Deck
-  const starDeckGeo = registry.trackGeo(new THREE.CylinderGeometry(20.2, 20.2, 1.32, 48));
+  // Top 1.32m Cream-Sandstone Circular Fountain Courtyard Deck (64 segments matching reference)
+  const starDeckGeo = registry.trackGeo(new THREE.CylinderGeometry(20.2, 20.2, 1.32, 64));
   scaleGeometryUVs(starDeckGeo, 7, 7);
   const starDeck = new THREE.Mesh(starDeckGeo, plazaPavingMat);
+  starDeck.name = 'plaza_tile';
   starDeck.position.set(0, 0.66, 0);
   starDeck.receiveShadow = true;
   plazaGroup.add(starDeck);
 
-  // 8-Point Warm Terracotta Tile Star Inlay atop the 1.32m Central Fountain Apron
-  const starGeo = colorizeGeometry(new THREE.CylinderGeometry(0.45, 3.1, 0.06, 16), 0xc97b59, 0.025, registry);
-  const starInst = new THREE.InstancedMesh(starGeo, palette.stone, 8);
-  starInst.receiveShadow = true;
+  // Flush Terracotta Oval Medallions (8) + Sandstone Trim Collars + Radial Divider Ribs + Outer Curb Ring
+  const ovalBorderGeo = colorizeGeometry(new THREE.CircleGeometry(1.0, 24).rotateX(-Math.PI / 2), 0xe6d4b7, 0.015, registry);
+  const ovalInlayGeo = colorizeGeometry(new THREE.CircleGeometry(1.0, 24).rotateX(-Math.PI / 2), 0xc5855f, 0.02, registry);
+  const flushTrimMat = registry.trackMat(
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      map: palette.textures.courtyardTile,
+      roughness: 0.85,
+      metalness: 0.02,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    })
+  );
+  const flushTerracottaMat = registry.trackMat(
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      map: palette.textures.terracottaPath,
+      roughness: 0.84,
+      metalness: 0.02,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    })
+  );
+
+  const ovalBorderInst = new THREE.InstancedMesh(ovalBorderGeo, flushTrimMat, 8);
+  const ovalInlayInst = new THREE.InstancedMesh(ovalInlayGeo, flushTerracottaMat, 8);
+  ovalBorderInst.receiveShadow = true;
+  ovalInlayInst.receiveShadow = true;
+
+  const ribGeo = colorizeGeometry(new THREE.PlaneGeometry(0.42, 9.8).rotateX(-Math.PI / 2), 0xead8ba, 0.015, registry);
+  const ribInst = new THREE.InstancedMesh(ribGeo, flushTrimMat, 8);
+  ribInst.receiveShadow = true;
+
   for (let i = 0; i < 8; i++) {
     const ang = (i * Math.PI) / 4;
-    dummy.position.set(Math.cos(ang) * 15.6, 1.335, Math.sin(ang) * 15.6);
-    dummy.rotation.set(0, -ang + Math.PI / 2, 0);
-    dummy.scale.set(0.85, 1, 1.35);
-    dummy.updateMatrix();
-    starInst.setMatrixAt(i, dummy.matrix);
-  }
-  starInst.instanceMatrix.needsUpdate = true;
-  starInst.computeBoundingSphere();
-  plazaGroup.add(starInst);
+    const mx = Math.cos(ang) * 14.0;
+    const mz = Math.sin(ang) * 14.0;
 
-  // Triple-Globe Vintage Sage-Green Plaza Lamps around outer amphitheater edge (r = 28.2m)
-  for (let i = 0; i < 8; i++) {
-    const ang = (i / 8) * Math.PI * 2 + Math.PI / 8;
-    const lx = Math.cos(ang) * 28.2;
-    const lz = Math.sin(ang) * 28.2;
-    dummy.position.set(lx, 0.65 + 2.2, lz);
-    dummy.rotation.set(0, 0, 0);
+    dummy.position.set(mx, 1.324, mz);
+    dummy.rotation.set(0, -ang + Math.PI / 2, 0);
+    dummy.scale.set(1.18, 1, 2.55);
+    dummy.updateMatrix();
+    ovalBorderInst.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(mx, 1.327, mz);
+    dummy.scale.set(1.02, 1, 2.32);
+    dummy.updateMatrix();
+    ovalInlayInst.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(Math.cos(ang) * 14.8, 1.3225, Math.sin(ang) * 14.8);
     dummy.scale.setScalar(1);
+    dummy.updateMatrix();
+    ribInst.setMatrixAt(i, dummy.matrix);
+  }
+  ovalBorderInst.instanceMatrix.needsUpdate = true;
+  ovalInlayInst.instanceMatrix.needsUpdate = true;
+  ribInst.instanceMatrix.needsUpdate = true;
+  ovalBorderInst.computeBoundingSphere();
+  ovalInlayInst.computeBoundingSphere();
+  ribInst.computeBoundingSphere();
+  plazaGroup.add(ovalBorderInst, ovalInlayInst, ribInst);
+
+  const outerRingTrim = new THREE.Mesh(
+    colorizeGeometry(new THREE.RingGeometry(19.38, 20.15, 64).rotateX(-Math.PI / 2), 0xebdac0, 0.015, registry),
+    flushTrimMat
+  );
+  outerRingTrim.position.y = 1.323;
+  outerRingTrim.receiveShadow = true;
+  plazaGroup.add(outerRingTrim);
+
+  // 8 Single-Globe Vintage Dark-Bronze Plaza Lamps at Outer Planter Corners (r = 25.7m, y = 0.48m)
+  const plazaLampAnglesDeg = [24, 66, 114, 156, 202, 242, 294, 336];
+  plazaLampAnglesDeg.forEach((deg) => {
+    const ang = THREE.MathUtils.degToRad(deg);
+    const lx = Math.cos(ang) * 25.7;
+    const lz = Math.sin(ang) * 25.7;
+    dummy.position.set(lx, 0.48 + 2.0, lz);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.setScalar(0.86);
     dummy.updateMatrix();
     parkLampMatrices.push(dummy.matrix.clone());
 
-    dummy.position.set(lx, 0.65 + 4.9, lz);
+    dummy.position.set(lx, 0.48 + 4.18, lz);
+    dummy.scale.setScalar(0.92);
     dummy.updateMatrix();
     parkLampHeadMatrices.push(dummy.matrix.clone());
+  });
 
-    dummy.position.set(lx + 0.55, 0.65 + 4.5, lz);
-    dummy.scale.setScalar(0.76);
-    dummy.updateMatrix();
-    parkLampHeadMatrices.push(dummy.matrix.clone());
-
-    dummy.position.set(lx - 0.55, 0.65 + 4.5, lz);
-    dummy.scale.setScalar(0.76);
-    dummy.updateMatrix();
-    parkLampHeadMatrices.push(dummy.matrix.clone());
-  }
-
-  // Central Smooth Storybook Garden Fountain at (0, 1.32, 0)
+  // Central 8-Pointed / 16-Wall Star Octagon Fountain at (0, 1.32, 0)
   const fountainGroup = new THREE.Group();
   fountainGroup.position.set(0, 1.32, 0);
 
-  // Octagonal Garden Hedge Collar around Fountain Basin
-  const fHedgeBase = new THREE.Mesh(
-    colorizeGeometry(new THREE.TorusGeometry(10.85, 0.88, 8, 8).rotateX(Math.PI / 2), 0x4ca13a, 0.035, registry),
-    palette.foliage
-  );
-  fHedgeBase.name = 'fountain_hedge';
-  fHedgeBase.position.y = 0.55;
-  fHedgeBase.rotation.y = Math.PI / 8;
-  fHedgeBase.scale.set(1, 0.82, 1);
-  fHedgeBase.castShadow = true;
-  fHedgeBase.receiveShadow = true;
-  fountainGroup.add(fHedgeBase);
+  const makeStarPolygonPoints = (rPoint: number, rNotch: number): THREE.Vector2[] => {
+    const pts: THREE.Vector2[] = [];
+    for (let k = 0; k < 16; k++) {
+      const ang = (k * Math.PI) / 8;
+      const rad = k % 2 === 0 ? rPoint : rNotch;
+      pts.push(new THREE.Vector2(Math.cos(ang) * rad, Math.sin(ang) * rad));
+    }
+    return pts;
+  };
+  const makeStarRingShape = (
+    outerPoint: number,
+    outerNotch: number,
+    innerPoint?: number,
+    innerNotch?: number
+  ): THREE.Shape => {
+    const s = new THREE.Shape(makeStarPolygonPoints(outerPoint, outerNotch));
+    if (innerPoint !== undefined && innerNotch !== undefined) {
+      const hole = new THREE.Path(makeStarPolygonPoints(innerPoint, innerNotch).reverse());
+      s.holes.push(hole);
+    }
+    return s;
+  };
 
+  // Stepped Star Plinth Base
+  const fRimBase = new THREE.Mesh(
+    colorizeGeometry(
+      new THREE.ExtrudeGeometry(makeStarRingShape(10.25, 8.60), { depth: 0.28, bevelEnabled: false }).rotateX(-Math.PI / 2),
+      0xebdac0,
+      0.02,
+      registry
+    ),
+    palette.stone
+  );
+  fRimBase.name = 'fountain_rim';
+  fRimBase.castShadow = true;
+  fRimBase.receiveShadow = true;
+  fountainGroup.add(fRimBase);
+
+  // Main Sculpted 16-Wall Star Basin Exterior Wall
   const fRim = new THREE.Mesh(
-    colorizeGeometry(new THREE.CylinderGeometry(10.0, 10.35, 1.12, 8), 0xf3e4cd, 0.025, registry),
+    colorizeGeometry(
+      new THREE.ExtrudeGeometry(makeStarRingShape(9.75, 8.18, 8.55, 7.17), {
+        depth: 0.86,
+        bevelEnabled: false,
+      }).rotateX(-Math.PI / 2),
+      0xf3e4cd,
+      0.02,
+      registry
+    ),
     palette.stone
   );
   fRim.name = 'fountain_rim';
-  fRim.position.y = 0.56;
-  fRim.rotation.y = Math.PI / 8;
+  fRim.position.y = 0.22;
   fRim.castShadow = true;
   fRim.receiveShadow = true;
   fountainGroup.add(fRim);
 
-  // Octagonal faceted sandstone coping lip around fountain rim
+  // Beveled Sandstone Coping Lip around the 16-Wall Star Basin
   const fRimLip = new THREE.Mesh(
-    colorizeGeometry(new THREE.TorusGeometry(9.45, 0.56, 8, 8).rotateX(Math.PI / 2), 0xf8ecd9, 0.02, registry),
+    colorizeGeometry(
+      new THREE.ExtrudeGeometry(makeStarRingShape(10.02, 8.41, 8.42, 7.06), {
+        depth: 0.14,
+        bevelEnabled: true,
+        bevelThickness: 0.04,
+        bevelSize: 0.06,
+        bevelSegments: 2,
+      }).rotateX(-Math.PI / 2),
+      0xf8ecd9,
+      0.018,
+      registry
+    ),
     palette.stone
   );
   fRimLip.name = 'fountain_rim';
-  fRimLip.position.y = 1.12;
-  fRimLip.rotation.y = Math.PI / 8;
-  fRimLip.scale.set(1, 0.45, 1);
+  fRimLip.position.y = 1.06;
   fRimLip.castShadow = true;
   fRimLip.receiveShadow = true;
   fountainGroup.add(fRimLip);
 
-  const fInnerPool = new THREE.Mesh(
-    colorizeGeometry(new THREE.CylinderGeometry(8.95, 8.95, 1.14, 8), 0x269aa0, 0.025, registry),
+  // Teal-Tiled Interior Basin Wall Liner & Turquoise Star Pool Floor
+  const fInnerWallTeal = new THREE.Mesh(
+    colorizeGeometry(
+      new THREE.ExtrudeGeometry(makeStarRingShape(8.62, 7.23, 8.46, 7.10), {
+        depth: 0.58,
+        bevelEnabled: false,
+      }).rotateX(-Math.PI / 2),
+      0x2f9aa4,
+      0.02,
+      registry
+    ),
     palette.stone
   );
-  fInnerPool.position.y = 0.57;
-  fInnerPool.rotation.y = Math.PI / 8;
+  fInnerWallTeal.position.y = 0.44;
+  fInnerWallTeal.receiveShadow = true;
+  fountainGroup.add(fInnerWallTeal);
+
+  const fInnerPool = new THREE.Mesh(
+    colorizeGeometry(
+      new THREE.ExtrudeGeometry(makeStarRingShape(8.60, 7.22), { depth: 0.34, bevelEnabled: false }).rotateX(-Math.PI / 2),
+      0x218a94,
+      0.025,
+      registry
+    ),
+    palette.stone
+  );
+  fInnerPool.position.y = 0.44;
+  fInnerPool.receiveShadow = true;
   fountainGroup.add(fInnerPool);
 
-  // Smooth river pebbles visible beneath the sunlit jade-turquoise fountain water
-  const pebbleGeo = colorizeGeometry(new THREE.SphereGeometry(0.45, 10, 8), 0x7cb0a6, 0.04, registry);
-  const pebbleInst = new THREE.InstancedMesh(pebbleGeo, palette.stone, 26);
-  for (let p = 0; p < 26; p++) {
-    const ang = (p / 26) * Math.PI * 2 + (p % 3) * 0.35;
-    const rad = 2.6 + ((p * 1.9) % 5.6);
-    dummy.position.set(Math.cos(ang) * rad, 1.13, Math.sin(ang) * rad);
+  // Smooth river pebbles visible along outer star pool rim
+  const pebbleGeo = colorizeGeometry(new THREE.SphereGeometry(0.42, 10, 8), 0x7cb0a6, 0.04, registry);
+  const pebbleInst = new THREE.InstancedMesh(pebbleGeo, palette.stone, 24);
+  for (let p = 0; p < 24; p++) {
+    const ang = (p / 24) * Math.PI * 2 + (p % 3) * 0.25;
+    const rad = 5.75 + ((p * 0.85) % 1.35);
+    dummy.position.set(Math.cos(ang) * rad, 0.78, Math.sin(ang) * rad);
     dummy.rotation.set(0, ang, 0);
-    dummy.scale.set(0.8 + (p % 3) * 0.25, 0.22, 0.7 + ((p + 1) % 3) * 0.2);
+    dummy.scale.set(0.8 + (p % 3) * 0.22, 0.22, 0.7 + ((p + 1) % 3) * 0.18);
     dummy.updateMatrix();
     pebbleInst.setMatrixAt(p, dummy.matrix);
   }
@@ -752,12 +912,81 @@ export function buildKidapawanWorld(
   fountainGroup.add(pebbleInst);
 
   const fWater = new THREE.Mesh(
-    colorizeGeometry(new THREE.CylinderGeometry(8.65, 8.65, 0.12, 8), 0x32b8bd, 0.02, registry),
+    colorizeGeometry(
+      new THREE.ExtrudeGeometry(makeStarRingShape(8.56, 7.18), { depth: 0.14, bevelEnabled: false }).rotateX(-Math.PI / 2),
+      0x34bcc2,
+      0.02,
+      registry
+    ),
     palette.water
   );
-  fWater.position.y = 1.15;
-  fWater.rotation.y = Math.PI / 8;
+  fWater.position.y = 0.80;
   fountainGroup.add(fWater);
+
+  // Subdivided 8-Point Star Water Mesh matching starPoolNormDist UV mapping (notch ratio = 0.839)
+  const createStarWaterGeo = (rPoint: number, rNotch: number, radialSegs: number, thetaSegs = 64): THREE.BufferGeometry => {
+    const pos: number[] = [0, 0, 0];
+    const norm: number[] = [0, 1, 0];
+    const uvs: number[] = [0.5, 0.5];
+    const idx: number[] = [];
+
+    const starRadiusAt = (ang: number): number => {
+      const sector = Math.PI / 8;
+      const aNorm = ((ang % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+      const secIdx = Math.floor(aNorm / sector);
+      const t = (aNorm - secIdx * sector) / sector;
+      const a0 = secIdx * sector;
+      const a1 = (secIdx + 1) * sector;
+      const r0 = secIdx % 2 === 0 ? rPoint : rNotch;
+      const r1 = (secIdx + 1) % 2 === 0 ? rPoint : rNotch;
+      const x0 = Math.cos(a0) * r0;
+      const z0 = Math.sin(a0) * r0;
+      const x1 = Math.cos(a1) * r1;
+      const z1 = Math.sin(a1) * r1;
+      const dx = Math.cos(ang);
+      const dz = Math.sin(ang);
+      const sx = x1 - x0;
+      const sz = z1 - z0;
+      const denom = dx * sz - dz * sx;
+      if (Math.abs(denom) < 1e-6) return r0 + (r1 - r0) * t;
+      const rayR = (x0 * sz - z0 * sx) / denom;
+      return Math.max(0.1, rayR);
+    };
+
+    for (let r = 1; r <= radialSegs; r++) {
+      const rn = r / radialSegs;
+      for (let t = 0; t <= thetaSegs; t++) {
+        const ang = (t / thetaSegs) * Math.PI * 2;
+        const rad = starRadiusAt(ang) * rn;
+        const x = Math.cos(ang) * rad;
+        const z = Math.sin(ang) * rad;
+        pos.push(x, 0, z);
+        norm.push(0, 1, 0);
+        uvs.push(0.5 + 0.5 * (x / rPoint), 0.5 + 0.5 * (z / rPoint));
+      }
+    }
+    const stride = thetaSegs + 1;
+    for (let t = 0; t < thetaSegs; t++) {
+      idx.push(0, 1 + t + 1, 1 + t);
+    }
+    for (let r = 1; r < radialSegs; r++) {
+      const rowA = 1 + (r - 1) * stride;
+      const rowB = 1 + r * stride;
+      for (let t = 0; t < thetaSegs; t++) {
+        const a = rowA + t;
+        const b = rowA + t + 1;
+        const c = rowB + t;
+        const d = rowB + t + 1;
+        idx.push(a, d, c, a, b, d);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(idx);
+    return registry.trackGeo(geo);
+  };
 
   // Subdivided concentric disc geometry so water vertex waves undulate smoothly across the basin
   const createRadialDiscGeo = (radius: number, radialSegs: number, thetaSegs: number): THREE.BufferGeometry => {
@@ -878,11 +1107,9 @@ export function buildKidapawanWorld(
       const tLen = Math.hypot(tx, ty) || 1;
       tx /= tLen;
       ty /= tLen;
-      // Normal in XY plane perpendicular to tangent
       const nx = -ty;
       const ny = tx;
-      // Fluid continuity taper: crisp column at launch, slightly thicker & aerated toward apex/landing
-      const tubeR = 0.075 + Math.sin(s * Math.PI) * 0.042 + s * 0.032;
+      const tubeR = 0.068 + Math.sin(s * Math.PI) * 0.038 + s * 0.028;
       for (let j = 0; j <= radialSegs; j++) {
         const u = j / radialSegs;
         const phi = u * Math.PI * 2;
@@ -913,11 +1140,11 @@ export function buildKidapawanWorld(
     return registry.trackGeo(geo);
   };
 
-  // Serene sunlit jade-turquoise water ripples & multi-source splash caustics over lower fountain pool
-  const waterShaderMat = registry.trackMat(createWaterShaderMaterial(0x3a999d, 0xf2fcf9, 0.362, 0.445, 12.0));
-  const fWaterSurface = new THREE.Mesh(createRadialDiscGeo(8.65, 14, 48), waterShaderMat);
+  // Lower Star Pool Water Surface (y = 0.96)
+  const waterShaderMat = registry.trackMat(createWaterShaderMaterial(0x3a999d, 0xf2fcf9, 0.625, 0.43, 16.0));
+  const fWaterSurface = new THREE.Mesh(createStarWaterGeo(8.56, 7.18, 14, 64), waterShaderMat);
   fWaterSurface.name = 'fountain_water_surface';
-  fWaterSurface.position.y = 1.23;
+  fWaterSurface.position.y = 0.96;
   fWaterSurface.renderOrder = 2;
   fountainGroup.add(fWaterSurface);
 
@@ -926,53 +1153,107 @@ export function buildKidapawanWorld(
   fountainGlowLight.position.set(0, 4.4, 0);
   fountainGroup.add(fountainGlowLight);
 
-  // Smooth Concentric Warm-Bronze Jet Rings (outer nozzle ring r=5.8, splash zone ring r=3.85, pedestal collar r=2.05)
-  [5.8, 3.85, 2.05].forEach((rad) => {
-    const ring = new THREE.Mesh(
-      colorizeGeometry(new THREE.TorusGeometry(rad, 0.14, 10, 32).rotateX(Math.PI / 2), 0xb88b5a, 0.02, registry),
-      palette.metal
-    );
-    ring.position.y = 1.24;
-    fountainGroup.add(ring);
-  });
+  // Ring 1: Outer Circular Stepped Sandstone Wall (r = 5.35m, top y = 1.15m)
+  const ring1Profile = [
+    new THREE.Vector2(5.10, 0.68),
+    new THREE.Vector2(5.58, 0.68),
+    new THREE.Vector2(5.58, 1.08),
+    new THREE.Vector2(5.64, 1.11),
+    new THREE.Vector2(5.60, 1.16),
+    new THREE.Vector2(5.08, 1.16),
+    new THREE.Vector2(5.04, 1.11),
+    new THREE.Vector2(5.10, 1.08),
+    new THREE.Vector2(5.10, 0.68),
+  ];
+  const fPoolRingOuter = new THREE.Mesh(
+    colorizeGeometry(new THREE.LatheGeometry(ring1Profile, 48), 0xf2e4cc, 0.02, registry),
+    palette.stone
+  );
+  fPoolRingOuter.name = 'fountain_rim';
+  fPoolRingOuter.castShadow = true;
+  fPoolRingOuter.receiveShadow = true;
+  fountainGroup.add(fPoolRingOuter);
 
-  // 12 Bronze Nozzles seated along the outer r=5.8 ring, aimed along the parabolic launch angle
-  const nozzleGeo = colorizeGeometry(new THREE.CylinderGeometry(0.08, 0.14, 0.28, 12), 0x9b7042, 0.02, registry);
-  const nozzleInst = new THREE.InstancedMesh(nozzleGeo, palette.metal, 12);
-  for (let i = 0; i < 12; i++) {
-    const ang = (i / 12) * Math.PI * 2;
-    dummy.position.set(Math.cos(ang) * 5.8, 1.28, Math.sin(ang) * 5.8);
-    dummy.rotation.set(0, -ang, 0.26);
+  // Ring 2: Middle Circular Raised Sandstone Basin Wall (r = 3.65m, top y = 1.49m)
+  const ring2Profile = [
+    new THREE.Vector2(3.44, 0.68),
+    new THREE.Vector2(3.88, 0.68),
+    new THREE.Vector2(3.86, 1.41),
+    new THREE.Vector2(3.92, 1.45),
+    new THREE.Vector2(3.88, 1.49),
+    new THREE.Vector2(3.44, 1.49),
+    new THREE.Vector2(3.40, 1.45),
+    new THREE.Vector2(3.46, 1.41),
+    new THREE.Vector2(3.46, 0.68),
+  ];
+  const fMidBasinWall = new THREE.Mesh(
+    colorizeGeometry(new THREE.LatheGeometry(ring2Profile, 44), 0xf6ead6, 0.02, registry),
+    palette.stone
+  );
+  fMidBasinWall.name = 'fountain_rim';
+  fMidBasinWall.castShadow = true;
+  fMidBasinWall.receiveShadow = true;
+  fountainGroup.add(fMidBasinWall);
+
+  // Terraced Turquoise Water inside Ring 1 (y = 1.05) and Ring 2 (y = 1.38)
+  const midWaterShaderMat = registry.trackMat(createWaterShaderMaterial(0x41a4a8, 0xf4ffff, 0.61, 0.56, 12.0));
+  const fOuterMidWater = new THREE.Mesh(createRadialDiscGeo(5.16, 8, 40), midWaterShaderMat);
+  fOuterMidWater.name = 'fountain_mid_water';
+  fOuterMidWater.position.y = 1.05;
+  fOuterMidWater.renderOrder = 2;
+  fountainGroup.add(fOuterMidWater);
+
+  const fMidWaterSurface = new THREE.Mesh(createRadialDiscGeo(3.52, 8, 36), midWaterShaderMat);
+  fMidWaterSurface.name = 'fountain_mid_water';
+  fMidWaterSurface.position.y = 1.38;
+  fMidWaterSurface.renderOrder = 2;
+  fountainGroup.add(fMidWaterSurface);
+
+  // 16 Bronze Nozzles seated along Ring 1 (r = 5.36, y = 1.18) shooting inward arcs into Ring 2
+  const nozzleGeo = colorizeGeometry(new THREE.CylinderGeometry(0.07, 0.12, 0.24, 10), 0x9b7042, 0.02, registry);
+  const nozzleInst = new THREE.InstancedMesh(nozzleGeo, palette.metal, 28);
+  for (let i = 0; i < 16; i++) {
+    const ang = (i / 16) * Math.PI * 2;
+    dummy.position.set(Math.cos(ang) * 5.36, 1.18, Math.sin(ang) * 5.36);
+    dummy.rotation.set(0, -ang, 0.34);
     dummy.scale.setScalar(1);
     dummy.updateMatrix();
     nozzleInst.setMatrixAt(i, dummy.matrix);
+  }
+  for (let i = 0; i < 12; i++) {
+    const ang = (i / 12) * Math.PI * 2 + Math.PI / 12;
+    dummy.position.set(Math.cos(ang) * 3.22, 1.40, Math.sin(ang) * 3.22);
+    dummy.rotation.set(0, -ang, 0.22);
+    dummy.scale.setScalar(0.85);
+    dummy.updateMatrix();
+    nozzleInst.setMatrixAt(16 + i, dummy.matrix);
   }
   nozzleInst.instanceMatrix.needsUpdate = true;
   nozzleInst.computeBoundingSphere();
   fountainGroup.add(nozzleInst);
 
+  // Ring 3: Central Sandstone Pedestal & Chalice Bowl
   const fPedestal = new THREE.Mesh(
-    colorizeGeometry(new THREE.CylinderGeometry(1.15, 1.65, 1.4, 24), 0xf2e2cb, 0.025, registry),
+    colorizeGeometry(new THREE.CylinderGeometry(0.85, 1.25, 1.45, 24), 0xf2e2cb, 0.025, registry),
     palette.stone
   );
   fPedestal.name = 'fountain_rim';
-  fPedestal.position.y = 1.38;
+  fPedestal.position.y = 1.42;
   fPedestal.castShadow = true;
   fPedestal.receiveShadow = true;
   fountainGroup.add(fPedestal);
 
-  // Hollow sculpted upper tier sandstone chalice bowl + central finial nozzle
   const bowlProfile = [
-    new THREE.Vector2(1.12, 1.92),
-    new THREE.Vector2(1.78, 2.04),
-    new THREE.Vector2(2.48, 2.22),
-    new THREE.Vector2(2.78, 2.42),
-    new THREE.Vector2(2.74, 2.49),
-    new THREE.Vector2(2.56, 2.48),
-    new THREE.Vector2(2.44, 2.34),
-    new THREE.Vector2(0.55, 2.30),
-    new THREE.Vector2(0.46, 2.48),
-    new THREE.Vector2(0.24, 2.74),
+    new THREE.Vector2(0.82, 1.94),
+    new THREE.Vector2(1.36, 2.08),
+    new THREE.Vector2(1.80, 2.26),
+    new THREE.Vector2(1.98, 2.43),
+    new THREE.Vector2(1.94, 2.49),
+    new THREE.Vector2(1.80, 2.48),
+    new THREE.Vector2(1.70, 2.34),
+    new THREE.Vector2(0.45, 2.30),
+    new THREE.Vector2(0.38, 2.48),
+    new THREE.Vector2(0.20, 2.74),
     new THREE.Vector2(0.0, 2.76),
   ];
   const fTierBowl = new THREE.Mesh(
@@ -984,9 +1265,8 @@ export function buildKidapawanWorld(
   fTierBowl.receiveShadow = true;
   fountainGroup.add(fTierBowl);
 
-  // Brass upper-spire nozzle collar
   const fUpperNozzle = new THREE.Mesh(
-    colorizeGeometry(new THREE.CylinderGeometry(0.16, 0.26, 0.24, 16), 0xb88b5a, 0.02, registry),
+    colorizeGeometry(new THREE.CylinderGeometry(0.14, 0.22, 0.22, 16), 0xb88b5a, 0.02, registry),
     palette.metal
   );
   fUpperNozzle.position.y = 2.74;
@@ -994,32 +1274,32 @@ export function buildKidapawanWorld(
 
   // Shimmering pool inside the upper tier bowl
   const upperWaterShaderMat = registry.trackMat(createWaterShaderMaterial(0x45aab0, 0xf6ffff, 0.56, 0.18, 0.0));
-  const fUpperWaterSurface = new THREE.Mesh(createRadialDiscGeo(2.54, 6, 32), upperWaterShaderMat);
+  const fUpperWaterSurface = new THREE.Mesh(createRadialDiscGeo(1.76, 6, 32), upperWaterShaderMat);
   fUpperWaterSurface.name = 'fountain_upper_water';
-  fUpperWaterSurface.position.y = 2.41;
+  fUpperWaterSurface.position.y = 2.39;
   fUpperWaterSurface.renderOrder = 2;
   fountainGroup.add(fUpperWaterSurface);
 
-  // Waterfall spillover curtain flowing smoothly over the upper bowl rim into the main basin
+  // Waterfall spillover curtain flowing smoothly over the upper bowl rim into Ring 2 pool
   const streamCurtainMat = registry.trackMat(createFountainStreamShaderMaterial(0x5ecdd2, 0xf6ffff, 2.25, 0.016));
   const cascadePts: THREE.Vector2[] = [];
   for (let i = 0; i <= 14; i++) {
     const s = i / 14;
-    cascadePts.push(new THREE.Vector2(2.73 + 0.40 * s, 2.44 - 0.14 * s - 1.11 * s * s));
+    cascadePts.push(new THREE.Vector2(1.94 + 0.36 * s, 2.44 - 0.12 * s - 0.96 * s * s));
   }
   const fTierCascade = new THREE.Mesh(registry.trackGeo(new THREE.LatheGeometry(cascadePts, 40)), streamCurtainMat);
   fTierCascade.name = 'fountain_stream_curtain';
   fTierCascade.renderOrder = 3;
   fountainGroup.add(fTierCascade);
 
-  // 12 True Ballistic Parabolic Water Arcs shooting inward from r=5.8 nozzles into r=3.85 splash ring
+  // 16 Outer Parabolic Water Arcs (r=5.36 nozzles -> r=3.05 splash inside Ring 2)
   const streamJetMat = registry.trackMat(createFountainStreamShaderMaterial(0x6ad6da, 0xf9ffff, 2.75, 0.022));
-  const sprayJetGeo = buildParabolicJetGeo(5.8, 1.27, 3.85, 1.18, 3.12, 22, 10);
-  const sprayCrown = new THREE.InstancedMesh(sprayJetGeo, streamJetMat, 12);
+  const sprayJetGeo = buildParabolicJetGeo(5.36, 1.19, 3.05, 1.38, 2.72, 22, 10);
+  const sprayCrown = new THREE.InstancedMesh(sprayJetGeo, streamJetMat, 16);
   sprayCrown.name = 'fountain_stream_jet';
   sprayCrown.renderOrder = 3;
-  for (let i = 0; i < 12; i++) {
-    const ang = (i / 12) * Math.PI * 2;
+  for (let i = 0; i < 16; i++) {
+    const ang = (i / 16) * Math.PI * 2;
     dummy.position.set(0, 0, 0);
     dummy.rotation.set(0, -ang, 0);
     dummy.scale.setScalar(1);
@@ -1030,15 +1310,32 @@ export function buildKidapawanWorld(
   sprayCrown.computeBoundingSphere();
   fountainGroup.add(sprayCrown);
 
-  // Animated Central Geyser Plume anchored cleanly at nozzle y=2.76
+  // 12 Inner Parabolic Water Jets (r=3.22 -> r=2.25 inside Ring 2)
+  const innerSprayJetGeo = buildParabolicJetGeo(3.22, 1.40, 2.22, 1.38, 2.66, 18, 8);
+  const sprayCrownInner = new THREE.InstancedMesh(innerSprayJetGeo, streamJetMat, 12);
+  sprayCrownInner.name = 'fountain_stream_jet';
+  sprayCrownInner.renderOrder = 3;
+  for (let i = 0; i < 12; i++) {
+    const ang = (i / 12) * Math.PI * 2 + Math.PI / 12;
+    dummy.position.set(0, 0, 0);
+    dummy.rotation.set(0, -ang, 0);
+    dummy.scale.setScalar(1);
+    dummy.updateMatrix();
+    sprayCrownInner.setMatrixAt(i, dummy.matrix);
+  }
+  sprayCrownInner.instanceMatrix.needsUpdate = true;
+  sprayCrownInner.computeBoundingSphere();
+  fountainGroup.add(sprayCrownInner);
+
+  // Animated Central Geyser Plume anchored cleanly at nozzle y=2.74
   const streamPlumeMat = registry.trackMat(createFountainStreamShaderMaterial(0x7be0e4, 0xffffff, 3.15, 0.022));
   const plumePts = [
-    new THREE.Vector2(0.11, 0.0),
-    new THREE.Vector2(0.15, 0.35),
-    new THREE.Vector2(0.19, 0.95),
-    new THREE.Vector2(0.24, 1.55),
-    new THREE.Vector2(0.18, 1.95),
-    new THREE.Vector2(0.03, 2.15),
+    new THREE.Vector2(0.10, 0.0),
+    new THREE.Vector2(0.14, 0.35),
+    new THREE.Vector2(0.18, 0.90),
+    new THREE.Vector2(0.22, 1.48),
+    new THREE.Vector2(0.16, 1.88),
+    new THREE.Vector2(0.03, 2.06),
   ];
   const fCentralJet = new THREE.Mesh(registry.trackGeo(new THREE.LatheGeometry(plumePts, 24)), streamPlumeMat);
   fCentralJet.name = 'fountain_stream_plume';
@@ -1050,8 +1347,8 @@ export function buildKidapawanWorld(
   const crownPts: THREE.Vector2[] = [];
   for (let i = 0; i <= 14; i++) {
     const s = i / 14;
-    const rad = 0.14 + 1.32 * s;
-    const yy = 1.72 + 0.56 * s - 2.62 * s * s; // local to fCentralJet base y=2.74 -> ends at 2.40!
+    const rad = 0.12 + 1.08 * s;
+    const yy = 1.66 + 0.52 * s - 2.54 * s * s; // local to fCentralJet base y=2.74 -> ends at 2.38
     crownPts.push(new THREE.Vector2(rad, yy));
   }
   const fCentralCrown = new THREE.Mesh(registry.trackGeo(new THREE.LatheGeometry(crownPts, 28)), streamPlumeMat);
@@ -1060,20 +1357,20 @@ export function buildKidapawanWorld(
   fCentralCrown.renderOrder = 3;
   fountainGroup.add(fCentralCrown);
 
-  // Soft aerated splash-mist collar hovering lightly where cascade & 12 jets hit the pool
+  // Soft aerated splash-mist collar hovering lightly where cascade & jets hit Ring 2 pool
   const mistShaderMat = registry.trackMat(createFountainMistShaderMaterial(0xf5ffff));
-  const fSplashMist = new THREE.Mesh(createRadialRingGeo(2.82, 4.32, 44, 1.24, 1.46, 1.24), mistShaderMat);
+  const fSplashMist = new THREE.Mesh(createRadialRingGeo(2.05, 3.35, 44, 1.38, 1.56, 1.38), mistShaderMat);
   fSplashMist.renderOrder = 4;
   fountainGroup.add(fSplashMist);
 
-  // Smooth fading concentric ripple rings (zero wrap pop)
+  // Smooth fading concentric ripple rings
   const rippleDiscs: THREE.Mesh[] = [];
   const rippleMats: THREE.ShaderMaterial[] = [];
   const rippleRingGeo = createRadialRingGeo(1.0, 1.35, 44);
   for (let i = 0; i < 3; i++) {
     const rMat = registry.trackMat(createFountainRippleShaderMaterial(0xf2fcfb));
     const rMesh = new THREE.Mesh(rippleRingGeo, rMat);
-    rMesh.position.y = i === 2 ? 2.42 : 1.242;
+    rMesh.position.y = i === 2 ? 2.40 : 1.39;
     rMesh.renderOrder = 3;
     fountainGroup.add(rMesh);
     rippleDiscs.push(rMesh);
@@ -1098,7 +1395,9 @@ export function buildKidapawanWorld(
   plazaGroup.add(fairyMistMesh);
 
   plazaGroup.add(fountainGroup);
-  lobbyColliders.push({ cx: 0, cz: 0, halfW: 10.6, halfD: 10.6, yawRad: 0 });
+  // Two 45-deg offset squares matching the 8-pointed star plinth (rPoint=10.25, rNotch=8.60) while keeping spawn clear
+  lobbyColliders.push({ cx: 0, cz: 0, halfW: 7.45, halfD: 7.45, yawRad: 0 });
+  lobbyColliders.push({ cx: 0, cz: 0, halfW: 7.45, halfD: 7.45, yawRad: Math.PI / 4 });
 
   // Evolving 3D Sacred Fountain Upgrade Visuals (smooth pearl/amber sanctuary orbs & halo rings)
   let fountainTier = 0;
@@ -1175,138 +1474,153 @@ export function buildKidapawanWorld(
   fountainDrops.renderOrder = 4;
   fountainGroup.add(fountainDrops);
 
-  // Linear Rounded Hedge & Sunflower Planters flanking West Promenade (x = -42, z = ±24)
-  const bushLobeGeo = colorizeGeometry(new THREE.SphereGeometry(0.84, 14, 10), 0x52a83d, 0.035, registry);
-  const bloomHeadGeo = colorizeGeometry(new THREE.SphereGeometry(0.32, 12, 10), 0xffd15c, 0.025, registry);
-  for (const side of [-1, 1]) {
-    const hz = side * 24;
-    addBox(2.6, 0.62, 22, -42, 0.72, hz, 0xe8d1b0, palette.stone, {
-      castShadow: true,
-      collider: true,
-      colliderTarget: 'lobby',
-      parent: plazaGroup,
-    });
-    for (let f = -9; f <= 9; f += 2.6) {
-      const bush = new THREE.Mesh(bushLobeGeo, palette.foliage);
-      bush.position.set(-42, 1.38, hz + f);
-      bush.scale.set(1.05, 0.85, 1.15);
-      bush.castShadow = true;
-      bush.receiveShadow = true;
-      plazaGroup.add(bush);
-      if (Math.abs(Math.round(f)) % 2 === 0) {
-        const bloom = new THREE.Mesh(bloomHeadGeo, palette.blossomFoliage);
-        bloom.position.set(-41.55, 1.82, hz + f + 0.3);
-        plazaGroup.add(bloom);
+  // Cozy Storybook Plaza Tourism Cottage with Scalloped Terracotta Roof & 2x4 Blue Solar Array at (30, 0.48, 16)
+  const officeGroup = new THREE.Group();
+  officeGroup.position.set(30, 0.48, 16);
+  plazaGroup.add(officeGroup);
+  // Warm cream plaster walls + raised sandstone base plinth & stone skirt trim
+  addBox(12.2, 0.36, 15.2, 0, 0.18, 0, 0xe2cfb2, palette.stone, { receiveShadow: true, parent: officeGroup });
+  addBox(11.1, 0.24, 14.1, 0, 0.46, 0, 0xd9c2a2, palette.stone, { receiveShadow: true, parent: officeGroup });
+  addBox(10.6, 4.0, 13.6, 0, 2.25, 0, 0xf6ebd6, palette.stone, { castShadow: true, receiveShadow: true, parent: officeGroup });
+
+  // Dressed sandstone corner quoins anchoring all 4 cottage corners
+  for (const qx of [-5.26, 5.26]) {
+    for (const qz of [-6.76, 6.76]) {
+      for (let q = 0; q < 5; q++) {
+        addBox(0.42, 0.58, 0.42, qx, 0.78 + q * 0.76, qz, q % 2 === 0 ? 0xe7d4b6 : 0xefe0c8, palette.stone, {
+          castShadow: true,
+          parent: officeGroup,
+        });
       }
     }
   }
 
-  // Cheerful 9-Letter "KIDAPAWAN" Monument + City Seal + Sunlit Sunflower Garden (22, 0.52, -24)
-  const signGroup = new THREE.Group();
-  signGroup.position.set(22, 0.52, -24);
-  signGroup.rotation.y = -Math.PI * 0.25;
-  plazaGroup.add(signGroup);
+  // Gable roof slopes + timber fascia eaves + terracotta ridge beam & barrel caps
+  addBox(7.2, 0.46, 15.4, -3.15, 5.02, 0, 0xd97d45, palette.roof, { rz: 0.32, castShadow: true, parent: officeGroup });
+  addBox(7.2, 0.46, 15.4, 3.15, 5.02, 0, 0xc76c38, palette.roof, { rz: -0.32, castShadow: true, parent: officeGroup });
+  addBox(0.68, 0.44, 15.6, 0, 6.16, 0, 0xe8945c, palette.roof, { castShadow: true, parent: officeGroup });
+  // Exposed timber eaves fascia boards & rafter tails along front & back eaves
+  addBox(0.18, 0.34, 15.5, -6.58, 3.92, 0, 0x7c4e30, palette.wood, { parent: officeGroup });
+  addBox(0.18, 0.34, 15.5, 6.58, 3.92, 0, 0x7c4e30, palette.wood, { parent: officeGroup });
+  for (let rz = -6.6; rz <= 6.6; rz += 1.65) {
+    addBox(0.55, 0.16, 0.14, -6.28, 3.82, rz, 0x6f4329, palette.wood, { rz: 0.32, parent: officeGroup });
+    addBox(0.55, 0.16, 0.14, 6.28, 3.82, rz, 0x6f4329, palette.wood, { rz: -0.32, parent: officeGroup });
+  }
+  // Small stucco & terracotta-capped chimney on rear-right slope
+  addBox(1.15, 2.2, 1.15, 2.6, 5.95, -4.4, 0xebdac0, palette.stone, { castShadow: true, parent: officeGroup });
+  addBox(1.38, 0.22, 1.38, 2.6, 7.12, -4.4, 0xc76c38, palette.roof, { castShadow: true, parent: officeGroup });
 
-  const { letterMats, sealFrontMat, subtitleBannerMat } = createLetterBlockMaterials(registry, palette);
-
-  addBox(26, 1.35, 3.1, 0, 0.675, 0, 0xf2e2c8, palette.stone, { castShadow: true, parent: signGroup });
-  addBox(25, 0.36, 2.35, 0, 1.48, 0, 0xc77d56, palette.wood, { parent: signGroup });
-  const subBannerMesh = new THREE.Mesh(registry.trackGeo(new THREE.PlaneGeometry(14.5, 0.95)), subtitleBannerMat);
-  subBannerMesh.position.set(0, 0.68, 1.57);
-  signGroup.add(subBannerMesh);
-
-  // Kidapawan City Seal Medallion on Left
-  const sealOuter = new THREE.Mesh(
-    colorizeGeometry(new THREE.CylinderGeometry(2.0, 2.0, 0.55, 24).rotateX(Math.PI / 2), 0xfaf3e3, 0.02, registry),
-    palette.stone
+  // Cream triangular gable end walls (front +Z and back -Z) + timber verge bargeboards
+  const gableShape = new THREE.Shape([
+    new THREE.Vector2(-5.2, 0),
+    new THREE.Vector2(5.2, 0),
+    new THREE.Vector2(0, 1.85),
+  ]);
+  const gableGeo = colorizeGeometry(
+    new THREE.ExtrudeGeometry(gableShape, { depth: 0.35, bevelEnabled: false }),
+    0xf5ead5,
+    0.02,
+    registry
   );
-  sealOuter.position.set(-11.4, 3.2, 0);
-  const sealDiscFront = new THREE.Mesh(registry.trackGeo(new THREE.CircleGeometry(1.78, 28)), sealFrontMat);
-  sealDiscFront.position.set(-11.4, 3.2, 0.3);
-  const sealDiscBack = new THREE.Mesh(registry.trackGeo(new THREE.CircleGeometry(1.78, 28)), sealFrontMat);
-  sealDiscBack.position.set(-11.4, 3.2, -0.3);
-  sealDiscBack.rotation.y = Math.PI;
-  signGroup.add(sealOuter, sealDiscFront, sealDiscBack);
+  const frontGable = new THREE.Mesh(gableGeo, palette.stone);
+  frontGable.position.set(0, 4.18, 6.48);
+  frontGable.castShadow = true;
+  const backGable = new THREE.Mesh(gableGeo, palette.stone);
+  backGable.position.set(0, 4.18, -6.82);
+  officeGroup.add(frontGable, backGable);
+  // Decorative circular timber attic vent on +Z gable
+  const gableVent = new THREE.Mesh(
+    colorizeGeometry(new THREE.CylinderGeometry(0.46, 0.46, 0.16, 16).rotateX(Math.PI / 2), 0x7c4e30, 0.02, registry),
+    palette.wood
+  );
+  gableVent.position.set(0, 5.02, 6.86);
+  officeGroup.add(gableVent);
 
-  const letterColors = [0xe06b4f, 0xf2a649, 0xf7cf52, 0x6dbb58, 0x4ea89e, 0x5696cc, 0x8f7bc9, 0xe07898, 0xe87b56];
-  const letterPlaqueGeo = registry.trackGeo(new THREE.PlaneGeometry(1.52, 2.72));
-  letterColors.forEach((col, idx) => {
-    const lx = -7.6 + idx * 2.25;
-    addBox(1.65, 3.05, 0.76, lx, 3.2, 0, col, palette.matte, { castShadow: true, parent: signGroup });
-    addBox(1.18, 0.55, 0.86, lx, 4.86, 0, 0xf6ebd6, palette.stone, { parent: signGroup });
-    const lMat = letterMats[idx];
-    if (lMat) {
-      const fPlaque = new THREE.Mesh(letterPlaqueGeo, lMat);
-      fPlaque.position.set(lx, 3.2, 0.4);
-      const bPlaque = new THREE.Mesh(letterPlaqueGeo, lMat);
-      bPlaque.position.set(lx, 3.2, -0.4);
-      bPlaque.rotation.y = Math.PI;
-      signGroup.add(fPlaque, bPlaque);
+  // Shaded Timber Veranda overhang along -X side facing plaza + stone entry steps & railing
+  addBox(2.8, 0.34, 13.0, -6.5, 0.17, 0, 0xd8c3a5, palette.stone, { receiveShadow: true, parent: officeGroup });
+  addBox(2.5, 0.14, 12.6, -6.45, 0.38, 0, 0xb8895f, palette.wood, { receiveShadow: true, parent: officeGroup });
+  // Two stepped sandstone entrance stairs leading off the veranda center toward the plaza
+  addBox(0.72, 0.24, 3.4, -8.15, 0.12, 0, 0xe8d5b8, palette.stone, { castShadow: true, receiveShadow: true, parent: officeGroup });
+  addBox(0.68, 0.14, 3.6, -8.78, 0.07, 0, 0xefe0c8, palette.stone, { receiveShadow: true, parent: officeGroup });
+  // Sloped veranda terracotta canopy
+  addBox(3.4, 0.26, 13.6, -6.65, 3.62, 0, 0xc56b38, palette.roof, { rz: 0.24, castShadow: true, parent: officeGroup });
+  // Timber veranda posts seated on molded sandstone plinths + side railing bays
+  [-5.6, -1.9, 1.9, 5.6].forEach((vz) => {
+    addBox(0.42, 0.55, 0.42, -7.55, 0.62, vz, 0xebd8bc, palette.stone, { castShadow: true, parent: officeGroup });
+    addBox(0.24, 2.85, 0.24, -7.55, 2.25, vz, 0x7c4e30, palette.wood, { castShadow: true, parent: officeGroup });
+  });
+  // Veranda wooden balustrade rails flanking the central entrance bay
+  [-3.75, 3.75].forEach((rz) => {
+    addBox(0.14, 0.12, 3.55, -7.55, 1.32, rz, 0x8a5837, palette.wood, { parent: officeGroup });
+    addBox(0.12, 0.10, 3.55, -7.55, 0.56, rz, 0x7c4e30, palette.wood, { parent: officeGroup });
+    for (let s = -1.35; s <= 1.35; s += 0.54) {
+      addBox(0.08, 0.72, 0.08, -7.55, 0.94, rz + s, 0x99633c, palette.wood, { parent: officeGroup });
     }
   });
-  colliders.push({ cx: 22, cz: -24, halfW: 12.8, halfD: 1.7, yawRad: -Math.PI * 0.25 });
-  void colliders;
-  lobbyColliders.push({ cx: 22, cz: -24, halfW: 12.8, halfD: 1.7, yawRad: -Math.PI * 0.25 });
+  // Recessed warm oak double entrance door with brass handles facing plaza (-X)
+  addBox(0.28, 2.65, 2.35, -5.26, 1.78, 0, 0x6f4329, palette.wood, { parent: officeGroup });
+  addBox(0.32, 2.38, 1.96, -5.28, 1.72, 0, 0x8f5936, palette.wood, { parent: officeGroup });
+  addBox(0.36, 2.38, 0.08, -5.30, 1.72, 0, 0x5c3620, palette.wood, { parent: officeGroup });
+  addBox(0.36, 0.24, 0.08, -5.32, 1.62, -0.22, 0xe2b75c, palette.metal, { parent: officeGroup });
+  addBox(0.36, 0.24, 0.08, -5.32, 1.62, 0.22, 0xe2b75c, palette.metal, { parent: officeGroup });
+  // Small glowing porch lantern above the veranda entrance
+  const porchLantern = new THREE.Mesh(
+    colorizeGeometry(new THREE.SphereGeometry(0.22, 12, 10), 0xfff3c4, 0.015, registry),
+    palette.lanternGlow
+  );
+  porchLantern.position.set(-7.55, 3.05, 0);
+  officeGroup.add(porchLantern);
 
-  // Cozy White-Picket Sunflower & Garden Blossom Bed in front of KIDAPAWAN sign
-  addBox(22, 0.16, 10.2, 0, 0.08, 7.2, 0x6eb846, palette.grass, { receiveShadow: true, parent: signGroup });
-  addBox(22.4, 0.68, 0.22, 0, 0.45, 12.4, 0xf5ecd9, palette.wood, { parent: signGroup });
-  const rosePositions: Array<[number, number, number]> = [];
-  for (let rx = -9.2; rx <= 9.2; rx += 1.85) {
-    for (let rz = 3.2; rz <= 11.2; rz += 1.8) {
-      rosePositions.push([rx, 0.32, rz]);
+  // 2x4 Grid of Framed Blue Photovoltaic Solar Panels on the visible -X roof slope
+  const solarFrameGeo = colorizeGeometry(new THREE.BoxGeometry(2.35, 0.12, 2.65), 0xd8dee6, 0.015, registry);
+  const solarPanelGeo = registry.trackGeo(new THREE.BoxGeometry(2.18, 0.16, 2.48));
+  for (let row = 0; row < 2; row++) {
+    for (let col = 0; col < 4; col++) {
+      const px = -1.65 - row * 2.55;
+      const py = 5.75 - row * 0.85;
+      const pz = -4.35 + col * 2.9;
+      const frame = new THREE.Mesh(solarFrameGeo, palette.metal);
+      frame.position.set(px, py, pz);
+      frame.rotation.z = 0.32;
+      const panel = new THREE.Mesh(solarPanelGeo, solarMat);
+      panel.name = 'solar_panel';
+      panel.position.set(px - 0.02, py + 0.02, pz);
+      panel.rotation.z = 0.32;
+      officeGroup.add(frame, panel);
     }
   }
-  const stemGeo = colorizeGeometry(new THREE.CylinderGeometry(0.05, 0.07, 0.72, 8), 0x4ea13b, 0.02, registry);
-  const sunPetalGeo = colorizeGeometry(new THREE.CylinderGeometry(0.36, 0.32, 0.12, 14).rotateX(Math.PI * 0.35), 0xfad24d, 0.025, registry);
-  const sunCenterGeo = colorizeGeometry(new THREE.SphereGeometry(0.18, 10, 8), 0x7a4b2a, 0.02, registry);
-  const stemInst = new THREE.InstancedMesh(stemGeo, palette.foliage, rosePositions.length);
-  const roseInst = new THREE.InstancedMesh(sunPetalGeo, palette.blossomFoliage, rosePositions.length);
-  const centerInst = new THREE.InstancedMesh(sunCenterGeo, palette.wood, rosePositions.length);
-  rosePositions.forEach(([rx, ry, rz], idx) => {
-    const sc = 0.88 + (idx % 3) * 0.14;
-    dummy.position.set(rx, ry + 0.22 * sc, rz);
-    dummy.rotation.set(0, idx * 0.9, 0);
-    dummy.scale.setScalar(sc);
-    dummy.updateMatrix();
-    stemInst.setMatrixAt(idx, dummy.matrix);
-
-    dummy.position.set(rx, ry + 0.58 * sc, rz);
-    dummy.updateMatrix();
-    roseInst.setMatrixAt(idx, dummy.matrix);
-
-    dummy.position.set(rx, ry + 0.59 * sc, rz + 0.08 * sc);
-    dummy.updateMatrix();
-    centerInst.setMatrixAt(idx, dummy.matrix);
+  // 2 Detailed Cottage Windows on +Z gable wall with sills, mullions, sage shutters & flower boxes
+  [-2.4, 2.4].forEach((wx) => {
+    addBox(1.56, 1.76, 0.26, wx, 2.25, 6.84, 0x855331, palette.wood, { parent: officeGroup });
+    addBox(1.20, 1.42, 0.28, wx, 2.25, 6.86, 0xfff1b8, palette.windowGlow, { parent: officeGroup });
+    // Mullion crossbars
+    addBox(1.22, 0.09, 0.32, wx, 2.25, 6.87, 0x7c4e30, palette.wood, { parent: officeGroup });
+    addBox(0.09, 1.44, 0.32, wx, 2.25, 6.87, 0x7c4e30, palette.wood, { parent: officeGroup });
+    // Sandstone sill & decorative sage-green shutters
+    addBox(1.88, 0.18, 0.42, wx, 1.32, 6.90, 0xebd8bc, palette.stone, { castShadow: true, parent: officeGroup });
+    addBox(0.46, 1.56, 0.12, wx - 1.02, 2.25, 6.88, 0x4f845e, palette.wood, { castShadow: true, parent: officeGroup });
+    addBox(0.46, 1.56, 0.12, wx + 1.02, 2.25, 6.88, 0x4f845e, palette.wood, { castShadow: true, parent: officeGroup });
+    // Wooden window flower box with lush green foliage & coral/gold blooms
+    addBox(1.62, 0.32, 0.40, wx, 1.12, 7.02, 0x8b5a38, palette.wood, { castShadow: true, parent: officeGroup });
+    addBox(1.46, 0.24, 0.30, wx, 1.32, 7.02, 0x4ca13a, palette.foliage, { parent: officeGroup });
+    [-0.45, 0, 0.45].forEach((fx, fi) => {
+      const fl = new THREE.Mesh(
+        colorizeGeometry(new THREE.SphereGeometry(0.14, 8, 6), fi % 2 === 0 ? 0xf7cf52 : 0xe9725d, 0.02, registry),
+        palette.blossomFoliage
+      );
+      fl.position.set(wx + fx, 1.46, 7.05);
+      officeGroup.add(fl);
+    });
   });
-  stemInst.instanceMatrix.needsUpdate = true;
-  roseInst.instanceMatrix.needsUpdate = true;
-  centerInst.instanceMatrix.needsUpdate = true;
-  stemInst.computeBoundingSphere();
-  roseInst.computeBoundingSphere();
-  centerInst.computeBoundingSphere();
-  signGroup.add(stemInst, roseInst, centerInst);
-
-  // Cozy Storybook Plaza Tourism Cottage with Scalloped Terracotta Roof at (28, 0.48, 28)
-  const officeGroup = new THREE.Group();
-  officeGroup.position.set(28, 0.48, 28);
-  plazaGroup.add(officeGroup);
-  addBox(11, 4.2, 14, 0, 2.1, 0, 0xf6ebd6, palette.stone, { castShadow: true, parent: officeGroup });
-  addBox(6.8, 0.48, 15.4, -3.1, 5.15, 0, 0xd67c46, palette.roof, { rz: 0.28, castShadow: true, parent: officeGroup });
-  addBox(6.8, 0.48, 15.4, 3.1, 5.15, 0, 0xc86e3b, palette.roof, { rz: -0.28, castShadow: true, parent: officeGroup });
-  const sol1 = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.18, 11.2), solarMat);
-  sol1.name = 'solar_panel';
-  sol1.position.set(-2.9, 5.58, 0);
-  sol1.rotation.z = 0.28;
-  const sol2 = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.18, 11.2), solarMat);
-  sol2.name = 'solar_panel';
-  sol2.position.set(2.9, 5.58, 0);
-  sol2.rotation.z = -0.28;
-  officeGroup.add(sol1, sol2);
-  [-4, 0, 4].forEach((wz) => {
-    addBox(0.24, 1.6, 1.5, -5.56, 2.1, wz, 0xfff1b8, palette.windowGlow, { parent: officeGroup });
+  // Framed veranda side windows flanking the double oak door
+  [-3.4, 3.4].forEach((wz) => {
+    addBox(0.24, 1.65, 1.65, -5.28, 2.25, wz, 0x855331, palette.wood, { parent: officeGroup });
+    addBox(0.28, 1.34, 1.34, -5.30, 2.25, wz, 0xfff1b8, palette.windowGlow, { parent: officeGroup });
+    addBox(0.32, 0.09, 1.36, -5.31, 2.25, wz, 0x7c4e30, palette.wood, { parent: officeGroup });
+    addBox(0.32, 1.36, 0.09, -5.31, 2.25, wz, 0x7c4e30, palette.wood, { parent: officeGroup });
+    addBox(0.38, 0.16, 1.85, -5.36, 1.36, wz, 0xebd8bc, palette.stone, { parent: officeGroup });
   });
-  lobbyColliders.push({ cx: 28, cz: 28, halfW: 5.7, halfD: 7.2, yawRad: 0 });
+  lobbyColliders.push({ cx: 30, cz: 16, halfW: 6.7, halfD: 7.4, yawRad: 0 });
 
   // Grounded real-world Kidapawan City Plaza landmarks, jogging track, monuments & flora
   buildKidapawanPlazaLandmarks({
@@ -1319,7 +1633,11 @@ export function buildKidapawanWorld(
     plazaPavingMat,
   });
 
-  // Warm Cream-Sandstone Garden Wall & Sage-Green Iron Fence along Park Plaza perimeter
+  // Warm Cream-Sandstone Garden Knee Wall, Beveled Coping & Open Wrought-Iron Picket Fence along Park Perimeter
+  const picketMatrices: THREE.Matrix4[] = [];
+  const pierCapMatrices: THREE.Matrix4[] = [];
+  const pierFinialMatrices: THREE.Matrix4[] = [];
+
   const addMintFenceSpan = (x1: number, z1: number, x2: number, z2: number) => {
     const dx = x2 - x1;
     const dz = z2 - z1;
@@ -1328,20 +1646,62 @@ export function buildKidapawanWorld(
     const yaw = Math.atan2(dx, dz);
     const mx = (x1 + x2) / 2;
     const mz = (z1 + z2) / 2;
-    addBox(0.36, 0.92, len, mx, 0.52, mz, 0xe8d3b3, palette.stone, {
+
+    // Sandstone base knee wall + overhanging beveled coping cap
+    addBox(0.38, 0.88, len, mx, 0.50, mz, 0xe8d3b3, palette.stone, {
       yawRad: yaw,
+      receiveShadow: true,
       collider: true,
       colliderTarget: 'lobby',
       parent: parkGroup,
     });
-    addBox(0.14, 0.85, len, mx, 1.42, mz, 0x4d7c5d, palette.metal, { yawRad: yaw, parent: parkGroup });
-    const count = Math.max(2, Math.floor(len / 8) + 1);
+    addBox(0.50, 0.14, len + 0.1, mx, 0.98, mz, 0xf5e8d1, palette.stone, {
+      yawRad: yaw,
+      castShadow: true,
+      receiveShadow: true,
+      parent: parkGroup,
+    });
+
+    // Open wrought-iron horizontal rails (lower + upper) instead of solid plank
+    addBox(0.08, 0.08, len, mx, 1.18, mz, 0x3f664d, palette.metal, { yawRad: yaw, castShadow: true, parent: parkGroup });
+    addBox(0.10, 0.09, len, mx, 1.84, mz, 0x3f664d, palette.metal, { yawRad: yaw, castShadow: true, parent: parkGroup });
+
+    // Instanced vertical wrought-iron pickets spaced cleanly along the span
+    const picketStep = 0.65;
+    const pCount = Math.max(1, Math.floor((len - 0.8) / picketStep));
+    for (let k = 1; k <= pCount; k++) {
+      const t = k / (pCount + 1);
+      dummy.position.set(x1 + dx * t, 1.50, z1 + dz * t);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      picketMatrices.push(dummy.matrix.clone());
+    }
+
+    // Dressed stone piers with base plinths, pyramidal stone caps & bronze ball finials
+    const count = Math.max(2, Math.floor(len / 8.5) + 1);
     for (let i = 0; i < count; i++) {
       const t = i / Math.max(1, count - 1);
-      addBox(0.58, 2.05, 0.58, x1 + dx * t, 1.02, z1 + dz * t, 0xf2e2c8, palette.stone, {
+      const px = x1 + dx * t;
+      const pz = z1 + dz * t;
+      addBox(0.76, 0.28, 0.76, px, 0.24, pz, 0xdfc9a6, palette.stone, { receiveShadow: true, parent: parkGroup });
+      addBox(0.60, 1.98, 0.60, px, 1.14, pz, 0xf2e2c8, palette.stone, {
         castShadow: true,
+        receiveShadow: true,
         parent: parkGroup,
       });
+
+      dummy.position.set(px, 2.24, pz);
+      dummy.rotation.set(0, Math.PI / 4, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      pierCapMatrices.push(dummy.matrix.clone());
+
+      dummy.position.set(px, 2.46, pz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      pierFinialMatrices.push(dummy.matrix.clone());
     }
   };
   addMintFenceSpan(-51.5, 49.4, -4.5, 49.4);
@@ -1350,28 +1710,75 @@ export function buildKidapawanWorld(
   addMintFenceSpan(55.8, -49.2, 55.8, -4.5);
   addMintFenceSpan(55.8, 4.5, 55.8, 49.4);
   addMintFenceSpan(-51.5, -49.2, 55.8, -49.2);
-  addBox(0.36, 1.1, 36, -52.2, 0.9, -29.5, 0xe8d3b3, palette.stone, {
-    collider: true,
-    colliderTarget: 'lobby',
-    parent: parkGroup,
-  });
-  addBox(0.36, 1.1, 36, -52.2, 0.9, 29.5, 0xe8d3b3, palette.stone, {
-    collider: true,
-    colliderTarget: 'lobby',
-    parent: parkGroup,
-  });
+  addMintFenceSpan(-52.1, -49.2, -52.1, -9.2);
+  addMintFenceSpan(-52.1, 9.2, -52.1, 49.4);
+
+  if (picketMatrices.length > 0) {
+    const picketGeo = colorizeGeometry(new THREE.CylinderGeometry(0.032, 0.036, 0.82, 6), 0x456f54, 0.02, registry);
+    const picketInst = new THREE.InstancedMesh(picketGeo, palette.metal, picketMatrices.length);
+    picketInst.castShadow = true;
+    picketMatrices.forEach((m, i) => picketInst.setMatrixAt(i, m));
+    picketInst.instanceMatrix.needsUpdate = true;
+    picketInst.computeBoundingSphere();
+    parkGroup.add(picketInst);
+  }
+  if (pierCapMatrices.length > 0) {
+    const pierCapGeo = colorizeGeometry(new THREE.ConeGeometry(0.54, 0.28, 4), 0xf7ecd8, 0.02, registry);
+    const pierFinialGeo = colorizeGeometry(new THREE.SphereGeometry(0.11, 8, 6), 0xd4a44a, 0.02, registry);
+    const pierCapInst = new THREE.InstancedMesh(pierCapGeo, palette.stone, pierCapMatrices.length);
+    const pierFinialInst = new THREE.InstancedMesh(pierFinialGeo, palette.metal, pierFinialMatrices.length);
+    pierCapInst.castShadow = true;
+    pierCapInst.receiveShadow = true;
+    pierCapMatrices.forEach((m, i) => pierCapInst.setMatrixAt(i, m));
+    pierFinialMatrices.forEach((m, i) => pierFinialInst.setMatrixAt(i, m));
+    pierCapInst.instanceMatrix.needsUpdate = true;
+    pierFinialInst.instanceMatrix.needsUpdate = true;
+    pierCapInst.computeBoundingSphere();
+    pierFinialInst.computeBoundingSphere();
+    parkGroup.add(pierCapInst, pierFinialInst);
+  }
+
   // Invisible barrier bars across visual North/East/South gate gaps so Lobby remains strictly a safe enclosure
   lobbyColliders.push({ cx: 0, cz: 49.6, halfW: 6, halfD: 0.6, yawRad: 0 });
   lobbyColliders.push({ cx: 36, cz: 49.6, halfW: 5, halfD: 0.6, yawRad: 0 });
   lobbyColliders.push({ cx: 56.0, cz: 0, halfW: 0.6, halfD: 6, yawRad: 0 });
   lobbyColliders.push({ cx: -52.4, cz: 0, halfW: 0.4, halfD: 12, yawRad: 0 });
 
-  // Park Exit Gate Portal at West Promenade (-49.2, 0) — Warm Sandstone & Timber Archway
+  // Park Exit Gate Portal at West Promenade (-49.2, 0) — Sculpted Sandstone & Timber Sanctuary Archway
   const exitPortalGroup = new THREE.Group();
   exitPortalGroup.position.set(PARK_EXIT_PORTAL.x, 0.56, PARK_EXIT_PORTAL.z);
-  addBox(1.15, 5.2, 1.15, 0, 2.6, -4.4, 0xf2e2c8, palette.stone, { castShadow: true, parent: exitPortalGroup });
-  addBox(1.15, 5.2, 1.15, 0, 2.6, 4.4, 0xf2e2c8, palette.stone, { castShadow: true, parent: exitPortalGroup });
-  addBox(1.35, 0.95, 10.4, 0, 5.4, 0, 0xc77d56, palette.wood, { castShadow: true, parent: exitPortalGroup });
+  // Stepped stone pillar plinths, dressed shafts, capitals & corbeled brackets
+  for (const pz of [-4.45, 4.45]) {
+    addBox(1.85, 0.42, 1.85, 0, 0.21, pz, 0xe5d0b0, palette.stone, { castShadow: true, receiveShadow: true, parent: exitPortalGroup });
+    addBox(1.52, 0.48, 1.52, 0, 0.66, pz, 0xecdab9, palette.stone, { castShadow: true, parent: exitPortalGroup });
+    addBox(1.18, 4.25, 1.18, 0, 2.95, pz, 0xf4e5cc, palette.stone, { castShadow: true, receiveShadow: true, parent: exitPortalGroup });
+    addBox(1.48, 0.34, 1.48, 0, 5.12, pz, 0xf7ebd6, palette.stone, { castShadow: true, parent: exitPortalGroup });
+    // Carved timber corbel knee-bracket beneath crossbeam
+    addBox(0.55, 0.65, 0.85, 0, 4.86, pz + (pz < 0 ? 0.88 : -0.88), 0x8d5837, palette.wood, {
+      castShadow: true,
+      parent: exitPortalGroup,
+    });
+    // Warm hanging brass gateway lantern on plaza-facing (+X) bracket
+    addBox(0.75, 0.08, 0.08, 0.82, 4.15, pz, 0x3b4f45, palette.metal, { parent: exitPortalGroup });
+    const gLantern = new THREE.Mesh(
+      colorizeGeometry(new THREE.SphereGeometry(0.24, 12, 10), 0xfff3c4, 0.015, registry),
+      palette.lanternGlow
+    );
+    gLantern.position.set(1.12, 3.88, pz);
+    const gCap = new THREE.Mesh(
+      colorizeGeometry(new THREE.ConeGeometry(0.32, 0.2, 8), 0x3b4f45, 0.02, registry),
+      palette.metal
+    );
+    gCap.position.set(1.12, 4.12, pz);
+    exitPortalGroup.add(gLantern, gCap);
+  }
+  // Double-tiered sculpted timber lintel + pitched terracotta tile mini-roof crown
+  addBox(1.38, 0.72, 10.6, 0, 5.56, 0, 0x8d5837, palette.wood, { castShadow: true, parent: exitPortalGroup });
+  addBox(1.62, 0.32, 11.1, 0, 6.02, 0, 0xa86c42, palette.wood, { castShadow: true, parent: exitPortalGroup });
+  addBox(1.48, 0.24, 11.4, -0.58, 6.38, 0, 0xd47644, palette.roof, { rz: 0.34, castShadow: true, parent: exitPortalGroup });
+  addBox(1.48, 0.24, 11.4, 0.58, 6.38, 0, 0xc76c38, palette.roof, { rz: -0.34, castShadow: true, parent: exitPortalGroup });
+  addBox(0.36, 0.26, 11.6, 0, 6.66, 0, 0xe8945c, palette.roof, { castShadow: true, parent: exitPortalGroup });
+
   const exitPortalFieldMat = registry.trackMat(
     createPortalFieldShaderMaterial(0xf59e0b, 0xfef08a, 0.72)
   );
@@ -1396,19 +1803,15 @@ export function buildKidapawanWorld(
   exitPortalGroup.add(exitPortalField, exitPortalFloorRing);
   parkGroup.add(exitPortalGroup);
 
-  // Combat Zone Exterior Perimeter Seal around hidden Park area + Combat Return Portal at (-57.2, 0)
+  // Combat Zone Exterior Perimeter Seal around hidden Park area (detailed quarantine walls built in combatApocalypse.ts)
   combatColliders.push({ cx: 2, cz: 0, halfW: 54.4, halfD: 50.0, yawRad: 0 });
-  addBox(108, 1.2, 99, 2, 0.6, 0, 0x7dc24d, palette.grass, { receiveShadow: true, parent: combatGroup });
-  addBox(108.6, 2.0, 1.2, 2, 1.0, -49.6, 0xe6d0b0, palette.stone, { parent: combatGroup });
-  addBox(108.6, 2.0, 1.2, 2, 1.0, 49.6, 0xe6d0b0, palette.stone, { parent: combatGroup });
-  addBox(1.2, 2.0, 99.2, -52.2, 1.0, 0, 0xe6d0b0, palette.stone, { parent: combatGroup });
-  addBox(1.2, 2.0, 99.2, 56.2, 1.0, 0, 0xe6d0b0, palette.stone, { parent: combatGroup });
 
   const returnPortalGroup = new THREE.Group();
   returnPortalGroup.position.set(COMBAT_RETURN_PORTAL.x, 0.25, COMBAT_RETURN_PORTAL.z);
-  addBox(1.05, 4.8, 1.05, 0, 2.4, -3.6, 0xf2e2c8, palette.stone, { castShadow: true, parent: returnPortalGroup });
-  addBox(1.05, 4.8, 1.05, 0, 2.4, 3.6, 0xf2e2c8, palette.stone, { castShadow: true, parent: returnPortalGroup });
-  addBox(1.25, 0.85, 8.6, 0, 4.95, 0, 0x4ea89e, palette.wood, { castShadow: true, parent: returnPortalGroup });
+  addBox(1.25, 5.0, 1.25, 0, 2.5, -3.7, 0x5c6066, palette.stone, { castShadow: true, parent: returnPortalGroup });
+  addBox(1.25, 5.0, 1.25, 0, 2.5, 3.7, 0x5c6066, palette.stone, { castShadow: true, parent: returnPortalGroup });
+  addBox(1.45, 0.95, 8.9, 0, 5.15, 0, 0x3b484e, palette.metal, { castShadow: true, parent: returnPortalGroup });
+  addBox(1.52, 0.24, 8.95, 0, 5.65, 0, 0xc78926, palette.matte, { parent: returnPortalGroup });
   const returnPortalFieldMat = registry.trackMat(
     createPortalFieldShaderMaterial(0x38bdf8, 0xbae6fd, 0.35)
   );
@@ -1461,17 +1864,21 @@ export function buildKidapawanWorld(
   const bountyBeacon = makeSkyBeacon(0xf59e0b);
   const eventBeacon = makeSkyBeacon(0xef4444);
 
-  // Osmeña Dr Corner Steps & Scalloped Terracotta-Roofed Market Stalls along z = -49.2
-  addBox(5.5, 0.65, 5.0, -50.2, 0.35, -49.5, 0xe8d4b4, palette.stone, { receiveShadow: true });
+  // Osmeña Dr Broken Corner Steps & Ransacked Charred Market Stalls along z = -49.2
+  addBox(5.5, 0.65, 5.0, -50.2, 0.35, -49.5, 0x6b6760, palette.stone, { receiveShadow: true });
   for (let sx = -36; sx <= 34; sx += 10) {
     if (Math.abs(sx) < 6.5) continue;
     const stall = new THREE.Group();
     stall.position.set(sx, 0.2, -49.2);
-    addBox(6.5, 2.6, 4.2, 0, 1.3, 0, 0xf7eedc, palette.stone, { castShadow: true, parent: stall });
-    addBox(2.8, 1.0, 0.16, 0, 1.5, -2.14, 0xfff1b8, palette.windowGlow, { parent: stall });
-    const pyr = new THREE.Mesh(getPyramidGeo(0xd27042), palette.roof);
-    pyr.position.y = 3.3;
-    pyr.scale.set(7.1, 1.4, 4.8);
+    const tilt = ((sx * 7) % 5 - 2) * 0.04;
+    addBox(6.5, 2.6, 4.2, 0, 1.3, 0, 0x6f675d, palette.stone, { castShadow: true, parent: stall });
+    // Shattered darkened stall window with diagonal wood plank board-up
+    addBox(2.8, 1.0, 0.16, 0, 1.5, -2.14, 0x1a191c, palette.metal, { parent: stall });
+    addBox(3.1, 0.22, 0.22, 0, 1.5, -2.2, 0x4a3525, palette.wood, { rz: 0.18, parent: stall });
+    const pyr = new THREE.Mesh(getPyramidGeo(0x6b3a2c), palette.roof);
+    pyr.position.y = 3.22;
+    pyr.rotation.z = tilt;
+    pyr.scale.set(7.1, 1.35, 4.8);
     pyr.castShadow = true;
     stall.add(pyr);
     combatGroup.add(stall);
@@ -1479,17 +1886,31 @@ export function buildKidapawanWorld(
   }
 
   // =========================================================================
-  // 5. Batched Detailed Building System (Instanced Windows/Frames for 60 FPS!)
+  // 5. Batched Apocalyptic Battle-Damaged Building System (Instanced Windows/Frames!)
   // =========================================================================
   const winGlassMatrices: THREE.Matrix4[] = [];
+  const darkWinMatrices: THREE.Matrix4[] = [];
   const winFrameMatrices: THREE.Matrix4[] = [];
+  const _weathCol = new THREE.Color();
+  const weatherHex = (hex: number, darken = 0.56, desat = 0.45): number => {
+    _weathCol.setHex(hex);
+    const hsl = { h: 0, s: 0, l: 0 };
+    _weathCol.getHSL(hsl);
+    _weathCol.setHSL(hsl.h, hsl.s * (1 - desat), Math.max(0.14, hsl.l * darken));
+    return _weathCol.getHex();
+  };
 
   const queueWindow = (wx: number, wy: number, wz: number, sw: number, sh: number, rotY: number) => {
     dummy.position.set(wx, wy, wz);
     dummy.rotation.set(0, rotY, 0);
     dummy.scale.set(sw, sh, 1);
     dummy.updateMatrix();
-    winGlassMatrices.push(dummy.matrix.clone());
+    // Only ~16% of windows still flicker with faint emergency light; rest are shattered & dark!
+    if (rand() < 0.16) {
+      winGlassMatrices.push(dummy.matrix.clone());
+    } else {
+      darkWinMatrices.push(dummy.matrix.clone());
+    }
 
     dummy.scale.set(sw + 0.26, sh + 0.24, 0.88);
     dummy.updateMatrix();
@@ -1510,37 +1931,72 @@ export function buildKidapawanWorld(
     g.position.set(x, 0.14, z);
     combatGroup.add(g);
 
-    // Grounded warm sandstone plinth & cozy cream stucco walls
-    addBox(w + 1.0, 0.36, d + 1.0, 0, 0.18, 0, 0xd9c6a8, palette.stone, { receiveShadow: true, parent: g });
-    addBox(w, h, d, 0, h / 2 + 0.2, 0, wallHex, palette.stone, { castShadow: true, parent: g });
+    const wWeath = weatherHex(wallHex, 0.54, 0.48);
+    const rWeath = weatherHex(roofHex, 0.52, 0.42);
+    const trimWeath = weatherHex(0xd6cbb8, 0.55, 0.45);
+    const damaged = rand() < 0.68;
 
-    // Warm cream horizontal story trim & top cornice
+    // Scorched dark concrete plinth & soot-stained cracked masonry walls
+    addBox(w + 1.0, 0.36, d + 1.0, 0, 0.18, 0, 0x4b4a48, palette.stone, { receiveShadow: true, parent: g });
+    addBox(w, h, d, 0, h / 2 + 0.2, 0, wWeath, palette.stone, { castShadow: true, parent: g, jitter: 0.05 });
+
+    // Soot-streaked story trims & cracked cornice
     const floors = Math.max(1, Math.min(5, Math.floor(h / 3.6)));
     for (let fl = 1; fl < floors; fl++) {
-      addBox(w + 0.32, 0.26, d + 0.32, 0, 0.2 + fl * 3.5, 0, 0xf2e4cc, palette.stone, { parent: g });
+      addBox(w + 0.32, 0.26, d + 0.32, 0, 0.2 + fl * 3.5, 0, trimWeath, palette.stone, { parent: g });
     }
-    addBox(w + 0.62, 0.4, d + 0.62, 0, h + 0.2, 0, 0xf2e4cc, palette.stone, { parent: g });
+    addBox(w + 0.62, 0.4, d + 0.62, 0, h + 0.2, 0, trimWeath, palette.stone, { parent: g });
 
     if (isFlat) {
-      addBox(w + 0.48, 0.82, d + 0.48, 0, h + 0.62, 0, roofHex, palette.roof, { castShadow: true, parent: g });
+      addBox(w + 0.48, 0.82, d + 0.48, 0, h + 0.62, 0, rWeath, palette.roof, { castShadow: true, parent: g });
       if (h >= 8) {
-        addBox(w * 0.24, 2.0, d * 0.24, w * 0.18, h + 1.9, -d * 0.16, 0xf3e7d2, palette.stone, { parent: g });
-        addBox(2.0, 1.0, 1.6, -w * 0.22, h + 1.4, d * 0.18, 0x8f9aa3, palette.metal, { parent: g });
+        addBox(w * 0.24, 2.0, d * 0.24, w * 0.18, h + 1.9, -d * 0.16, trimWeath, palette.stone, { parent: g });
+        addBox(2.0, 1.0, 1.6, -w * 0.22, h + 1.4, d * 0.18, 0x454a50, palette.metal, {
+          rz: damaged ? 0.18 : 0,
+          parent: g,
+        });
+      }
+      if (damaged) {
+        // Collapsed jagged roof breach / charred rooftop debris slab
+        addBox(w * 0.42, 0.45, d * 0.38, -w * 0.16, h + 1.15, d * 0.12, 0x262324, palette.road, {
+          rx: 0.14,
+          rz: -0.16,
+          parent: g,
+        });
       }
     } else {
       const rh = Math.min(3.8, h * 0.44);
-      const pyr = new THREE.Mesh(getPyramidGeo(roofHex), palette.roof);
+      const pyr = new THREE.Mesh(getPyramidGeo(rWeath), palette.roof);
       pyr.position.y = h + rh / 2 + 0.32;
       pyr.scale.set(w + 1.15, rh, d + 1.15);
+      if (damaged) {
+        pyr.rotation.z = (rand() - 0.5) * 0.14;
+        pyr.rotation.x = (rand() - 0.5) * 0.1;
+      }
       pyr.castShadow = true;
       g.add(pyr);
     }
 
-    // Ground-floor entrance canopy + cozy warm lit entry door
-    addBox(Math.min(5.0, w * 0.35), 0.28, 1.7, 0, 2.95, d / 2 + 0.85, roofHex, palette.roof, { parent: g });
+    // Broken / sagging entrance canopy + boarded doorway
+    addBox(Math.min(5.0, w * 0.35), 0.28, 1.7, 0, 2.85, d / 2 + 0.85, rWeath, palette.roof, {
+      rx: damaged ? 0.22 : 0.06,
+      rz: damaged ? -0.14 : 0,
+      parent: g,
+    });
     queueWindow(x, 0.14 + 1.6, z + d / 2 + 0.08, Math.min(3.0, w * 0.22), 2.3, 0);
+    if (damaged) {
+      // Crossed timber planks boarding up the breached entrance
+      addBox(Math.min(3.4, w * 0.26), 0.24, 0.18, 0, 1.85, d / 2 + 0.18, 0x493525, palette.wood, {
+        rz: 0.18,
+        parent: g,
+      });
+      addBox(Math.min(3.2, w * 0.24), 0.24, 0.18, 0, 1.32, d / 2 + 0.18, 0x3d2c1e, palette.wood, {
+        rz: -0.15,
+        parent: g,
+      });
+    }
 
-    // Batch 4-sided warm sunlit cottage windows into global instanced arrays
+    // Batch 4-sided darkened / sparsely flickering windows
     const colsX = Math.max(2, Math.floor(w / 5.4));
     const colsZ = Math.max(2, Math.floor(d / 5.8));
     for (let fl = 0; fl < floors; fl++) {
@@ -1577,43 +2033,48 @@ export function buildKidapawanWorld(
   chPave.position.set(-4, 0.17, 0);
   hallHi.add(chPave);
 
-  addBox(17.2, 0.85, 51.2, 2, 0.42, 0, 0xe8d9c0, palette.stone, { receiveShadow: true, parent: hallHi });
-  addBox(16, 10.6, 50, 2, 5.6, 0, 0xf7efe0, palette.stone, { castShadow: true, parent: hallHi });
-  addBox(17.4, 0.72, 51.4, 2, 11.1, 0, 0xefe3ce, palette.stone, { parent: hallHi });
-  addBox(16.8, 0.4, 50.6, 2, 5.7, 0, 0xe8d9c0, palette.stone, { parent: hallHi });
-  addBox(0.45, 0.88, 50.6, -6.4, 11.8, 0, 0xf5ecdc, palette.stone, { parent: hallHi });
+  addBox(17.2, 0.85, 51.2, 2, 0.42, 0, 0x625e58, palette.stone, { receiveShadow: true, parent: hallHi });
+  addBox(16, 10.6, 50, 2, 5.6, 0, 0x736c63, palette.stone, { castShadow: true, parent: hallHi });
+  addBox(17.4, 0.72, 51.4, 2, 11.1, 0, 0x666058, palette.stone, { parent: hallHi });
+  addBox(16.8, 0.4, 50.6, 2, 5.7, 0, 0x5c5750, palette.stone, { parent: hallHi });
+  addBox(0.45, 0.88, 50.6, -6.4, 11.8, 0, 0x6a635b, palette.stone, { parent: hallHi });
 
-  // Central Projecting Neoclassical Portico + Smooth Columns + Tiered Steps + Pediment
-  addBox(6.5, 11.4, 16.8, -7.5, 5.8, 0, 0xfbf4e6, palette.stone, { castShadow: true, parent: hallHi });
+  // Battle-Scarred Neoclassical Portico + Cracked Columns + Tiered Steps + Pediment
+  addBox(6.5, 11.4, 16.8, -7.5, 5.8, 0, 0x766f66, palette.stone, { castShadow: true, parent: hallHi });
   queueWindow(94 - 10.8, 0.2 + 2.6, 56, 3.8, 3.6, Math.PI / 2);
   queueWindow(94 - 10.8, 0.2 + 7.8, 56, 3.8, 2.2, Math.PI / 2);
   for (let cz = -6.2; cz <= 6.2; cz += 2.48) {
-    addBox(1.15, 0.7, 1.15, -10.9, 0.7, cz, 0xefe3ce, palette.stone, { parent: hallHi });
+    const snapped = Math.abs(cz + 1.24) < 0.5;
+    addBox(1.15, 0.7, 1.15, -10.9, 0.7, cz, 0x655f57, palette.stone, { parent: hallHi });
+    const colH = snapped ? 4.4 : 9.2;
     const colMesh = new THREE.Mesh(
-      colorizeGeometry(new THREE.CylinderGeometry(0.4, 0.48, 9.2, 16), 0xfcf6ea, 0.02, registry),
+      colorizeGeometry(new THREE.CylinderGeometry(0.4, 0.48, colH, 16), 0x7d766d, 0.03, registry),
       palette.stone
     );
-    colMesh.position.set(-10.9, 5.5, cz);
+    colMesh.position.set(-10.9, 0.9 + colH * 0.5, cz);
     colMesh.castShadow = true;
     hallHi.add(colMesh);
-    addBox(1.2, 0.55, 1.2, -10.9, 10.3, cz, 0xf3e7d3, palette.stone, { parent: hallHi });
+    if (!snapped) {
+      addBox(1.2, 0.55, 1.2, -10.9, 10.3, cz, 0x6d665d, palette.stone, { parent: hallHi });
+    }
   }
   for (let st = 0; st < 3; st++) {
-    addBox(1.4 + st * 1.1, 0.35, 14 + st * 1.2, -12.0 - st * 0.55, 0.9 - st * 0.28, 0, 0xe8d7bc, palette.stone, {
+    addBox(1.4 + st * 1.1, 0.35, 14 + st * 1.2, -12.0 - st * 0.55, 0.9 - st * 0.28, 0, 0x625d56, palette.stone, {
       parent: hallHi,
     });
   }
   const pediment = new THREE.Mesh(
-    colorizeGeometry(new THREE.CylinderGeometry(0.1, 9.2, 3.8, 3).rotateY(Math.PI / 2), 0xf3e8d4, 0.025, registry),
+    colorizeGeometry(new THREE.CylinderGeometry(0.1, 9.2, 3.8, 3).rotateY(Math.PI / 2), 0x6e6860, 0.035, registry),
     palette.stone
   );
   pediment.position.set(-8.4, 13.0, 0);
+  pediment.rotation.z = -0.05;
   pediment.castShadow = true;
   hallHi.add(pediment);
 
-  // Smooth Terracotta Central Dome + Lit Drum Windows + Golden Finial Spire
+  // Scorched Terracotta Central Dome + Bent Finial Spire
   const chDrum = new THREE.Mesh(
-    colorizeGeometry(new THREE.CylinderGeometry(6.4, 6.6, 3.4, 28), 0xf7efe0, 0.025, registry),
+    colorizeGeometry(new THREE.CylinderGeometry(6.4, 6.6, 3.4, 28), 0x6f6860, 0.03, registry),
     palette.stone
   );
   chDrum.position.set(-1, 12.4, 0);
@@ -1623,7 +2084,7 @@ export function buildKidapawanWorld(
     queueWindow(94 - 1 + Math.cos(ang) * 6.5, 0.2 + 12.5, 56 + Math.sin(ang) * 6.5, 0.95, 1.65, -ang + Math.PI / 2);
   }
   const chDome = new THREE.Mesh(
-    colorizeGeometry(new THREE.SphereGeometry(6.35, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.55), 0xc55b48, 0.03, registry),
+    colorizeGeometry(new THREE.SphereGeometry(6.35, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.55), 0x6b3228, 0.04, registry),
     palette.roof
   );
   chDome.position.set(-1, 13.8, 0);
@@ -1631,33 +2092,35 @@ export function buildKidapawanWorld(
   hallHi.add(chDome);
 
   const chLantern = new THREE.Mesh(
-    colorizeGeometry(new THREE.CylinderGeometry(1.15, 1.35, 2.2, 16), 0xfaf3e3, 0.02, registry),
+    colorizeGeometry(new THREE.CylinderGeometry(1.15, 1.35, 2.2, 16), 0x6d675f, 0.03, registry),
     palette.stone
   );
   chLantern.position.set(-1, 20.5, 0);
   hallHi.add(chLantern);
   const chCupola = new THREE.Mesh(
-    colorizeGeometry(new THREE.ConeGeometry(1.35, 1.9, 16), 0xc55b48, 0.025, registry),
+    colorizeGeometry(new THREE.ConeGeometry(1.35, 1.9, 16), 0x612e25, 0.035, registry),
     palette.roof
   );
   chCupola.position.set(-1, 22.4, 0);
+  chCupola.rotation.z = 0.14;
   hallHi.add(chCupola);
   const chFinial = new THREE.Mesh(
-    colorizeGeometry(new THREE.CylinderGeometry(0.08, 0.12, 2.2, 12), 0xf6c453, 0.02, registry),
-    palette.lanternGlow
+    colorizeGeometry(new THREE.CylinderGeometry(0.08, 0.12, 2.2, 12), 0x6b5c42, 0.02, registry),
+    palette.metal
   );
-  chFinial.position.set(-1, 24.2, 0);
+  chFinial.position.set(-0.75, 24.0, 0);
+  chFinial.rotation.z = -0.35;
   hallHi.add(chFinial);
 
   for (const wz of [-16.5, 16.5]) {
-    addBox(16.6, 1.8, 17, 2, 11.8, wz, 0xc86548, palette.roof, { castShadow: true, parent: hallHi });
+    addBox(16.6, 1.8, 17, 2, 11.8, wz, 0x693629, palette.roof, { castShadow: true, parent: hallHi });
     for (let sz = -5.4; sz <= 5.4; sz += 3.6) {
-      const sl1 = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.22, 2.9), solarMat);
+      const sl1 = new THREE.Mesh(registry.trackGeo(new THREE.BoxGeometry(5.6, 0.22, 2.9)), solarMat);
       sl1.position.set(-1.5, 12.9, wz + sz);
-      sl1.rotation.z = 0.15;
-      const sl2 = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.22, 2.9), solarMat);
+      sl1.rotation.z = 0.22;
+      const sl2 = new THREE.Mesh(registry.trackGeo(new THREE.BoxGeometry(5.6, 0.22, 2.9)), solarMat);
       sl2.position.set(5.2, 12.9, wz + sz);
-      sl2.rotation.z = -0.15;
+      sl2.rotation.z = -0.18;
       hallHi.add(sl1, sl2);
     }
     for (let fz = -6; fz <= 6; fz += 3.0) {
@@ -1668,9 +2131,9 @@ export function buildKidapawanWorld(
   hallLod.addLevel(hallHi, 0);
 
   const hallLo = new THREE.Group();
-  addBox(16, 10.6, 50, 2, 5.5, 0, 0xf7efe0, palette.stone, { parent: hallLo });
+  addBox(16, 10.6, 50, 2, 5.5, 0, 0x736c63, palette.stone, { parent: hallLo });
   const chDomeLo = new THREE.Mesh(
-    colorizeGeometry(new THREE.SphereGeometry(6.35, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), 0xc55b48, 0.025, registry),
+    colorizeGeometry(new THREE.SphereGeometry(6.35, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), 0x6b3228, 0.035, registry),
     palette.roof
   );
   chDomeLo.position.set(-1, 13.6, 0);
@@ -1699,26 +2162,26 @@ export function buildKidapawanWorld(
   const gymPad = makeTiledSlab(32, 0.28, 52, 5, 8, pavingMat);
   gymPad.position.set(0, 0.14, -4);
   gymHi.add(gymPad);
-  addBox(26, 9.2, 36, 0, 4.7, 4, 0xf6eedf, palette.stone, { castShadow: true, parent: gymHi });
+  addBox(26, 9.2, 36, 0, 4.7, 4, 0x6f685f, palette.stone, { castShadow: true, parent: gymHi });
   for (let gz = -10; gz <= 18; gz += 7) {
-    addBox(26.7, 9.2, 0.9, 0, 4.7, gz, 0xeadcc5, palette.stone, { parent: gymHi });
+    addBox(26.7, 9.2, 0.9, 0, 4.7, gz, 0x5c5750, palette.stone, { parent: gymHi });
   }
-  addBox(14.8, 0.7, 37.6, -6.5, 10.6, 4, 0xc96b45, palette.roof, { rz: 0.24, castShadow: true, parent: gymHi });
-  addBox(14.8, 0.7, 37.6, 6.5, 10.6, 4, 0xb85e3a, palette.roof, { rz: -0.24, castShadow: true, parent: gymHi });
-  addBox(1.1, 0.5, 37.8, 0, 12.2, 4, 0xf4e8d4, palette.stone, { parent: gymHi });
-  addBox(26, 6.4, 7.5, 0, 3.3, -17.5, 0xf4ead8, palette.stone, { castShadow: true, parent: gymHi });
+  addBox(14.8, 0.7, 37.6, -6.5, 10.6, 4, 0x693829, palette.roof, { rz: 0.24, castShadow: true, parent: gymHi });
+  addBox(14.8, 0.7, 37.6, 6.5, 10.4, 4, 0x5c3023, palette.roof, { rz: -0.32, castShadow: true, parent: gymHi });
+  addBox(1.1, 0.5, 37.8, 0, 12.2, 4, 0x666057, palette.stone, { parent: gymHi });
+  addBox(26, 6.4, 7.5, 0, 3.3, -17.5, 0x6d665c, palette.stone, { castShadow: true, parent: gymHi });
   const gymArch = new THREE.Mesh(
     colorizeGeometry(
       new THREE.CylinderGeometry(5.2, 5.2, 1.4, 24, 1, false, 0, Math.PI).rotateX(Math.PI / 2),
-      0xfaf3e5,
-      0.02,
+      0x6b655c,
+      0.03,
       registry
     ),
     palette.stone
   );
   gymArch.position.set(6.5, 6.5, -20.8);
   gymHi.add(gymArch);
-  addBox(8.5, 4.2, 2.2, -2.5, 2.2, -21.8, 0x4ca393, palette.matte, { castShadow: true, parent: gymHi });
+  addBox(8.5, 4.2, 2.2, -2.5, 2.2, -21.8, 0x354d47, palette.matte, { castShadow: true, parent: gymHi });
   for (let gz = -7; gz <= 15; gz += 7) {
     queueWindow(46 - 13.1, 0.2 + 6.4, 108 + gz, 3.1, 1.75, Math.PI / 2);
     queueWindow(46 + 13.1, 0.2 + 6.4, 108 + gz, 3.1, 1.75, Math.PI / 2);
@@ -1726,18 +2189,18 @@ export function buildKidapawanWorld(
   gymLod.addLevel(gymHi, 0);
 
   const gymLo = new THREE.Group();
-  addBox(26, 9.5, 42, 0, 4.8, 0, 0xf6eedf, palette.stone, { parent: gymLo });
-  addBox(27, 1.2, 38, 0, 10.2, 4, 0xc96b45, palette.roof, { parent: gymLo });
+  addBox(26, 9.5, 42, 0, 4.8, 0, 0x6f685f, palette.stone, { parent: gymLo });
+  addBox(27, 1.2, 38, 0, 10.2, 4, 0x693829, palette.roof, { parent: gymLo });
   gymLod.addLevel(gymLo, 145);
   combatGroup.add(gymLod);
   lods.push(gymLod);
   combatColliders.push({ cx: 46, cz: 109, halfW: 13.4, halfD: 21.8, yawRad: 0 });
 
-  // Curved Pastel-Teal Planter Wall & Dual Palm Island in front of Gymnasium (44, 0.2, 74)
+  // Cracked Planter Island & Scorched Leaning Palms in front of Gymnasium (44, 0.2, 74)
   const blueIsland = new THREE.Group();
   blueIsland.position.set(44, 0.2, 74);
   const blueWall = new THREE.Mesh(
-    colorizeGeometry(new THREE.CylinderGeometry(6.8, 7.1, 1.3, 28, 1, false, 0, Math.PI), 0x5ab2c7, 0.025, registry),
+    colorizeGeometry(new THREE.CylinderGeometry(6.8, 7.1, 1.3, 28, 1, false, 0, Math.PI), 0x42565c, 0.035, registry),
     palette.stone
   );
   blueWall.position.y = 0.65;
@@ -1745,7 +2208,7 @@ export function buildKidapawanWorld(
   blueWall.castShadow = true;
   blueIsland.add(blueWall);
   const islandLawn = new THREE.Mesh(
-    colorizeGeometry(new THREE.CylinderGeometry(6.4, 6.4, 0.2, 28, 1, false, 0, Math.PI), 0x76c24c, 0.03, registry),
+    colorizeGeometry(new THREE.CylinderGeometry(6.4, 6.4, 0.2, 28, 1, false, 0, Math.PI), 0x3f4c31, 0.04, registry),
     palette.grass
   );
   islandLawn.position.y = 1.32;
@@ -1756,21 +2219,22 @@ export function buildKidapawanWorld(
     [1.5, 0.8],
   ]) {
     const pTrk = new THREE.Mesh(
-      colorizeGeometry(new THREE.CylinderGeometry(0.22, 0.34, 6.5, 12), 0x8f5e3c, 0.03, registry),
+      colorizeGeometry(new THREE.CylinderGeometry(0.22, 0.34, 6.5, 12), 0x3b2c22, 0.04, registry),
       palette.wood
     );
     pTrk.position.set(px, 4.4, pz);
+    pTrk.rotation.z = px < 0 ? 0.14 : -0.18;
     pTrk.castShadow = true;
     blueIsland.add(pTrk);
-    for (let f = 0; f < 6; f++) {
-      const fa = (f / 6) * Math.PI * 2;
+    for (let f = 0; f < 5; f++) {
+      const fa = (f / 5) * Math.PI * 2;
       const frond = new THREE.Mesh(
-        colorizeGeometry(new THREE.CapsuleGeometry(0.32, 2.2, 6, 10).rotateZ(Math.PI / 2), 0x53a83d, 0.035, registry),
+        colorizeGeometry(new THREE.CapsuleGeometry(0.32, 2.2, 6, 10).rotateZ(Math.PI / 2), 0x3f4c2f, 0.04, registry),
         palette.foliage
       );
-      frond.position.set(px + Math.cos(fa) * 1.25, 7.5, pz + Math.sin(fa) * 1.25);
+      frond.position.set(px + Math.cos(fa) * 1.25, 7.2, pz + Math.sin(fa) * 1.25);
       frond.rotation.y = -fa;
-      frond.rotation.z = -0.28;
+      frond.rotation.z = -0.45;
       frond.scale.set(1, 0.42, 0.9);
       frond.castShadow = true;
       blueIsland.add(frond);
@@ -1779,7 +2243,7 @@ export function buildKidapawanWorld(
   combatGroup.add(blueIsland);
   combatColliders.push({ cx: 44, cz: 74, halfW: 5.5, halfD: 4.5, yawRad: 0 });
 
-  // 6D. KIDAPAWAN CITY PAVILION (-24, 0.2, 84), MULTI-COURTS (4, 0.22, 88), DBP (-36, 118) & KCDOTREMCO (-44, 154)
+  // 6D. DAMAGED KIDAPAWAN CITY PAVILION (-24, 0.2, 84), CRACKED MULTI-COURTS (4, 0.22, 88), DBP (-36, 118) & KCDOTREMCO (-44, 154)
   const pavGroup = new THREE.Group();
   pavGroup.position.set(-24, 0.2, 84);
   const pavPad = makeTiledSlab(28, 0.5, 22, 4.5, 3.5, pavingMat);
@@ -1787,20 +2251,21 @@ export function buildKidapawanWorld(
   pavGroup.add(pavPad);
   for (let px = -12; px <= 12; px += 6) {
     for (const pz of [-9.5, 9.5]) {
-      addBox(0.85, 6.4, 0.85, px, 3.4, pz, 0xf6eedf, palette.stone, { castShadow: true, parent: pavGroup });
+      addBox(0.85, 6.4, 0.85, px, 3.4, pz, 0x6b655c, palette.stone, { castShadow: true, parent: pavGroup });
       combatColliders.push({ cx: -24 + px, cz: 84 + pz, halfW: 0.55, halfD: 0.55, yawRad: 0 });
     }
   }
-  addBox(30.6, 0.65, 13.0, 0, 7.9, -5.6, 0x5fa877, palette.roof, { rx: 0.22, castShadow: true, parent: pavGroup });
-  addBox(30.6, 0.65, 13.0, 0, 7.9, 5.6, 0x509467, palette.roof, { rx: -0.22, castShadow: true, parent: pavGroup });
-  addBox(14, 1.4, 10, 0, 9.6, 0, 0x6cb884, palette.roof, { castShadow: true, parent: pavGroup });
-  addBox(10, 0.5, 4.5, 0, 5.6, -11.5, 0x5aa372, palette.roof, { parent: pavGroup });
+  // Caved-in & rusted pavilion roof slopes
+  addBox(30.6, 0.65, 13.0, 0, 7.8, -5.6, 0x3b4d3f, palette.roof, { rx: 0.25, rz: 0.04, castShadow: true, parent: pavGroup });
+  addBox(30.6, 0.65, 13.0, 0, 7.6, 5.6, 0x344338, palette.roof, { rx: -0.28, rz: -0.05, castShadow: true, parent: pavGroup });
+  addBox(14, 1.4, 10, 0, 9.4, 0, 0x415445, palette.roof, { rz: 0.08, castShadow: true, parent: pavGroup });
+  addBox(10, 0.5, 4.5, 0, 5.4, -11.5, 0x3b4a3e, palette.roof, { rx: 0.14, parent: pavGroup });
   combatGroup.add(pavGroup);
 
-  addBox(14, 0.22, 30, -12, 0.11, 86, 0xd8c19e, palette.stone, { receiveShadow: true });
+  addBox(14, 0.22, 30, -12, 0.11, 86, 0x615d56, palette.stone, { receiveShadow: true });
   const courtsGroup = new THREE.Group();
   courtsGroup.position.set(4, 0.22, 88);
-  addBox(24, 0.3, 28, 0, 0.15, 0, 0xf2e6d4, palette.stone, { receiveShadow: true, parent: courtsGroup });
+  addBox(24, 0.3, 28, 0, 0.15, 0, 0x635e56, palette.stone, { receiveShadow: true, parent: courtsGroup });
   for (const [cx, cz] of [
     [-5.5, -6.8],
     [5.5, -6.8],
@@ -1812,12 +2277,13 @@ export function buildKidapawanWorld(
     cSurface.receiveShadow = true;
     courtsGroup.add(cSurface);
     const pole = new THREE.Mesh(
-      colorizeGeometry(new THREE.CylinderGeometry(0.08, 0.1, 2.4, 10), 0x4d745c, 0.02, registry),
+      colorizeGeometry(new THREE.CylinderGeometry(0.08, 0.1, 2.4, 10), 0x3b4145, 0.02, registry),
       palette.metal
     );
-    pole.position.set(cx, 1.4, cz - 5.6);
+    pole.position.set(cx, 1.35, cz - 5.6);
+    pole.rotation.z = cx < 0 ? 0.22 : -0.18;
     courtsGroup.add(pole);
-    addBox(1.4, 0.85, 0.12, cx, 2.4, cz - 5.4, 0xfbf5e8, palette.stone, { parent: courtsGroup });
+    addBox(1.4, 0.85, 0.12, cx, 2.3, cz - 5.4, 0x706c66, palette.stone, { rz: cx < 0 ? 0.22 : -0.18, parent: courtsGroup });
   }
   combatGroup.add(courtsGroup);
 
@@ -1825,38 +2291,38 @@ export function buildKidapawanWorld(
   addDetailedBuilding(-44, 154, 18, 8.2, 18, 0x4ca393, 0xf5ebd6, true);
 
   // =========================================================================
-  // 7. East Expansion: DepEd Division Office & Pilot Elementary School Oval
+  // 7. East Expansion: DepEd Division Office & Overrun Pilot Elementary School Oval
   // =========================================================================
-  addBox(176, 0.34, 116, 38, 0.17, 200, 0x76bf4c, palette.grass, { receiveShadow: true });
+  addBox(176, 0.34, 116, 38, 0.17, 200, 0x455138, palette.grass, { receiveShadow: true });
 
   // DepEd Division Office L-shaped complex
   addDetailedBuilding(110, 156, 30, 8.2, 12, 0x568cb8, 0xf7efe0, false);
   addDetailedBuilding(118, 174, 12, 8.2, 26, 0x568cb8, 0xf7efe0, false);
 
-  // Pilot Elementary School Athletic Oval at (86, 0.2, 212) — long axis along Z!
+  // Scorched Pilot Elementary School Athletic Oval at (86, 0.2, 212) — long axis along Z!
   const ovalGroup = new THREE.Group();
   ovalGroup.position.set(86, 0.2, 212);
-  addBox(44, 0.22, 46, 0, 0.11, 0, 0xd8a377, palette.stone, { receiveShadow: true, parent: ovalGroup });
+  addBox(44, 0.22, 46, 0, 0.11, 0, 0x6e5848, palette.stone, { receiveShadow: true, parent: ovalGroup });
   for (const oz of [-23, 23]) {
     const semiTrack = new THREE.Mesh(
-      colorizeGeometry(new THREE.CylinderGeometry(22, 22, 0.22, 32), 0xd8a377, 0.02, registry),
+      colorizeGeometry(new THREE.CylinderGeometry(22, 22, 0.22, 32), 0x6e5848, 0.03, registry),
       palette.stone
     );
     semiTrack.position.set(0, 0.11, oz);
     semiTrack.receiveShadow = true;
     ovalGroup.add(semiTrack);
   }
-  addBox(34, 0.28, 44, 0, 0.15, 0, 0x73c048, palette.grass, { receiveShadow: true, parent: ovalGroup });
+  addBox(34, 0.28, 44, 0, 0.15, 0, 0x465239, palette.grass, { receiveShadow: true, parent: ovalGroup });
   for (const oz of [-22, 22]) {
     const semiField = new THREE.Mesh(
-      colorizeGeometry(new THREE.CylinderGeometry(17, 17, 0.28, 32), 0x73c048, 0.025, registry),
+      colorizeGeometry(new THREE.CylinderGeometry(17, 17, 0.28, 32), 0x465239, 0.035, registry),
       palette.grass
     );
     semiField.position.set(0, 0.15, oz);
     semiField.receiveShadow = true;
     ovalGroup.add(semiField);
   }
-  addBox(32, 0.04, 0.5, 0, 0.31, 0, 0xfdf8ee, palette.roadMarking, { parent: ovalGroup });
+  addBox(32, 0.04, 0.5, 0, 0.31, 0, 0x8d8982, palette.roadMarking, { parent: ovalGroup });
   combatGroup.add(ovalGroup);
 
   // Pilot Elementary School Classroom Wings
@@ -1902,14 +2368,15 @@ export function buildKidapawanWorld(
   addDetailedBuilding(96, -114, 14, 10.5, 58, 0x8f3c2d, 0xf2eee6, false);
   addDetailedBuilding(62, -142, 42, 10.0, 14, 0x9c3b36, 0xf2eee6, false);
 
-  // Blue Solar Building (-104, 0.2, -4)
+  // Cracked Blue Solar Building (-104, 0.2, -4)
   const blueBldg = new THREE.Group();
   blueBldg.position.set(-104, 0.2, -4);
-  addBox(28, 10.6, 11, 0, 5.3, 0, 0xedeff3, palette.stone, { castShadow: true, parent: blueBldg });
-  addBox(29, 1.2, 12, 0, 11.0, 0, 0x2563eb, palette.matte, { castShadow: true, parent: blueBldg });
+  addBox(28, 10.6, 11, 0, 5.3, 0, 0x6c6c6e, palette.stone, { castShadow: true, parent: blueBldg });
+  addBox(29, 1.2, 12, 0, 11.0, 0, 0x263f63, palette.matte, { castShadow: true, parent: blueBldg });
   for (let bx = -11; bx <= 11; bx += 3.6) {
-    const s = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.24, 9.0), solarMat);
+    const s = new THREE.Mesh(registry.trackGeo(new THREE.BoxGeometry(3.0, 0.24, 9.0)), solarMat);
     s.position.set(bx, 11.78, 0);
+    s.rotation.z = (bx % 2 === 0 ? 0.12 : -0.08);
     blueBldg.add(s);
   }
   for (let wz = -3.4; wz <= 3.4; wz += 2.2) {
@@ -1919,18 +2386,18 @@ export function buildKidapawanWorld(
   combatGroup.add(blueBldg);
   combatColliders.push({ cx: -104, cz: -4, halfW: 14.4, halfD: 5.8, yawRad: 0 });
 
-  // 6-Story Construction Building (-106, 0.2, 34)
+  // Abandoned 6-Story Skeletal Construction Tower (-106, 0.2, 34)
   const constrGroup = new THREE.Group();
   constrGroup.position.set(-106, 0.2, 34);
-  addBox(24, 22, 13, 0, 11, -6, 0x525c68, palette.stone, { castShadow: true, parent: constrGroup });
+  addBox(24, 22, 13, 0, 11, -6, 0x3b4047, palette.stone, { castShadow: true, parent: constrGroup });
   for (let fl = 0; fl < 6; fl++) {
-    addBox(24.8, 0.55, 13.8, 0, 3.5 + fl * 3.4, -6, 0x7c8794, palette.stone, { parent: constrGroup });
+    addBox(24.8, 0.55, 13.8, 0, 3.5 + fl * 3.4, -6, 0x52575e, palette.stone, { parent: constrGroup });
     for (let wz = -10.5; wz <= -1.5; wz += 3.0) {
       queueWindow(-106 + 12.1, 0.2 + 2.1 + fl * 3.4, 34 + wz, 2.0, 1.8, Math.PI / 2);
     }
   }
-  addBox(22, 0.25, 18, 2, 0.12, 11, 0xa8825a, palette.stone, { receiveShadow: true, parent: constrGroup });
-  addBox(0.4, 1.8, 18.4, 13.2, 0.9, 11, 0x2563eb, palette.matte, { parent: constrGroup });
+  addBox(22, 0.25, 18, 2, 0.12, 11, 0x5c4f43, palette.stone, { receiveShadow: true, parent: constrGroup });
+  addBox(0.4, 1.8, 18.4, 13.2, 0.9, 11, 0x2f435c, palette.matte, { rz: 0.12, parent: constrGroup });
   combatGroup.add(constrGroup);
   combatColliders.push({ cx: -106, cz: 28, halfW: 12.4, halfD: 6.8, yawRad: 0 });
   combatColliders.push({ cx: -92.8, cz: 45, halfW: 0.45, halfD: 9.2, yawRad: 0 });
@@ -1997,23 +2464,34 @@ export function buildKidapawanWorld(
     addDetailedBuilding(bx, bz, bw, bh, bd, rHex, wHex, rand() < 0.35);
   });
 
-  // Flush ALL 4-sided warm sunlit cottage windows in just 2 InstancedMesh draw calls!
-  if (winGlassMatrices.length > 0) {
-    const wgGeo = colorizeGeometry(new THREE.BoxGeometry(1.0, 1.0, 0.14), 0xfff2bf, 0.015, registry);
-    const wfGeo = colorizeGeometry(new THREE.BoxGeometry(1.0, 1.0, 0.12), 0xf4e8d4, 0.015, registry);
-    const wgInst = new THREE.InstancedMesh(wgGeo, palette.windowGlow, winGlassMatrices.length);
+  // Flush shattered/darkened windows + sparse flickering emergency windows in 3 InstancedMesh draw calls!
+  if (winFrameMatrices.length > 0) {
+    const wfGeo = colorizeGeometry(new THREE.BoxGeometry(1.0, 1.0, 0.12), 0x4b4844, 0.02, registry);
     const wfInst = new THREE.InstancedMesh(wfGeo, palette.stone, winFrameMatrices.length);
-    winGlassMatrices.forEach((m, i) => wgInst.setMatrixAt(i, m));
     winFrameMatrices.forEach((m, i) => wfInst.setMatrixAt(i, m));
-    wgInst.instanceMatrix.needsUpdate = true;
     wfInst.instanceMatrix.needsUpdate = true;
-    wgInst.computeBoundingSphere();
     wfInst.computeBoundingSphere();
-    combatGroup.add(wfInst, wgInst);
+    combatGroup.add(wfInst);
+  }
+  if (darkWinMatrices.length > 0) {
+    const darkWinGeo = colorizeGeometry(new THREE.BoxGeometry(1.0, 1.0, 0.14), 0x17181c, 0.02, registry);
+    const darkWinInst = new THREE.InstancedMesh(darkWinGeo, palette.metal, darkWinMatrices.length);
+    darkWinMatrices.forEach((m, i) => darkWinInst.setMatrixAt(i, m));
+    darkWinInst.instanceMatrix.needsUpdate = true;
+    darkWinInst.computeBoundingSphere();
+    combatGroup.add(darkWinInst);
+  }
+  if (winGlassMatrices.length > 0) {
+    const wgGeo = colorizeGeometry(new THREE.BoxGeometry(1.0, 1.0, 0.14), 0xe89448, 0.02, registry);
+    const wgInst = new THREE.InstancedMesh(wgGeo, palette.windowGlow, winGlassMatrices.length);
+    winGlassMatrices.forEach((m, i) => wgInst.setMatrixAt(i, m));
+    wgInst.instanceMatrix.needsUpdate = true;
+    wgInst.computeBoundingSphere();
+    combatGroup.add(wgInst);
   }
 
   // =========================================================================
-  // 9. Instanced Storybook Boulevard Highland Pine Trees & Plump Orchard Trees
+  // 9. Instanced Scorched Boulevard Pines & Plaza / Combat Trees
   // =========================================================================
   const pineCoords: Array<{ x: number; z: number; s: number }> = [];
   medianSegments.forEach(([z0, z1]) => {
@@ -2021,10 +2499,10 @@ export function buildKidapawanWorld(
       pineCoords.push({ x: -68, z, s: 0.96 + rand() * 0.28 });
     }
   });
-  const pineTrunkGeo = colorizeGeometry(new THREE.CylinderGeometry(0.24, 0.38, 3.2, 12), 0x7a4e32, 0.03, registry);
-  const pineT1Geo = colorizeGeometry(new THREE.ConeGeometry(2.15, 2.9, 14), 0x357b45, 0.04, registry);
-  const pineT2Geo = colorizeGeometry(new THREE.ConeGeometry(1.62, 2.5, 14), 0x459452, 0.04, registry);
-  const pineT3Geo = colorizeGeometry(new THREE.ConeGeometry(1.08, 2.0, 12), 0x5cb262, 0.035, registry);
+  const pineTrunkGeo = colorizeGeometry(new THREE.CylinderGeometry(0.24, 0.38, 3.2, 12), 0x3b2c23, 0.04, registry);
+  const pineT1Geo = colorizeGeometry(new THREE.ConeGeometry(2.15, 2.9, 14), 0x2b3d28, 0.05, registry);
+  const pineT2Geo = colorizeGeometry(new THREE.ConeGeometry(1.62, 2.5, 14), 0x36472e, 0.05, registry);
+  const pineT3Geo = colorizeGeometry(new THREE.ConeGeometry(1.08, 2.0, 12), 0x424f35, 0.04, registry);
 
   const pTrunks = new THREE.InstancedMesh(pineTrunkGeo, palette.wood, pineCoords.length);
   const pT1 = new THREE.InstancedMesh(pineT1Geo, palette.foliage, pineCoords.length);
@@ -2033,7 +2511,10 @@ export function buildKidapawanWorld(
   [pTrunks, pT1, pT2, pT3].forEach((m) => (m.castShadow = true));
 
   pineCoords.forEach((p, idx) => {
-    dummy.rotation.set(0, idx * 0.85, 0);
+    const tiltX = (rand() - 0.5) * 0.16;
+    const tiltZ = (rand() - 0.5) * 0.18;
+    const charredTop = idx % 3 === 0;
+    dummy.rotation.set(tiltX, idx * 0.85, tiltZ);
     dummy.scale.setScalar(p.s);
     dummy.position.set(p.x, 0.48 + 1.6 * p.s, p.z);
     dummy.updateMatrix();
@@ -2044,10 +2525,12 @@ export function buildKidapawanWorld(
     pT1.setMatrixAt(idx, dummy.matrix);
 
     dummy.position.set(p.x, 0.48 + 5.2 * p.s, p.z);
+    dummy.scale.setScalar(charredTop ? 0.001 : p.s);
     dummy.updateMatrix();
     pT2.setMatrixAt(idx, dummy.matrix);
 
     dummy.position.set(p.x, 0.48 + 6.6 * p.s, p.z);
+    dummy.scale.setScalar(charredTop ? 0.001 : p.s);
     dummy.updateMatrix();
     pT3.setMatrixAt(idx, dummy.matrix);
   });
@@ -2057,24 +2540,33 @@ export function buildKidapawanWorld(
   });
   combatGroup.add(pTrunks, pT1, pT2, pT3);
 
+  const degToRad = THREE.MathUtils.degToRad;
   const acaciaSpecs: Array<[number, number, number, number]> = [
-    [-49, 0.48, -40, 1.1],
-    [-49, 0.48, -30, 1.0],
-    [-49, 0.48, -20, 1.15],
-    [-49, 0.48, 20, 1.15],
-    [-49, 0.48, 30, 1.05],
-    [-49, 0.48, 40, 1.1],
-    [-18, 0.48, -36, 1.1],
-    [-32, 0.48, -36, 1.0],
-    [10, 0.48, -38, 1.2],
-    [24, 0.48, -40, 1.15],
-    [38, 0.48, -38, 1.15],
-    [46, 0.48, -24, 1.2],
-    [44, 0.48, -12, 1.05],
-    [44, 0.48, 24, 1.2],
-    [44, 0.48, 38, 1.1],
-    [-36, 0.48, 38, 0.95],
-    [-6, 0.48, 38, 1.0],
+    // Raised Top Planter Pocket Trees (3 round shade trees framing 12:00 planter bed at y=1.36)
+    [Math.cos(degToRad(299)) * 23.2, 1.36, Math.sin(degToRad(299)) * 23.2, 1.12],
+    [Math.cos(degToRad(311)) * 23.2, 1.36, Math.sin(degToRad(311)) * 23.2, 1.16],
+    [Math.cos(degToRad(331)) * 23.2, 1.36, Math.sin(degToRad(331)) * 23.2, 1.14],
+    // Raised Left-Upper Planter Shade Tree (beside Left-Upper Palm at 248 deg, y=1.32)
+    [Math.cos(degToRad(247)) * 23.0, 1.32, Math.sin(degToRad(247)) * 23.0, 1.12],
+    // Plaza Top-Right Corner Trees (behind pergola)
+    [18, 0.48, -39, 1.15],
+    [32, 0.48, -30, 1.12],
+    // Plaza Left & Bottom-Left Sidewalk Trees
+    [-46, 0.48, -30, 1.12],
+    [-44, 0.48, 12, 1.16],
+    [-44, 0.48, 22, 1.10],
+    [-44, 0.48, 32, 1.12],
+    // Plaza Bottom Cluster
+    [-34, 0.48, 41, 1.15],
+    [-26, 0.48, 41, 1.08],
+    [-18, 0.48, 41, 1.12],
+    [-5, 0.48, 35, 1.14],
+    // Plaza Right & Bottom-Right Shade Trees
+    [45, 0.48, -24, 1.15],
+    [45, 0.48, 12, 1.14],
+    [42, 0.48, 34, 1.16],
+    [18, 0.48, 41, 1.12],
+    // Combat Zone Streets & Districts
     [-44, 0.14, 72, 1.15],
     [-44, 0.14, 88, 1.1],
     [-10, 0.14, 68, 1.05],
@@ -2102,25 +2594,31 @@ export function buildKidapawanWorld(
     [-86, 0.14, 242, 1.0],
   ];
 
-  // Smooth plump cloud-cluster storybook trees with warm timber trunks & tiny orchard fruits
+  // Smooth plump cloud-cluster storybook trees for Plaza + scorched withered canopies for Combat Zone
   const treeTrunkGeo = colorizeGeometry(new THREE.CylinderGeometry(0.36, 0.56, 3.8, 14), 0x8c5a3c, 0.03, registry);
   const canopyBaseGeo = colorizeGeometry(new THREE.SphereGeometry(2.35, 18, 14), 0x3f8f38, 0.035, registry);
   const canopyMidGeo = colorizeGeometry(new THREE.SphereGeometry(1.95, 16, 12), 0x5cac40, 0.035, registry);
   const canopyCrownGeo = colorizeGeometry(new THREE.SphereGeometry(1.68, 16, 12), 0x89c948, 0.03, registry);
   const orchardFruitGeo = colorizeGeometry(new THREE.SphereGeometry(0.3, 10, 8), 0xe3664b, 0.025, registry);
 
+  const combatTreeTrunkGeo = colorizeGeometry(new THREE.CylinderGeometry(0.34, 0.56, 3.8, 12), 0x362820, 0.04, registry);
+  const combatCanopyBaseGeo = colorizeGeometry(new THREE.SphereGeometry(2.15, 14, 10), 0x354229, 0.045, registry);
+  const combatCanopyMidGeo = colorizeGeometry(new THREE.SphereGeometry(1.75, 12, 10), 0x454f30, 0.045, registry);
+  const combatCanopyCrownGeo = colorizeGeometry(new THREE.SphereGeometry(1.42, 12, 10), 0x565736, 0.04, registry);
+
   const buildAcaciaBatch = (
     specs: Array<[number, number, number, number]>,
     targetGroup: THREE.Group,
     targetColliders: OrientedCollider[],
-    withFruits: boolean
+    withFruits: boolean,
+    withered = false
   ) => {
     if (specs.length === 0) return;
-    const trunks = new THREE.InstancedMesh(treeTrunkGeo, palette.wood, specs.length);
-    const cBase = new THREE.InstancedMesh(canopyBaseGeo, palette.foliage, specs.length);
-    const cLeft = new THREE.InstancedMesh(canopyMidGeo, palette.foliage, specs.length);
-    const cRight = new THREE.InstancedMesh(canopyMidGeo, palette.foliage, specs.length);
-    const cTop = new THREE.InstancedMesh(canopyCrownGeo, palette.foliage, specs.length);
+    const trunks = new THREE.InstancedMesh(withered ? combatTreeTrunkGeo : treeTrunkGeo, palette.wood, specs.length);
+    const cBase = new THREE.InstancedMesh(withered ? combatCanopyBaseGeo : canopyBaseGeo, palette.foliage, specs.length);
+    const cLeft = new THREE.InstancedMesh(withered ? combatCanopyMidGeo : canopyMidGeo, palette.foliage, specs.length);
+    const cRight = new THREE.InstancedMesh(withered ? combatCanopyMidGeo : canopyMidGeo, palette.foliage, specs.length);
+    const cTop = new THREE.InstancedMesh(withered ? combatCanopyCrownGeo : canopyCrownGeo, palette.foliage, specs.length);
     trunks.name = 'tree_trunk';
     cBase.name = 'tree_foliage';
     cLeft.name = 'tree_foliage';
@@ -2207,8 +2705,8 @@ export function buildKidapawanWorld(
 
   const parkAcaciaSpecs = acaciaSpecs.filter(([ax, , az]) => ax >= -52 && ax <= 56 && az >= -49.5 && az <= 49.5);
   const combatAcaciaSpecs = acaciaSpecs.filter(([ax, , az]) => !(ax >= -52 && ax <= 56 && az >= -49.5 && az <= 49.5));
-  buildAcaciaBatch(parkAcaciaSpecs, parkGroup, lobbyColliders, true);
-  buildAcaciaBatch(combatAcaciaSpecs, combatGroup, combatColliders, true);
+  buildAcaciaBatch(parkAcaciaSpecs, parkGroup, lobbyColliders, false, false);
+  buildAcaciaBatch(combatAcaciaSpecs, combatGroup, combatColliders, false, true);
 
   // =========================================================================
   // 10. Instanced Flags, Vintage Sage Lamps, Carved Oak Benches & Parked Vehicles
@@ -2259,15 +2757,14 @@ export function buildKidapawanWorld(
     parkGroup.add(pPoles, pHeads);
   }
 
-  // Carved Warm Oak Park Benches with Backrests around 1.32m Star Fountain Deck
-  const benchSpecs: Array<[number, number, number]> = [
-    [-13.5, 13.5, Math.PI * 0.75],
-    [13.5, 13.5, -Math.PI * 0.75],
-    [-13.5, -13.5, Math.PI * 0.25],
-    [13.5, -13.5, -Math.PI * 0.25],
-    [-18.8, 6.5, Math.PI / 2],
-    [-18.8, -6.5, Math.PI / 2],
-  ];
+  // Carved Warm Oak Park Benches with Backrests around 1.32m Circular Fountain Deck (r = 18.2m)
+  const benchAnglesDeg = [315, 45, 135, 162, 202, 225];
+  const benchSpecs: Array<[number, number, number]> = benchAnglesDeg.map((deg) => {
+    const ang = THREE.MathUtils.degToRad(deg);
+    const bx = Math.cos(ang) * 18.2;
+    const bz = Math.sin(ang) * 18.2;
+    return [bx, bz, Math.atan2(-bx, -bz)];
+  });
   const benchGeo = colorizeGeometry(new THREE.BoxGeometry(2.1, 0.42, 0.76), 0x99633c, 0.03, registry);
   const benchBackGeo = colorizeGeometry(new THREE.BoxGeometry(2.1, 0.52, 0.16), 0x855331, 0.03, registry);
   const benchInst = new THREE.InstancedMesh(benchGeo, palette.wood, benchSpecs.length);
@@ -2297,7 +2794,7 @@ export function buildKidapawanWorld(
   benchBackInst.computeBoundingSphere();
   parkGroup.add(benchInst, benchBackInst);
 
-  // Ambient Parked Vehicles (City Hall Forecourt, Police Pad, Gym Courtyard & Osmeña Dr)
+  // Abandoned Damaged & Rusted Vehicles (City Hall Forecourt, Police Pad, Gym Courtyard & Osmeña Dr)
   const vehicleSpecs: Array<{
     x: number;
     y: number;
@@ -2305,39 +2802,47 @@ export function buildKidapawanWorld(
     yaw: number;
     kind: 'multicab' | 'etrike' | 'suv' | 'moto';
   }> = [
-    { x: 80, y: 0.34, z: 38, yaw: Math.PI / 2, kind: 'suv' },
-    { x: 80, y: 0.34, z: 74, yaw: Math.PI / 2, kind: 'multicab' },
-    { x: 90, y: 0.24, z: 96, yaw: 0, kind: 'suv' },
-    { x: 35, y: 0.32, z: 86, yaw: 0, kind: 'suv' },
-    { x: 56, y: 0.32, z: 86, yaw: 0, kind: 'etrike' },
-    { x: -32, y: 0.14, z: -60.5, yaw: Math.PI / 2, kind: 'etrike' },
-    { x: 10, y: 0.14, z: -60.5, yaw: Math.PI / 2, kind: 'multicab' },
-    { x: 34, y: 0.14, z: -60.5, yaw: Math.PI / 2, kind: 'moto' },
+    { x: 80, y: 0.34, z: 38, yaw: Math.PI / 2 + 0.32, kind: 'suv' },
+    { x: 80, y: 0.34, z: 74, yaw: Math.PI / 2 - 0.28, kind: 'multicab' },
+    { x: 90, y: 0.24, z: 96, yaw: 0.42, kind: 'suv' },
+    { x: 35, y: 0.32, z: 86, yaw: -0.35, kind: 'suv' },
+    { x: 56, y: 0.32, z: 86, yaw: 0.55, kind: 'etrike' },
+    { x: -32, y: 0.14, z: -60.5, yaw: Math.PI / 2 + 0.4, kind: 'etrike' },
+    { x: 10, y: 0.14, z: -60.5, yaw: Math.PI / 2 - 0.25, kind: 'multicab' },
+    { x: 34, y: 0.14, z: -60.5, yaw: Math.PI / 2 + 0.85, kind: 'moto' },
   ];
 
-  vehicleSpecs.forEach(({ x, y, z, yaw, kind }) => {
+  vehicleSpecs.forEach(({ x, y, z, yaw, kind }, idx) => {
     const v = new THREE.Group();
     v.position.set(x, y, z);
-    v.rotation.y = yaw;
+    v.rotation.set(0, yaw, idx % 3 === 0 ? 0.16 : -0.1);
     if (kind === 'multicab') {
-      addBox(1.5, 0.85, 3.4, 0, 0.6, 0, 0xfaf3e3, palette.stone, { castShadow: true, parent: v });
-      addBox(1.45, 0.72, 1.5, 0, 1.32, 0.85, 0xfaf3e3, palette.stone, { castShadow: true, parent: v });
-      addBox(1.3, 0.5, 0.15, 0, 1.25, 1.62, 0x86c9d4, palette.water, { parent: v });
+      addBox(1.5, 0.85, 3.4, 0, 0.6, 0, 0x5c574f, palette.stone, { castShadow: true, parent: v });
+      addBox(1.45, 0.72, 1.5, 0, 1.32, 0.85, 0x544f48, palette.stone, { castShadow: true, parent: v });
+      addBox(1.3, 0.5, 0.15, 0, 1.25, 1.62, 0x1a1c20, palette.metal, { parent: v });
       combatColliders.push({ cx: x, cz: z, halfW: 0.85, halfD: 1.75, yawRad: yaw });
     } else if (kind === 'etrike') {
-      addBox(1.3, 1.15, 2.6, 0, 0.75, 0, 0x54a862, palette.matte, { castShadow: true, parent: v });
-      addBox(1.34, 0.18, 2.5, 0, 1.55, 0, 0xfaf3e3, palette.stone, { parent: v });
+      addBox(1.3, 1.15, 2.6, 0, 0.75, 0, 0x3b4d3e, palette.matte, { castShadow: true, parent: v });
+      addBox(1.34, 0.18, 2.5, 0, 1.55, 0, 0x5b574f, palette.stone, { rz: 0.12, parent: v });
       combatColliders.push({ cx: x, cz: z, halfW: 0.75, halfD: 1.35, yawRad: yaw });
     } else if (kind === 'suv') {
-      addBox(1.8, 0.72, 4.3, 0, 0.55, 0, 0xd4604a, palette.matte, { castShadow: true, parent: v });
-      addBox(1.65, 0.68, 2.35, 0, 1.25, -0.2, 0xe06d58, palette.matte, { castShadow: true, parent: v });
-      addBox(1.5, 0.48, 0.2, 0, 1.2, 1.0, 0x86c9d4, palette.water, { parent: v });
+      addBox(1.8, 0.72, 4.3, 0, 0.55, 0, 0x59342d, palette.matte, { castShadow: true, parent: v });
+      addBox(1.65, 0.68, 2.35, 0, 1.25, -0.2, 0x4d2e28, palette.matte, { castShadow: true, parent: v });
+      addBox(1.5, 0.48, 0.2, 0, 1.2, 1.0, 0x1a1c20, palette.metal, { parent: v });
       combatColliders.push({ cx: x, cz: z, halfW: 0.98, halfD: 2.2, yawRad: yaw });
     } else {
-      addBox(0.65, 0.75, 1.85, 0, 0.55, 0, 0x5c707d, palette.metal, { castShadow: true, parent: v });
+      addBox(0.65, 0.75, 1.85, 0, 0.42, 0, 0x3b4248, palette.metal, { rz: 0.95, castShadow: true, parent: v });
       combatColliders.push({ cx: x, cz: z, halfW: 0.45, halfD: 0.95, yawRad: yaw });
     }
     combatGroup.add(v);
+  });
+
+  // Build Apocalyptic Overrun Combat Zone Set-Pieces, Gap-Filling Ruins, Monster Hives, Debris & Fires
+  const combatApocalypse = buildCombatZoneApocalypse({
+    combatGroup,
+    palette,
+    registry,
+    combatColliders,
   });
 
   // Gentle Warm Sunlit-Lantern Fill Lights around the Kidapawan Plaza Ring (Park Lobby)
@@ -2353,15 +2858,15 @@ export function buildKidapawanWorld(
     parkGroup.add(pLight);
   });
 
-  // Warm Golden-Hour Streetlamp Pools across the Outdoor Town Streets
+  // Smoldering Ember-Lit Street Pools across the Overrun Combat District
   const combatLampLightSpecs: Array<[number, number, number, number]> = [
-    [-68, 5.6, 0, 0xffe0a3],
-    [76, 5.6, 36, 0xffd78a],
-    [0, 5.6, 68, 0xffe0a3],
-    [0, 5.6, -66, 0xffd78a],
+    [-68, 5.6, 0, 0xff9d54],
+    [76, 5.6, 36, 0xff7b36],
+    [0, 5.6, 68, 0xff8b42],
+    [0, 5.6, -66, 0xff7838],
   ];
   combatLampLightSpecs.forEach(([lx, ly, lz, hex]) => {
-    const cLight = new THREE.PointLight(hex, 1.15, 22, 1.6);
+    const cLight = new THREE.PointLight(hex, 1.25, 24, 1.6);
     cLight.position.set(lx, ly, lz);
     combatGroup.add(cLight);
   });
@@ -2401,14 +2906,14 @@ export function buildKidapawanWorld(
   parkFireflies.renderOrder = 4;
   parkGroup.add(parkFireflies);
 
-  // Drifting Sunlit Breeze Leaves & Golden Pollen Motes across Town Streets (150 GPU particles via Rust/Wasm)
-  const ashCount = 150;
+  // Rising Glowing Fire Embers & Drifting Soot Ash across Overrun Combat Streets (240 GPU particles via Rust/Wasm)
+  const ashCount = 240;
   const ashPos = new Float32Array(ashCount * 3);
   const ashColor = new Float32Array(ashCount * 3);
   const ashPhase = new Float32Array(ashCount);
   const ashDrift = new Float32Array(ashCount * 3);
   const ashSize = new Float32Array(ashCount);
-  const ashPalette = [0xa3d95d, 0xfde08d, 0xe8a768, 0xfff4cf];
+  const ashPalette = [0xff5e1a, 0xff9a3c, 0xef4444, 0x3b3538];
 
   seed = wasmKernels.generateAmbientPoints(1, ashCount, seed);
   ashPos.set(wasmKernels.wgAmbPos.subarray(0, ashCount * 3));
@@ -2416,7 +2921,7 @@ export function buildKidapawanWorld(
   ashPhase.set(wasmKernels.wgAmbPhase.subarray(0, ashCount));
   ashSize.set(wasmKernels.wgAmbSize.subarray(0, ashCount));
   for (let i = 0; i < ashCount; i++) {
-    ffTmpCol.setHex(ashPalette[wasmKernels.wgAmbPalIdx[i]] ?? 0xfff4cf);
+    ffTmpCol.setHex(ashPalette[wasmKernels.wgAmbPalIdx[i]] ?? 0xff7a2e);
     ashColor[i * 3] = ffTmpCol.r;
     ashColor[i * 3 + 1] = ffTmpCol.g;
     ashColor[i * 3 + 2] = ffTmpCol.b;
@@ -2632,11 +3137,11 @@ export function buildKidapawanWorld(
       for (let i = 0; i < 2; i++) {
         const rp = (elapsed * 0.52 + i * 0.5) % 1;
         rippleMats[i].uniforms.uProgress.value = rp;
-        rippleDiscs[i].scale.setScalar(2.9 + rp * 3.4);
+        rippleDiscs[i].scale.setScalar(2.05 + rp * 1.35);
       }
       const upperRp = (elapsed * 0.72) % 1;
       rippleMats[2].uniforms.uProgress.value = upperRp;
-      rippleDiscs[2].scale.setScalar(0.85 + upperRp * 1.15);
+      rippleDiscs[2].scale.setScalar(0.55 + upperRp * 0.75);
 
       // Gentle rhythmic water-pressure breathing on central plume & tulip crown
       const pressureWave = 1 + Math.sin(elapsed * 2.85) * 0.04 + Math.sin(elapsed * 6.2) * 0.018;
@@ -2670,6 +3175,7 @@ export function buildKidapawanWorld(
       plazaAuraMat.uniforms.uTime.value = elapsed;
       fairyMistMat.uniforms.uTime.value = elapsed;
       waterShaderMat.uniforms.uTime.value = elapsed;
+      midWaterShaderMat.uniforms.uTime.value = elapsed;
       upperWaterShaderMat.uniforms.uTime.value = elapsed;
       streamCurtainMat.uniforms.uTime.value = elapsed;
       streamJetMat.uniforms.uTime.value = elapsed;
@@ -2689,6 +3195,7 @@ export function buildKidapawanWorld(
       returnPortalFloorRing.scale.setScalar(0.96 + Math.sin(elapsed * 3.0) * 0.1);
       returnPortalFieldMat.uniforms.uTime.value = elapsed;
       ashShaderMat.uniforms.uTime.value = elapsed;
+      combatApocalypse.update(elapsed);
     }
 
     if (pvpArenaGroup.visible) {
@@ -2725,6 +3232,7 @@ export function buildKidapawanWorld(
     fTierCascade,
     fSplashMist,
     sprayCrown,
+    sprayCrownInner,
     milestoneRing,
     surgeRing,
     exitPortalFloorRing,
@@ -2737,6 +3245,7 @@ export function buildKidapawanWorld(
     eventBeacon.ring,
     ...rippleDiscs,
     ...lods,
+    ...combatApocalypse.dynamicObjects,
   ]);
   for (let i = 0; i < lods.length; i++) {
     for (let c = 0; c < lods[i].children.length; c++) {

@@ -213,8 +213,8 @@ function GameViewport() {
   const [accessibility, setAccessibility] = useState<AccessibilitySettings>(() => ({
     shakeStrength: initialSave.shakeStrength,
     reducedMotion: initialSave.reducedMotion,
-    bloomStrength: initialSave.bloomStrength ?? 1.0,
-    bloomRadius: initialSave.bloomRadius ?? 1.0,
+    bloomStrength: initialSave.bloomStrength ?? 0,
+    bloomRadius: initialSave.bloomRadius ?? 2.0,
   }));
 
   const [menu, setMenu] = useState<MenuTab | null>(null);

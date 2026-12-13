@@ -282,17 +282,29 @@ const _projVec = new THREE.Vector3();
 const _dirVec = new THREE.Vector3();
 const _tangentVec = new THREE.Vector3();
 
-// Pre-allocated Zone Atmosphere Color Presets (Mystical Magical Plaza vs. Foggy Dark Zombie Battle Mode)
+// Pre-allocated orthonormal sun basis for shadow-map texel snapping (eliminates shadow crawl)
+const _sunDirVec = new THREE.Vector3(
+  REALISTIC_VISUAL_CONFIG.sunOffset.x,
+  REALISTIC_VISUAL_CONFIG.sunOffset.y,
+  REALISTIC_VISUAL_CONFIG.sunOffset.z
+).normalize();
+const _sunRightVec = new THREE.Vector3(0, 1, 0).cross(_sunDirVec).normalize();
+const _sunUpVec = new THREE.Vector3().crossVectors(_sunDirVec, _sunRightVec).normalize();
+const _shadowSnapVec = new THREE.Vector3();
+const _shadowTexelSize =
+  (REALISTIC_VISUAL_CONFIG.shadowFrustumHalf * 2) / REALISTIC_VISUAL_CONFIG.shadowMapSize;
+
+// Pre-allocated Zone Atmosphere Color Presets (Mystical Magical Plaza vs. Apocalyptic Monster-Overrun Combat Zone)
 const _parkFogColor = new THREE.Color(0xdbeafe);
-const _battleFogColor = new THREE.Color(0x0f172a);
+const _battleFogColor = new THREE.Color(0x1e1518);
 const _parkHemiSky = new THREE.Color(REALISTIC_VISUAL_CONFIG.hemiSkyColor);
-const _battleHemiSky = new THREE.Color(0x1e293b);
+const _battleHemiSky = new THREE.Color(0x4a2f34);
 const _parkHemiGround = new THREE.Color(REALISTIC_VISUAL_CONFIG.hemiGroundColor);
-const _battleHemiGround = new THREE.Color(0x0f172a);
+const _battleHemiGround = new THREE.Color(0x1b1311);
 const _parkKeyColor = new THREE.Color(REALISTIC_VISUAL_CONFIG.sunColor);
-const _battleKeyColor = new THREE.Color(0x64748b);
+const _battleKeyColor = new THREE.Color(0xdc8856);
 const _parkRimColor = new THREE.Color(0xc084fc);
-const _battleRimColor = new THREE.Color(0x0284c7);
+const _battleRimColor = new THREE.Color(0xf97316);
 
 import { ATTACK_CHAINS, ATTACK_CHAIN_WINDOW, AttackStep } from './combat';
 import {
@@ -1686,38 +1698,38 @@ export class KidapawanGameEngine {
     if (this.renderer) {
       this.renderer.toneMappingExposure = THREE.MathUtils.lerp(
         REALISTIC_VISUAL_CONFIG.toneMappingExposure,
-        0.9,
+        0.95,
         m
       );
     }
 
     this.sceneFog.color.lerpColors(_parkFogColor, _battleFogColor, m);
-    this.sceneFog.near = THREE.MathUtils.lerp(96, 32, m);
-    this.sceneFog.far = THREE.MathUtils.lerp(295, 140, m);
+    this.sceneFog.near = THREE.MathUtils.lerp(96, 38, m);
+    this.sceneFog.far = THREE.MathUtils.lerp(295, 165, m);
 
     this.hemiLight.color.lerpColors(_parkHemiSky, _battleHemiSky, m);
     this.hemiLight.groundColor.lerpColors(_parkHemiGround, _battleHemiGround, m);
     this.hemiLight.intensity = THREE.MathUtils.lerp(
       REALISTIC_VISUAL_CONFIG.hemiIntensity,
-      0.85,
+      0.88,
       m
     );
 
     this.keyLight.color.lerpColors(_parkKeyColor, _battleKeyColor, m);
     this.keyLight.intensity = THREE.MathUtils.lerp(
       REALISTIC_VISUAL_CONFIG.sunIntensity,
-      1.15,
+      1.32,
       m
     );
 
     this.rimLight.color.lerpColors(_parkRimColor, _battleRimColor, m);
-    this.rimLight.intensity = THREE.MathUtils.lerp(0.55, 0.35, m);
+    this.rimLight.intensity = THREE.MathUtils.lerp(0.55, 0.48, m);
 
-    this.baseLanternIntensity = THREE.MathUtils.lerp(0.55, 0.85, m);
-    this.playerLanternLight.distance = THREE.MathUtils.lerp(11, 13, m);
+    this.baseLanternIntensity = THREE.MathUtils.lerp(0.55, 0.92, m);
+    this.playerLanternLight.distance = THREE.MathUtils.lerp(11, 14, m);
 
-    this.palette.lanternGlow.emissiveIntensity = THREE.MathUtils.lerp(0.85, 1.05, m);
-    this.palette.windowGlow.emissiveIntensity = THREE.MathUtils.lerp(0.65, 0.78, m);
+    this.palette.lanternGlow.emissiveIntensity = THREE.MathUtils.lerp(0.85, 1.18, m);
+    this.palette.windowGlow.emissiveIntensity = THREE.MathUtils.lerp(0.65, 0.85, m);
   }
 
   // ---- Multiplayer Plaza & 1v1 Sky Arena Public API ----
@@ -2070,8 +2082,8 @@ export class KidapawanGameEngine {
   public setAccessibility(settings: AccessibilitySettings): void {
     this.shakeStrength = Math.max(0, Math.min(1, settings.shakeStrength));
     this.reducedMotion = Boolean(settings.reducedMotion);
-    const bStr = typeof settings.bloomStrength === 'number' ? Math.max(0, Math.min(2, settings.bloomStrength)) : 1.0;
-    const bRad = typeof settings.bloomRadius === 'number' ? Math.max(0.1, Math.min(2, settings.bloomRadius)) : 1.0;
+    const bStr = typeof settings.bloomStrength === 'number' ? Math.max(0, Math.min(2, settings.bloomStrength)) : 0;
+    const bRad = typeof settings.bloomRadius === 'number' ? Math.max(0.1, Math.min(2, settings.bloomRadius)) : 2.0;
     if (this.charBloomPass) {
       this.charBloomPass.strength = 0.25 * bStr;
       this.charBloomPass.radius = 1.0 * bRad;
@@ -5564,18 +5576,45 @@ export class KidapawanGameEngine {
       activeCam = this.fountainCamera;
 
       const sunOff = REALISTIC_VISUAL_CONFIG.sunOffset;
-      this.keyLight.position.set(2 + sunOff.x, sunOff.y, 4 + sunOff.z);
-      this.keyLight.target.position.set(2, 2, 4);
+      _shadowSnapVec.set(2, 2, 4);
+      const uProj = _shadowSnapVec.dot(_sunRightVec);
+      const vProj = _shadowSnapVec.dot(_sunUpVec);
+      const wProj = _shadowSnapVec.dot(_sunDirVec);
+      const uSnap = Math.round(uProj / _shadowTexelSize) * _shadowTexelSize;
+      const vSnap = Math.round(vProj / _shadowTexelSize) * _shadowTexelSize;
+      _shadowSnapVec
+        .copy(_sunRightVec)
+        .multiplyScalar(uSnap)
+        .addScaledVector(_sunUpVec, vSnap)
+        .addScaledVector(_sunDirVec, wProj);
+      this.keyLight.target.position.copy(_shadowSnapVec);
+      this.keyLight.target.updateMatrixWorld();
+      this.keyLight.position.set(
+        _shadowSnapVec.x + sunOff.x,
+        _shadowSnapVec.y + sunOff.y,
+        _shadowSnapVec.z + sunOff.z
+      );
     } else {
       this.camera.lookAt(_camTarget);
       this.camera.updateMatrixWorld();
       const sunOff = REALISTIC_VISUAL_CONFIG.sunOffset;
+      const uProj = _camTarget.dot(_sunRightVec);
+      const vProj = _camTarget.dot(_sunUpVec);
+      const wProj = _camTarget.dot(_sunDirVec);
+      const uSnap = Math.round(uProj / _shadowTexelSize) * _shadowTexelSize;
+      const vSnap = Math.round(vProj / _shadowTexelSize) * _shadowTexelSize;
+      _shadowSnapVec
+        .copy(_sunRightVec)
+        .multiplyScalar(uSnap)
+        .addScaledVector(_sunUpVec, vSnap)
+        .addScaledVector(_sunDirVec, wProj);
+      this.keyLight.target.position.copy(_shadowSnapVec);
+      this.keyLight.target.updateMatrixWorld();
       this.keyLight.position.set(
-        _camTarget.x + sunOff.x,
-        sunOff.y,
-        _camTarget.z + sunOff.z
+        _shadowSnapVec.x + sunOff.x,
+        _shadowSnapVec.y + sunOff.y,
+        _shadowSnapVec.z + sunOff.z
       );
-      this.keyLight.target.position.copy(_camTarget);
     }
 
     for (let i = 0; i < this.lods.length; i++) {

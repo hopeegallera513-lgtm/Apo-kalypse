@@ -140,34 +140,52 @@ export interface AtmosphereShaderUniforms {
 export function applyAtmosphereGrading<T extends THREE.MeshStandardMaterial>(
   mat: T,
   uniforms: AtmosphereShaderUniforms,
-  opts?: { worldPaintScale?: number; sunBounce?: number; isFoliage?: boolean }
+  opts?: { worldPaintScale?: number; sunBounce?: number; isFoliage?: boolean; swayAmp?: number }
 ): T {
   const paintScale = (opts?.worldPaintScale ?? 0.085).toFixed(4);
   const sunBounce = (opts?.sunBounce ?? 0.055).toFixed(3);
   const isFoliage = opts?.isFoliage ? '1.0' : '0.0';
-  const keyTag = `${paintScale}-${sunBounce}-${isFoliage}`;
+  const swayAmp = (opts?.swayAmp ?? 0.0).toFixed(4);
+  const keyTag = `${paintScale}-${sunBounce}-${isFoliage}-${swayAmp}`;
 
-  mat.customProgramCacheKey = () => `kidapawan-painterly-diorama-v3-${keyTag}`;
+  mat.customProgramCacheKey = () => `kidapawan-painterly-diorama-v4-${keyTag}`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uBattleMix = uniforms.uBattleMix;
     shader.uniforms.uTime = uniforms.uTime;
 
     shader.vertexShader =
-      'varying vec3 vAtmoWorldPos;\nvarying vec3 vAtmoWorldNormal;\n' +
-      shader.vertexShader.replace(
-        '#include <worldpos_vertex>',
-        `#include <worldpos_vertex>
-        {
-          vec4 atmoWp = vec4( transformed, 1.0 );
-          vec3 atmoWn = objectNormal;
-          #ifdef USE_INSTANCING
-            atmoWp = instanceMatrix * atmoWp;
-            atmoWn = mat3( instanceMatrix ) * atmoWn;
-          #endif
-          vAtmoWorldPos = ( modelMatrix * atmoWp ).xyz;
-          vAtmoWorldNormal = normalize( mat3( modelMatrix ) * atmoWn );
-        }`
-      );
+      'uniform float uTime;\nvarying vec3 vAtmoWorldPos;\nvarying vec3 vAtmoWorldNormal;\n' +
+      shader.vertexShader
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          if (${swayAmp} > 0.0001) {
+            vec4 swayInst = vec4( transformed, 1.0 );
+            #ifdef USE_INSTANCING
+              swayInst = instanceMatrix * swayInst;
+            #endif
+            vec3 swayWp = ( modelMatrix * swayInst ).xyz;
+            float phase = swayWp.x * 0.34 + swayWp.z * 0.29 + swayWp.y * 0.18;
+            float gust = sin(uTime * 1.35 + phase) + 0.45 * cos(uTime * 2.15 + phase * 1.7);
+            float heightMask = clamp((swayWp.y - 0.8) * 0.22, 0.0, 1.0);
+            transformed.x += gust * ${swayAmp} * heightMask;
+            transformed.z += cos(uTime * 1.15 + phase * 1.2) * ${swayAmp} * 0.72 * heightMask;
+          }`
+        )
+        .replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+          {
+            vec4 atmoWp = vec4( transformed, 1.0 );
+            vec3 atmoWn = objectNormal;
+            #ifdef USE_INSTANCING
+              atmoWp = instanceMatrix * atmoWp;
+              atmoWn = mat3( instanceMatrix ) * atmoWn;
+            #endif
+            vAtmoWorldPos = ( modelMatrix * atmoWp ).xyz;
+            vAtmoWorldNormal = normalize( mat3( modelMatrix ) * atmoWn );
+          }`
+        );
 
     shader.fragmentShader =
       'uniform float uBattleMix;\nuniform float uTime;\nvarying vec3 vAtmoWorldPos;\nvarying vec3 vAtmoWorldNormal;\n' +
@@ -184,8 +202,8 @@ export function applyAtmosphereGrading<T extends THREE.MeshStandardMaterial>(
           float brushWash = (p1 + p2) * 0.25; // -0.5..0.5
           col *= (1.0 + brushWash * 0.065);
 
-          // Natural earthy daylight saturation & contrast
-          float satBoost = mix(0.96, 0.94, uBattleMix);
+          // Natural earthy daylight saturation in plaza vs desaturated scorched ash in combat zone
+          float satBoost = mix(0.96, 0.72, uBattleMix);
           col = max(vec3(0.0), mix(vec3(luma), col, satBoost));
 
           // World-normal sunlit top warmth vs grounded shadow depth
@@ -193,31 +211,35 @@ export function applyAtmosphereGrading<T extends THREE.MeshStandardMaterial>(
           float upSun = smoothstep(-0.15, 0.92, wN.y);
           float shadowMask = smoothstep(0.48, 0.06, luma);
 
-          // Lower/inner foliage self-shadowing for dense leafy depth
+          // Lower/inner foliage self-shadowing + warm golden-hour backlit crown highlight
           if (${isFoliage} > 0.5) {
-            col *= mix(0.78, 1.04, smoothstep(-0.55, 0.65, wN.y));
+            col *= mix(0.80, 1.05, smoothstep(-0.55, 0.65, wN.y));
           }
 
           // Warm golden afternoon sunlight top bounce
-          vec3 sunTint = mix(vec3(0.95, 0.86, 0.62), vec3(0.76, 0.80, 0.44), ${isFoliage});
-          col += col * sunTint * upSun * (${sunBounce} * 0.72 + 0.025 * ${isFoliage});
+          vec3 sunTint = mix(vec3(0.95, 0.86, 0.62), vec3(0.78, 0.82, 0.44), ${isFoliage});
+          col += col * sunTint * upSun * (${sunBounce} * 0.72 + 0.03 * ${isFoliage});
 
-          // Subtle cool sky shadow fill (keeps depth crisp without lifting to pastel)
+          // Subtle cool sky shadow fill in plaza vs smoky crimson-ash shadow fill in combat zone
           vec3 skyShadow = mix(vec3(0.010, 0.016, 0.024), vec3(0.008, 0.020, 0.016), ${isFoliage});
-          vec3 battleShadow = vec3(0.018, 0.022, 0.036);
-          col += mix(skyShadow, battleShadow, uBattleMix * 0.65) * shadowMask;
+          vec3 battleShadow = vec3(0.026, 0.015, 0.020);
+          col += mix(skyShadow, battleShadow, uBattleMix * 0.72) * shadowMask;
 
-          // Subtle golden-hour adventure mood outside plaza (warm honey highlights + crisp contrast)
+          // Apocalyptic monster-overrun soot contrast & charred desaturation in combat zone only
           if (uBattleMix > 0.001) {
-            vec3 goldenHour = col * vec3(1.03, 0.99, 0.93);
-            col = mix(col, goldenHour, uBattleMix * 0.55);
+            vec3 ashTone = col * mix(vec3(0.92, 0.84, 0.80), vec3(0.74, 0.70, 0.62), ${isFoliage});
+            float sootContrast = smoothstep(0.05, 0.82, luma);
+            ashTone *= mix(0.84, 1.05, sootContrast);
+            col = mix(col, ashTone, uBattleMix * 0.72);
           }
 
-          // Gentle sunlit edge wrap for tactile soft-clay diorama separation
+          // Gentle sunlit edge wrap + backlit rim on foliage canopies (ember-lit rim in combat zone)
           vec3 viewN = normalize(normal);
           vec3 viewV = normalize(vViewPosition);
           float fresnel = pow(1.0 - clamp(abs(dot(viewN, viewV)), 0.0, 1.0), 3.0);
-          col += vec3(0.048, 0.052, 0.042) * fresnel * upSun;
+          vec3 rimColor = mix(vec3(0.048, 0.052, 0.042), vec3(0.095, 0.115, 0.045), ${isFoliage});
+          rimColor = mix(rimColor, vec3(0.115, 0.048, 0.022), uBattleMix * 0.75);
+          col += rimColor * fresnel * upSun;
 
           gl_FragColor.rgb = col;
         }
@@ -528,7 +550,7 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
       })
     ),
     atmosphereUniforms,
-    { worldPaintScale: 0.14, sunBounce: 0.085, isFoliage: true }
+    { worldPaintScale: 0.14, sunBounce: 0.085, isFoliage: true, swayAmp: 0.045 }
   );
 
   // Warm sunlit flowering / orchard canopy accents
@@ -543,7 +565,7 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
       })
     ),
     atmosphereUniforms,
-    { worldPaintScale: 0.15, sunBounce: 0.09, isFoliage: true }
+    { worldPaintScale: 0.15, sunBounce: 0.09, isFoliage: true, swayAmp: 0.038 }
   );
 
   // Soft painted wrought-iron, bronze & warm metallic accents
