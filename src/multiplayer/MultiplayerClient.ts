@@ -17,6 +17,12 @@ import type {
   RemotePlayerState,
   ServerMessage,
 } from './protocol';
+import { CoopBossScale, getCoopBossScale } from '../game/coopScaling';
+
+export function getCoopRaidScale(playerCount: number): CoopBossScale {
+  const clamped = Math.max(1, Math.min(4, Math.floor(playerCount)));
+  return getCoopBossScale(clamped);
+}
 
 export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'full' | 'error';
 

@@ -26,6 +26,9 @@ import {
 import { BountyBoardModal } from './components/BountyBoardModal';
 import { CharacterMenu, MenuTab } from './components/CharacterMenu';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { createPuzzleObject } from './game/puzzleState';
+import { getCoopBossScale } from './game/coopScaling';
+import { BiomeKey, getZoneMetadata } from './world/zoneRegistry';
 import { FountainModal } from './components/FountainModal';
 import { ClassEmblem } from './components/GameEmblems';
 import { ItemArtwork } from './components/ItemArtwork';

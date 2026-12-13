@@ -10,6 +10,11 @@ import {
   ZKIND_SHRIEKER,
   ZKIND_STALKER,
 } from './wasmKernels';
+import { calculateSpireTier, SpireTier } from './spireRewards';
+
+export function getWaveSpireTier(timeRemaining: number, duration: number): SpireTier {
+  return calculateSpireTier(timeRemaining, duration);
+}
 
 const WAVE_TIER_LABELS = [
   'Outbreak Patrol',

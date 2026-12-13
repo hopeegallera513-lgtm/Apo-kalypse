@@ -435,6 +435,37 @@ export function resolveAttackStepPoiseDamage(
   return basePoise * classMult * breakerMult;
 }
 
+export type ElementalReactionType =
+  | 'vaporize'
+  | 'overload'
+  | 'superconduct'
+  | 'shatter'
+  | 'bloom'
+  | 'wildfire';
+
+export function resolveElementalReaction(
+  primer: string,
+  trigger: string
+): { reaction: ElementalReactionType; multiplier: number } | null {
+  const pair = [primer.toLowerCase(), trigger.toLowerCase()].sort().join('+');
+  switch (pair) {
+    case 'hydro+pyro':
+      return { reaction: 'vaporize', multiplier: 2.0 };
+    case 'pyro+volt':
+      return { reaction: 'overload', multiplier: 1.5 };
+    case 'cryo+volt':
+      return { reaction: 'superconduct', multiplier: 1.25 };
+    case 'cryo+terra':
+      return { reaction: 'shatter', multiplier: 2.0 };
+    case 'flora+hydro':
+      return { reaction: 'bloom', multiplier: 1.4 };
+    case 'flora+pyro':
+      return { reaction: 'wildfire', multiplier: 2.0 };
+    default:
+      return null;
+  }
+}
+
 export function advanceComboChain(
   currentIdx: number,
   chainLength: number,

@@ -53,7 +53,7 @@ import { BURSTS, SKILLS } from '../game/skills';
 import { ClassEmblem, ElementEmblem } from './GameEmblems';
 import { ItemArtwork } from './ItemArtwork';
 
-export type MenuTab = 'character' | 'bag' | 'runes' | 'settings';
+export type MenuTab = 'character' | 'bag' | 'runes' | 'skills' | 'settings';
 
 interface Props {
   tab: MenuTab;
@@ -217,6 +217,7 @@ export const CharacterMenu: React.FC<Props> = ({
             { id: 'character' as MenuTab, label: 'Attributes' },
             { id: 'bag' as MenuTab, label: 'Weapons & Forge' },
             { id: 'runes' as MenuTab, label: 'Runes & Presets' },
+            { id: 'skills' as MenuTab, label: 'Skill Trees' },
             { id: 'settings' as MenuTab, label: 'Settings & Cloud' },
           ]
         ).map((item) => {
@@ -899,6 +900,69 @@ export const CharacterMenu: React.FC<Props> = ({
                     );
                   })}
                 </div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'skills' && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-lg font-bold text-amber-200 tracking-wide">Skill Trees</h3>
+                  <p className="text-xs text-slate-400">Melee, Ranged, and Mage branches with Tier-4 Keystones</p>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {[
+                  {
+                    name: 'Melee',
+                    color: 'border-rose-500/40 bg-rose-950/20',
+                    nodes: [
+                      { id: 'm1', label: 'Power Strike', tier: 1, keystone: false },
+                      { id: 'm2', label: 'Cleave', tier: 2, keystone: false },
+                      { id: 'm3', label: 'Whirlwind', tier: 3, keystone: false },
+                      { id: 'm4', label: 'Keystone: Overpower', tier: 4, keystone: true },
+                    ],
+                  },
+                  {
+                    name: 'Ranged',
+                    color: 'border-emerald-500/40 bg-emerald-950/20',
+                    nodes: [
+                      { id: 'r1', label: 'Steady Aim', tier: 1, keystone: false },
+                      { id: 'r2', label: 'Rapid Fire', tier: 2, keystone: false },
+                      { id: 'r3', label: 'Eagle Eye', tier: 3, keystone: false },
+                      { id: 'r4', label: 'Keystone: Barrage', tier: 4, keystone: true },
+                    ],
+                  },
+                  {
+                    name: 'Mage',
+                    color: 'border-sky-500/40 bg-sky-950/20',
+                    nodes: [
+                      { id: 'g1', label: 'Arcane Bolt', tier: 1, keystone: false },
+                      { id: 'g2', label: 'Mana Flow', tier: 2, keystone: false },
+                      { id: 'g3', label: 'Spellweave', tier: 3, keystone: false },
+                      { id: 'g4', label: 'Keystone: Archmage', tier: 4, keystone: true },
+                    ],
+                  },
+                ].map((branch) => (
+                  <div key={branch.name} className={`rounded-xl border p-3 space-y-2 ${branch.color}`}>
+                    <div className="text-sm font-semibold text-amber-100">{branch.name} Branch</div>
+                    <div className="space-y-1.5">
+                      {branch.nodes.map((node) => (
+                        <div
+                          key={node.id}
+                          className={`rounded-lg px-2.5 py-2 text-xs border ${
+                            node.keystone
+                              ? 'border-amber-400/60 bg-amber-500/15 text-amber-200 font-semibold'
+                              : 'border-white/10 bg-black/30 text-slate-200'
+                          }`}
+                        >
+                          T{node.tier} · {node.label}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           )}
