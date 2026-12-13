@@ -5623,9 +5623,15 @@ export class KidapawanGameEngine {
           simDt = dt * 0.35;
         }
         this.accumulator += simDt;
-        while (this.accumulator >= FIXED_DT) {
+        let fixedSteps = 0;
+        const maxFixedSteps = 3;
+        while (this.accumulator >= FIXED_DT && fixedSteps < maxFixedSteps) {
           this.stepPhysics(FIXED_DT);
           this.accumulator -= FIXED_DT;
+          fixedSteps++;
+        }
+        if (fixedSteps === maxFixedSteps && this.accumulator >= FIXED_DT) {
+          this.accumulator = 0;
         }
         physicsElapsedMs = performance.now() - physStart;
       }
