@@ -1,5 +1,24 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import {
+  BOSS_PHASE_CONFIGS,
+  BossAttackPattern,
+  BossFsmRuntime,
+  BossFsmState,
+  BossPhase,
+  BossPhaseConfig,
+  BossStepContext,
+  BossStepEvent,
+  BossStepResult,
+  BossTelegraphDecalKind,
+  createBossFsmRuntime,
+  resolveBossPhase,
+  stepBossFsm,
+} from './bossStateMachine';
+import { computePoiseDecay, computePoiseHit, PoiseHitResult } from './combatMath';
+import slamDecalUrl from '../assets/vfx/telegraph_slam_ring.png';
+import chargeDecalUrl from '../assets/vfx/telegraph_charge_lane.png';
+import cataclysmDecalUrl from '../assets/vfx/telegraph_cataclysm_nova.png';
 import { CHARACTER_MOVESETS } from './characterMovesets';
 import {
   attachPartToBone,
@@ -27,6 +46,24 @@ import {
   createSlashTrailShaderMaterial,
 } from './shaders';
 import { wasmKernels } from './wasmKernels';
+
+export {
+  BOSS_PHASE_CONFIGS,
+  createBossFsmRuntime,
+  resolveBossPhase,
+  stepBossFsm,
+};
+export type {
+  BossAttackPattern,
+  BossFsmRuntime,
+  BossFsmState,
+  BossPhase,
+  BossPhaseConfig,
+  BossStepContext,
+  BossStepEvent,
+  BossStepResult,
+  BossTelegraphDecalKind,
+};
 
 export interface PlayerRig {
   group: THREE.Group;
@@ -1370,6 +1407,9 @@ export interface ZombieEntity {
   hoverOffset: number;
   eliteElement?: ElementType;
   bossName?: string;
+  bossPhase?: BossPhase;
+  bossFsm?: BossFsmRuntime;
+  telegraphDecalKind?: BossTelegraphDecalKind;
   bossChargeDir?: THREE.Vector3;
   lungeDir: THREE.Vector3;
   bossSummonedHalf?: boolean;
@@ -1399,6 +1439,8 @@ export interface ZombieEntity {
   stagger: number;
   maxStagger: number;
   staggerTimer: number;
+  poiseLastHitSec?: number;
+  parryableWindow?: boolean;
   wailBuffTimer: number;
   recoveryTimer: number;
   flankSign: number;
@@ -1430,6 +1472,10 @@ interface EntitySharedCache {
   bloatRingMat: THREE.MeshBasicMaterial;
   wailRingMat: THREE.MeshBasicMaterial;
   bossRingMat: THREE.MeshBasicMaterial;
+  telegraphDecalGeo: THREE.BufferGeometry;
+  bossSlamDecalMat: THREE.MeshBasicMaterial;
+  bossChargeDecalMat: THREE.MeshBasicMaterial;
+  bossCataclysmDecalMat: THREE.MeshBasicMaterial;
   staggerHaloGeo: THREE.BufferGeometry;
   staggerHaloMat: THREE.MeshBasicMaterial;
   acidEmissiveMat: THREE.MeshBasicMaterial;
@@ -1466,6 +1512,29 @@ const entityCacheMap = new WeakMap<ResourceRegistry, EntitySharedCache>();
 function getEntityCache(registry: ResourceRegistry): EntitySharedCache {
   const cached = entityCacheMap.get(registry);
   if (cached) return cached;
+  const texLoader = typeof document !== 'undefined' ? new THREE.TextureLoader() : null;
+  const createBossDecalMat = (url: string, fallbackHex: number): THREE.MeshBasicMaterial => {
+    let map: THREE.Texture | null = null;
+    if (texLoader && url) {
+      map = texLoader.load(url);
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.minFilter = THREE.LinearMipmapLinearFilter;
+      map.magFilter = THREE.LinearFilter;
+      map.generateMipmaps = true;
+      registry.trackTex(map);
+    }
+    return registry.trackMat(
+      new THREE.MeshBasicMaterial({
+        map,
+        color: map ? 0xffffff : fallbackHex,
+        transparent: true,
+        opacity: 0.92,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
+  };
   const c: EntitySharedCache = {
     huskRingMat: registry.trackMat(
       new THREE.MeshBasicMaterial({
@@ -1503,6 +1572,10 @@ function getEntityCache(registry: ResourceRegistry): EntitySharedCache {
         depthWrite: false,
       })
     ),
+    telegraphDecalGeo: registry.trackGeo(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2)),
+    bossSlamDecalMat: createBossDecalMat(slamDecalUrl, 0xff0055),
+    bossChargeDecalMat: createBossDecalMat(chargeDecalUrl, 0xf97316),
+    bossCataclysmDecalMat: createBossDecalMat(cataclysmDecalUrl, 0xd946ef),
     staggerHaloGeo: registry.trackGeo(new THREE.TorusGeometry(0.48, 0.06, 5, 14).rotateX(Math.PI / 2)),
     staggerHaloMat: registry.trackMat(
       new THREE.MeshBasicMaterial({
@@ -1717,21 +1790,25 @@ export function createZombieEntity(
   let telegraphRing: THREE.Mesh | null = null;
   if (isHusk || isBloat || isShrieker) {
     const ringGeo = isBoss
-      ? templates.boss.ring
+      ? cache.telegraphDecalGeo
       : isBloat
       ? templates.bloat.ring
       : isShrieker
       ? templates.shrieker.ring
       : templates.husk.ring;
     const ringMat = isBoss
-      ? cache.bossRingMat
+      ? cache.bossSlamDecalMat
       : isBloat
       ? cache.bloatRingMat
       : isShrieker
       ? cache.wailRingMat
       : cache.huskRingMat;
     telegraphRing = new THREE.Mesh(ringGeo, ringMat);
-    telegraphRing.position.y = 0.08;
+    telegraphRing.position.y = isBoss ? 0.09 : 0.08;
+    if (isBoss) {
+      telegraphRing.renderOrder = 2;
+      setHierarchyLayer(telegraphRing, RENDER_LAYERS.ATTACK_FX);
+    }
     telegraphRing.visible = false;
     group.add(telegraphRing);
   }
@@ -1830,6 +1907,9 @@ export function createZombieEntity(
     hoverOffset,
     eliteElement,
     bossName,
+    bossPhase: isBoss ? 1 : undefined,
+    bossFsm: isBoss ? createBossFsmRuntime() : undefined,
+    telegraphDecalKind: isBoss ? 'slam_ring' : undefined,
     bossChargeDir: isHusk ? new THREE.Vector3(0, 0, 1) : undefined,
     lungeDir: new THREE.Vector3(0, 0, 1),
     bossSummonedHalf: false,
@@ -1866,6 +1946,8 @@ export function createZombieEntity(
     stagger: 0,
     maxStagger,
     staggerTimer: 0,
+    poiseLastHitSec: 99,
+    parryableWindow: false,
     wailBuffTimer: 0,
     recoveryTimer: 0,
     flankSign: Math.random() < 0.5 ? -1 : 1,
@@ -1941,7 +2023,11 @@ export function reconfigureZombieEntity(
   z.baseScale = baseScale;
   z.eliteElement = eliteElement;
   z.bossName = bossName;
+  z.bossPhase = isBoss ? 1 : undefined;
+  z.bossFsm = isBoss ? createBossFsmRuntime() : undefined;
+  z.telegraphDecalKind = isBoss ? 'slam_ring' : undefined;
   if (z.bossChargeDir) z.bossChargeDir.set(0, 0, 1);
+  else if (isHusk) z.bossChargeDir = new THREE.Vector3(0, 0, 1);
   z.lungeDir.set(0, 0, 1);
   z.bossSummonedHalf = false;
   z.bossSkillToggle = false;
@@ -1952,6 +2038,8 @@ export function reconfigureZombieEntity(
   z.torso.scale.setScalar(1);
   z.accent.scale.setScalar(1);
   z.head.rotation.set(0, 0, 0);
+  z.leftArm.rotation.set(isStalker ? -1.1 : isShrieker ? -0.95 : -1.35, 0, 0);
+  z.rightArm.rotation.set(isStalker ? -1.1 : isShrieker ? -0.95 : -1.35, 0, 0);
 
   if (eliteElement && elementHex !== undefined) {
     const elMat = getProjectileMat(cache, elementHex, registry);
@@ -1969,6 +2057,7 @@ export function reconfigureZombieEntity(
       z.eliteCrownGem = gem;
     } else {
       z.eliteCrown.visible = true;
+      if (isBoss) z.eliteCrown.scale.setScalar(1.35);
       if (z.eliteCrownGem) z.eliteCrownGem.material = elMat;
     }
     if (!z.eliteLight) {
@@ -2006,7 +2095,15 @@ export function reconfigureZombieEntity(
     z.overheadBars.visible = false;
   }
 
-  if (z.telegraphRing) z.telegraphRing.visible = false;
+  if (z.telegraphRing) {
+    z.telegraphRing.visible = false;
+    z.telegraphRing.scale.setScalar(1);
+    z.telegraphRing.rotation.set(0, 0, 0);
+    z.telegraphRing.position.set(0, isBoss ? 0.09 : 0.08, 0);
+    if (isBoss) {
+      z.telegraphRing.material = cache.bossSlamDecalMat;
+    }
+  }
   z.staggerHalo.visible = false;
 
   for (let i = 0; i < z.flashMeshes.length; i++) {
@@ -2019,6 +2116,8 @@ export function reconfigureZombieEntity(
   z.stagger = 0;
   z.maxStagger = maxStagger;
   z.staggerTimer = 0;
+  z.poiseLastHitSec = 99;
+  z.parryableWindow = false;
   z.wailBuffTimer = 0;
   z.recoveryTimer = 0;
   z.flankSign = Math.random() < 0.5 ? -1 : 1;
@@ -2170,6 +2269,186 @@ export function updateZombieOverheadBars(
   z.overheadPoiseFillMat.color.setHex(isBroken ? 0xfde047 : 0xf59e0b);
 }
 
+export function applyEntityPoiseHit(
+  z: ZombieEntity,
+  incomingPoiseDmg: number
+): PoiseHitResult {
+  const phasePoiseResistMult =
+    z.kind === 'boss' && z.bossPhase
+      ? BOSS_PHASE_CONFIGS[z.bossPhase].poiseResistMult
+      : 1;
+  const res = computePoiseHit({
+    currentPoise: z.stagger,
+    maxPoise: z.maxStagger,
+    incomingPoiseDamage: incomingPoiseDmg,
+    isHeavyArmored: z.kind === 'husk' || z.kind === 'boss',
+    isHyperArmorState: z.state === 'windup' || z.state === 'charge',
+    isAlreadyBroken: z.state === 'staggered',
+    phasePoiseResistMult,
+  });
+
+  z.stagger = res.nextPoise;
+  z.poiseLastHitSec = 0;
+
+  if (res.poiseBroken) {
+    z.state = 'staggered';
+    z.staggerTimer = POISE_BREAK_DURATION_SEC;
+    z.windupTimer = 0;
+    if (z.telegraphRing) z.telegraphRing.visible = false;
+  } else if (res.interruptedWindup) {
+    z.state = 'chase';
+    z.windupTimer = 0;
+    if (z.telegraphRing) z.telegraphRing.visible = false;
+  }
+
+  return res;
+}
+
+export function tickEntityPoiseDecay(z: ZombieEntity, dt: number): void {
+  const safeDt = Math.max(0, dt);
+  z.poiseLastHitSec = (z.poiseLastHitSec ?? 99) + safeDt;
+  z.stagger = computePoiseDecay(
+    z.stagger,
+    z.maxStagger,
+    z.poiseLastHitSec,
+    safeDt,
+    z.state === 'staggered'
+  );
+}
+
+/**
+ * Advances the 3-phase Boss FSM on a `ZombieEntity` and syncs legacy fields + telegraph decals.
+ */
+export function stepBossEntityStateMachine(
+  z: ZombieEntity,
+  dt: number,
+  playerX: number,
+  playerZ: number,
+  playerInvuln: boolean,
+  registry?: ResourceRegistry
+): { moveSpd: number; events: BossStepEvent[] } {
+  const safeDt = Math.max(0, dt);
+  const fsm = z.bossFsm ?? (z.bossFsm = createBossFsmRuntime());
+
+  if (z.wailBuffTimer > 0) {
+    z.wailBuffTimer = Math.max(0, z.wailBuffTimer - safeDt);
+  }
+
+  if (z.state === 'staggered') {
+    if (z.staggerTimer > 0) {
+      z.staggerTimer = Math.max(0, z.staggerTimer - safeDt);
+    }
+  } else if (fsm.state === 'staggered' && z.state === 'recovery') {
+    fsm.state = 'recover';
+    fsm.stateTimer = Math.max(0, z.recoveryTimer);
+    fsm.stateDuration = Math.max(0.01, z.recoveryTimer);
+    fsm.telegraphVisible = false;
+    fsm.telegraphProgress = 0;
+  } else if (
+    (fsm.state === 'telegraph' || fsm.state === 'phase_transition') &&
+    z.state === 'chase'
+  ) {
+    fsm.state = 'stalk';
+    fsm.stateTimer = 0;
+    fsm.stateDuration = 0;
+    fsm.telegraphVisible = false;
+    fsm.telegraphProgress = 0;
+    fsm.comboSlamsRemaining = 0;
+    fsm.attackCooldown = Math.max(fsm.attackCooldown, 0.35);
+  }
+
+  const isStaggered = z.state === 'staggered' && z.staggerTimer > 0;
+  const effectiveBaseSpeed = z.speed * (z.wailBuffTimer > 0 ? 1.25 : 1);
+
+  const res = stepBossFsm({
+    runtime: fsm,
+    dt: safeDt,
+    x: z.group.position.x,
+    z: z.group.position.z,
+    rotY: z.group.rotation.y,
+    radius: z.radius,
+    baseSpeed: effectiveBaseSpeed,
+    hp: z.hp,
+    maxHp: z.maxHp,
+    isStaggered,
+    staggerTimer: z.staggerTimer,
+    playerX,
+    playerZ,
+    playerInvuln,
+  });
+
+  z.group.position.x = res.nextX;
+  z.group.position.z = res.nextZ;
+  z.group.rotation.y = res.rotY;
+  z.state = res.legacyState;
+  z.bossPhase = fsm.phase;
+  z.windupTimer =
+    fsm.state === 'telegraph' || fsm.state === 'phase_transition' ? fsm.stateTimer : 0;
+  z.recoveryTimer = fsm.state === 'recover' ? fsm.stateTimer : 0;
+  z.attackCd = fsm.attackCooldown;
+  z.telegraphDecalKind = fsm.telegraphDecalKind;
+
+  if (z.bossChargeDir) {
+    z.bossChargeDir.set(fsm.chargeDirX, 0, fsm.chargeDirZ);
+  } else {
+    z.bossChargeDir = new THREE.Vector3(fsm.chargeDirX, 0, fsm.chargeDirZ);
+  }
+
+  z.parryableWindow =
+    fsm.state === 'execute' || (fsm.state === 'telegraph' && fsm.telegraphProgress >= 0.55);
+
+  if (z.telegraphRing) {
+    z.telegraphRing.visible = fsm.telegraphVisible;
+    if (fsm.telegraphVisible) {
+      const geo = z.telegraphRing.geometry;
+      if (!geo.boundingBox && typeof geo.computeBoundingBox === 'function') {
+        geo.computeBoundingBox();
+      }
+      const fallbackRadius = geo.type === 'RingGeometry' ? 5.8 : 1;
+      const localRadius = Math.max(0.25, geo.boundingBox?.max.x ?? fallbackRadius);
+      const curGroupScale = Math.max(0.2, z.group.scale.x || z.baseScale || 1);
+      const targetScale = fsm.telegraphRadius / localRadius / curGroupScale;
+
+      if (registry) {
+        const cache = getEntityCache(registry);
+        const desiredMat =
+          fsm.telegraphDecalKind === 'charge_lane'
+            ? cache.bossChargeDecalMat
+            : fsm.telegraphDecalKind === 'cataclysm_nova'
+            ? cache.bossCataclysmDecalMat
+            : cache.bossSlamDecalMat;
+        if (z.telegraphRing.material !== desiredMat) {
+          z.telegraphRing.material = desiredMat;
+        }
+        desiredMat.opacity = Math.min(
+          1,
+          0.74 + Math.sin(fsm.telegraphProgress * Math.PI * 6) * 0.12 + fsm.telegraphProgress * 0.16
+        );
+      }
+
+      if (geo.type === 'RingGeometry') {
+        z.telegraphRing.scale.setScalar(targetScale * (0.55 + fsm.telegraphProgress * 0.48));
+      } else if (fsm.telegraphDecalKind === 'charge_lane') {
+        const laneHalfWidth = Math.max(1.15, (z.radius * 1.15) / curGroupScale);
+        const laneHalfLen = targetScale * 1.15 * (0.5 + 0.5 * fsm.telegraphProgress);
+        z.telegraphRing.scale.set(laneHalfWidth, 1, laneHalfLen);
+        z.telegraphRing.rotation.set(0, Math.PI, 0);
+        z.telegraphRing.position.set(0, 0.09, laneHalfLen * 0.6);
+      } else {
+        const pulseScale = targetScale * (0.62 + 0.38 * fsm.telegraphProgress);
+        z.telegraphRing.scale.setScalar(pulseScale);
+        z.telegraphRing.rotation.set(0, 0, 0);
+        z.telegraphRing.position.set(0, 0.09, 0);
+      }
+    }
+  }
+
+  return {
+    moveSpd: res.moveSpd,
+    events: res.events,
+  };
+}
+
 /**
  * Distinct procedural animation per Monster Archetype + Staggered / Windup / Attack poses.
  */
@@ -2180,18 +2459,22 @@ export function updateZombieAnimation(
   elapsed: number,
   skipFarLimbTrig = false
 ): void {
+  const isBoss = z.kind === 'boss';
+  const bossPhase: BossPhase = isBoss ? (z.bossPhase ?? z.bossFsm?.phase ?? 1) : 1;
+  const bossCadence = bossPhase === 3 ? 1.45 : bossPhase === 2 ? 1.22 : 1.0;
+
   if (
     skipFarLimbTrig &&
     z.state !== 'staggered' &&
     z.state !== 'windup' &&
     z.state !== 'charge' &&
+    z.bossFsm?.state !== 'phase_transition' &&
     (!z.hitRecoilTimer || z.hitRecoilTimer <= 0)
   ) {
     if (z.staggerHalo.visible) z.staggerHalo.visible = false;
-    if (moveSpd > 0.05) z.walkPhase += dt * moveSpd * 0.9;
+    if (moveSpd > 0.05) z.walkPhase += dt * moveSpd * 0.9 * (isBoss ? bossCadence : 1);
     return;
   }
-  const isBoss = z.kind === 'boss';
   const isHusk = z.kind === 'husk' || isBoss;
   const isBloat = z.kind === 'bloat';
   const isShrieker = z.kind === 'shrieker';
@@ -2204,14 +2487,62 @@ export function updateZombieAnimation(
     z.staggerHalo.position.x = Math.sin(elapsed * 8) * 0.14;
     z.torso.rotation.x = -0.35;
     z.torso.rotation.z = Math.sin(elapsed * 9) * 0.16;
+    z.torso.scale.setScalar(1);
     z.head.rotation.x = 0.42;
     z.leftArm.rotation.x = -0.35;
     z.rightArm.rotation.x = -0.35;
+    z.leftArm.rotation.z = 0;
+    z.rightArm.rotation.z = 0;
     z.leftLeg.rotation.x = 0.2;
     z.rightLeg.rotation.x = -0.2;
+    if (isBoss) {
+      z.accent.scale.setScalar(1);
+      if (z.eliteCrown) z.eliteCrown.scale.setScalar(1.35);
+    }
     return;
   }
   z.staggerHalo.visible = false;
+  z.leftArm.rotation.z = 0;
+  z.rightArm.rotation.z = 0;
+  z.head.rotation.x = 0;
+
+  // Boss Phase Transition roar: both arms raised overhead + pulsing scale & aura
+  if (isBoss && z.bossFsm?.state === 'phase_transition') {
+    const phaseCfg = BOSS_PHASE_CONFIGS[bossPhase];
+    const pulse = 1 + Math.sin(elapsed * 18) * 0.09;
+    z.torso.rotation.x = -0.28 + Math.sin(elapsed * 16) * 0.05;
+    z.torso.rotation.y = 0;
+    z.torso.rotation.z = 0;
+    z.torso.scale.set(pulse, 1 + Math.sin(elapsed * 16) * 0.06, pulse);
+    z.head.rotation.x = -0.32;
+    z.leftArm.rotation.x = -2.92 + Math.sin(elapsed * 14) * 0.1;
+    z.rightArm.rotation.x = -2.92 - Math.sin(elapsed * 14) * 0.1;
+    z.leftArm.rotation.z = 0.22;
+    z.rightArm.rotation.z = -0.22;
+    z.leftLeg.rotation.x = -0.14;
+    z.rightLeg.rotation.x = 0.14;
+    z.group.scale.setScalar(z.baseScale * (1 + Math.sin(elapsed * 16) * 0.08));
+    z.accent.scale.setScalar(1.22 + Math.sin(elapsed * 20) * 0.22);
+    z.accent.rotation.z = elapsed * 4.5 * bossCadence;
+    if (z.eliteCrown) {
+      z.eliteCrown.scale.setScalar(1.35 * (1.1 + Math.sin(elapsed * 18) * 0.16));
+    }
+    if (z.eliteLight) {
+      z.eliteLight.color.setHex(phaseCfg.auraHex);
+      z.eliteLight.intensity = 40 + Math.sin(elapsed * 20) * 14;
+    }
+    return;
+  }
+
+  if (isBoss) {
+    z.accent.scale.setScalar(1);
+    z.accent.rotation.z = elapsed * (bossPhase >= 2 ? 2.4 * bossCadence : 1.2);
+    if (z.eliteCrown) z.eliteCrown.scale.setScalar(1.35);
+    if (z.eliteLight && bossPhase >= 2) {
+      z.eliteLight.color.setHex(BOSS_PHASE_CONFIGS[bossPhase].auraHex);
+      z.eliteLight.intensity = 34 + bossPhase * 4;
+    }
+  }
 
   // Spectral hover & shroud ribbon wave for Wraith Shrieker
   if (isShrieker) {
@@ -2253,8 +2584,15 @@ export function updateZombieAnimation(
       z.rightLeg.rotation.x = 0.45;
     } else if (isHusk) {
       z.torso.rotation.x = -0.22;
-      z.leftArm.rotation.x = -2.55;
-      z.rightArm.rotation.x = -2.55;
+      if (isBoss) {
+        z.torso.scale.setScalar(1);
+        const tremor = bossPhase >= 2 ? Math.sin(elapsed * 14 * bossCadence) * 0.07 : 0;
+        z.leftArm.rotation.x = -2.55 + tremor;
+        z.rightArm.rotation.x = -2.55 - tremor;
+      } else {
+        z.leftArm.rotation.x = -2.55;
+        z.rightArm.rotation.x = -2.55;
+      }
     } else {
       z.leftArm.rotation.x = -2.25;
       z.rightArm.rotation.x = -2.25;
@@ -2272,6 +2610,7 @@ export function updateZombieAnimation(
       z.rightLeg.rotation.x = 0.55;
     } else if (isHusk) {
       // Heavy shoulder-check ram
+      if (isBoss) z.torso.scale.setScalar(1);
       z.torso.rotation.x = 0.35;
       z.torso.rotation.y = 0.35;
       z.leftArm.rotation.x = -1.6;
@@ -2287,7 +2626,8 @@ export function updateZombieAnimation(
   }
 
   if (moveSpd > 0.05) {
-    const rate = isStalker ? 1.18 : isHusk ? 0.72 : isBloat ? 0.78 : 0.92;
+    const baseRate = isStalker ? 1.18 : isHusk ? 0.72 : isBloat ? 0.78 : 0.92;
+    const rate = baseRate * (isBoss ? bossCadence : 1);
     z.walkPhase += dt * (moveSpd * rate);
     const swing = Math.sin(z.walkPhase) * (isStalker ? 0.78 : isHusk ? 0.42 : 0.54);
     z.leftLeg.rotation.x = swing;
@@ -2320,18 +2660,22 @@ export function updateZombieAnimation(
     z.leftLeg.rotation.x = 0;
     z.rightLeg.rotation.x = 0;
     z.torso.rotation.y = 0;
-    z.torso.rotation.z = Math.sin(elapsed * 2 + z.id) * 0.04;
+    z.torso.rotation.z = Math.sin(elapsed * 2 * (isBoss ? bossCadence : 1) + z.id) * 0.04;
     z.torso.rotation.x = isStalker ? 0.28 : z.kind === 'shambler' ? 0.16 : 0.06;
     z.leftArm.rotation.x = isStalker ? -1.1 : -1.3;
     z.rightArm.rotation.x = isStalker ? -1.1 : -1.3;
   }
 
   // Smoothly recover squash/stretch and apply visceral hit recoil snap
-  if (Math.abs(z.group.scale.x - 1) > 0.004 || Math.abs(z.group.scale.y - 1) > 0.004) {
+  const restScale = isBoss ? z.baseScale : 1;
+  if (
+    Math.abs(z.group.scale.x - restScale) > 0.004 ||
+    Math.abs(z.group.scale.y - restScale) > 0.004
+  ) {
     const k = Math.min(1, dt * 16);
-    z.group.scale.x += (1 - z.group.scale.x) * k;
-    z.group.scale.y += (1 - z.group.scale.y) * k;
-    z.group.scale.z += (1 - z.group.scale.z) * k;
+    z.group.scale.x += (restScale - z.group.scale.x) * k;
+    z.group.scale.y += (restScale - z.group.scale.y) * k;
+    z.group.scale.z += (restScale - z.group.scale.z) * k;
   }
   if (z.hitRecoilTimer && z.hitRecoilTimer > 0) {
     z.hitRecoilTimer = Math.max(0, z.hitRecoilTimer - dt);

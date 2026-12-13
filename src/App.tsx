@@ -2293,10 +2293,70 @@ function GameViewport() {
   );
 }
 
+function QaDebugOverlay() {
+  const [qaEnabled] = useState(() =>
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('qa') === '1'
+  );
+  const [qaState, setQaState] = useState<string>('{}');
+
+  useEffect(() => {
+    if (!qaEnabled) return;
+    const id = window.setInterval(() => {
+      const dbg = (window as unknown as { __APO_DEBUG__?: { getState: () => unknown } }).__APO_DEBUG__;
+      if (dbg) {
+        setQaState(JSON.stringify(dbg.getState()));
+      }
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [qaEnabled]);
+
+  if (!qaEnabled) return null;
+
+  const callDbg = (fn: 'enterCombat' | 'spawnTestBoss' | 'triggerAttack' | 'triggerDash' | 'triggerSkill') => {
+    const dbg = (window as unknown as { __APO_DEBUG__?: Record<string, () => void> }).__APO_DEBUG__;
+    dbg?.[fn]?.();
+  };
+
+  const damageBoss = (ratio: number) => {
+    const dbg = (window as unknown as { __APO_DEBUG__?: { damageBossToRatio?: (r: number) => void } }).__APO_DEBUG__;
+    dbg?.damageBossToRatio?.(ratio);
+  };
+
+  return (
+    <div
+      data-testid="apo-qa-panel"
+      className="fixed bottom-2 left-2 z-[9999] max-w-[360px] rounded-lg border border-amber-500/60 bg-stone-950/90 p-2 text-[11px] text-stone-100 shadow-xl"
+    >
+      <div className="mb-1.5 flex flex-wrap gap-1">
+        <button type="button" onClick={() => callDbg('enterCombat')} className="rounded bg-amber-600 px-1.5 py-0.5 font-semibold text-white">
+          QA Enter Combat
+        </button>
+        <button type="button" onClick={() => callDbg('spawnTestBoss')} className="rounded bg-rose-600 px-1.5 py-0.5 font-semibold text-white">
+          QA Spawn Boss
+        </button>
+        <button type="button" onClick={() => callDbg('triggerAttack')} className="rounded bg-sky-600 px-1.5 py-0.5 font-semibold text-white">
+          QA Attack
+        </button>
+        <button type="button" onClick={() => damageBoss(0.55)} className="rounded bg-orange-600 px-1.5 py-0.5 font-semibold text-white">
+          QA Boss 55%
+        </button>
+        <button type="button" onClick={() => damageBoss(0.25)} className="rounded bg-fuchsia-600 px-1.5 py-0.5 font-semibold text-white">
+          QA Boss 25%
+        </button>
+      </div>
+      <pre data-testid="apo-qa-state" className="max-h-32 overflow-auto whitespace-pre-wrap break-all font-mono text-[10px] text-emerald-300">
+        {qaState}
+      </pre>
+    </div>
+  );
+}
+
 export default function App() {
   return (
     <ErrorBoundary>
       <GameViewport />
+      <QaDebugOverlay />
     </ErrorBoundary>
   );
 }

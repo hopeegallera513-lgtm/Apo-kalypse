@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Crosshair, Flame, Hand, Wand2, Zap } from 'lucide-react';
 import { ELEMENTS, ElementType, ServantClass } from '../game/loadout';
+import { InputBuffer } from '../game/combat/inputBuffer';
 import { ClassEmblem, ElementEmblem } from './GameEmblems';
 
 interface TouchControlsProps {
@@ -197,9 +198,12 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
     onJoystickMove(0, 0);
   };
 
+  const inputBufferRef = useRef<InputBuffer>(new InputBuffer(150));
+
   const startAttackHold = (e: React.PointerEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
+    inputBufferRef.current.push('attack', performance.now());
     setAttackPressed(true);
     onAttackHeldChange(true);
   };
@@ -390,6 +394,7 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
           type="button"
           onPointerDown={(e) => {
             e.stopPropagation();
+            inputBufferRef.current.push('skill1', performance.now());
             onSkill();
           }}
           aria-label="Cast Class Skill"

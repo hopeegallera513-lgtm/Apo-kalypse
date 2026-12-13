@@ -1,0 +1,275 @@
+import * as THREE from 'three';
+import {
+  CAMERA_LOOKAHEAD_DIST,
+  CAMERA_TRAUMA_DECAY,
+  DEFAULT_GAMEPLAY_ZOOM,
+  GamePhase,
+  ISO_OFFSET_VEC,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  ORTHO_SIZE,
+} from './constants';
+
+export interface CameraUpdateParams {
+  dt: number;
+  elapsed: number;
+  phase: GamePhase;
+  titleViewMode: 'hero' | 'map';
+  titleMapPan: { x: number; z: number };
+  titleHeroTarget: { x: number; y: number; z: number };
+  titleHeroCamBlend: number;
+  characterFocus: boolean;
+  menuOrbitBlend: number;
+  menuOrbitAngle: number;
+  startCameraPullTimer: number;
+  playerPosition: THREE.Vector3;
+  playerRotationY: number;
+  playerDashing: boolean;
+  moveDir: { x: number; z: number };
+  facing: { x: number; z: number };
+}
+
+export interface CameraUpdateResult {
+  startCameraPullTimer: number;
+}
+
+export class CameraController {
+  public readonly camera: THREE.OrthographicCamera;
+  public readonly target = new THREE.Vector3();
+
+  public baseZoom = DEFAULT_GAMEPLAY_ZOOM;
+  public trauma = 0;
+  public zoomPunch = 0;
+  public shakeStrength = 1;
+  public reducedMotion = false;
+
+  private traumaTime = 0;
+  private readonly isoOffset = new THREE.Vector3(
+    ISO_OFFSET_VEC.x,
+    ISO_OFFSET_VEC.y,
+    ISO_OFFSET_VEC.z
+  );
+  private readonly lookAheadCur = new THREE.Vector3();
+  private readonly lookAheadGoal = new THREE.Vector3();
+  private readonly desiredTarget = new THREE.Vector3();
+
+  constructor(
+    width: number,
+    height: number,
+    initialTarget: { x: number; y: number; z: number },
+    initialZoom = 3.35
+  ) {
+    const aspect = Math.max(1, width) / Math.max(1, height);
+    this.camera = new THREE.OrthographicCamera(
+      -ORTHO_SIZE * aspect,
+      ORTHO_SIZE * aspect,
+      ORTHO_SIZE,
+      -ORTHO_SIZE,
+      0.1,
+      460
+    );
+    this.camera.zoom = initialZoom;
+    this.target.set(initialTarget.x, initialTarget.y, initialTarget.z);
+    this.camera.position.set(
+      this.target.x + this.isoOffset.x,
+      this.target.y + this.isoOffset.y * 0.56,
+      this.target.z + this.isoOffset.z
+    );
+    this.camera.lookAt(this.target);
+    this.camera.updateProjectionMatrix();
+  }
+
+  public resize(width: number, height: number): void {
+    const aspect = Math.max(1, width) / Math.max(1, height);
+    this.camera.left = -ORTHO_SIZE * aspect;
+    this.camera.right = ORTHO_SIZE * aspect;
+    this.camera.top = ORTHO_SIZE;
+    this.camera.bottom = -ORTHO_SIZE;
+    this.camera.updateProjectionMatrix();
+  }
+
+  public setTarget(x: number, y: number, z: number): void {
+    this.target.set(x, y, z);
+  }
+
+  public setZoom(zoom: number): number {
+    const nextZoom = THREE.MathUtils.clamp(zoom, MIN_ZOOM, MAX_ZOOM);
+    this.baseZoom = nextZoom;
+    this.zoomPunch = 0;
+    this.camera.zoom = nextZoom;
+    this.camera.updateProjectionMatrix();
+    return nextZoom;
+  }
+
+  public resetZoom(): number {
+    return this.setZoom(DEFAULT_GAMEPLAY_ZOOM);
+  }
+
+  public toggleZoom(): number {
+    const presets = [DEFAULT_GAMEPLAY_ZOOM, 1.22, 2.15];
+    let nearestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < presets.length; i++) {
+      const d = Math.abs(this.baseZoom - presets[i]);
+      if (d < bestDist) {
+        bestDist = d;
+        nearestIdx = i;
+      }
+    }
+    return this.setZoom(presets[(nearestIdx + 1) % presets.length]);
+  }
+
+  public setZoomInstant(zoom: number): void {
+    this.camera.zoom = zoom;
+    this.camera.updateProjectionMatrix();
+  }
+
+  public addTrauma(amount: number): void {
+    this.trauma = Math.min(1, this.trauma + amount);
+  }
+
+  public addZoomPunch(amount: number): void {
+    if (!this.reducedMotion) {
+      this.zoomPunch = Math.max(this.zoomPunch, amount);
+    }
+  }
+
+  public resetEffects(): void {
+    this.trauma = 0;
+    this.zoomPunch = 0;
+  }
+
+  public update(params: CameraUpdateParams): CameraUpdateResult {
+    const { dt, elapsed, phase } = params;
+    let startCameraPullTimer = params.startCameraPullTimer;
+
+    if (phase === 'title') {
+      const heroMode = params.titleViewMode === 'hero';
+      const targetTitleZoom = heroMode
+        ? 3.35
+        : THREE.MathUtils.clamp(this.baseZoom * 0.48, MIN_ZOOM, MAX_ZOOM);
+      const nextTitleZoom = THREE.MathUtils.damp(this.camera.zoom, targetTitleZoom, 7.5, dt);
+      if (Math.abs(this.camera.zoom - nextTitleZoom) > 0.0005) {
+        this.camera.zoom = nextTitleZoom;
+        this.camera.updateProjectionMatrix();
+      }
+    } else if (params.characterFocus || params.menuOrbitBlend > 0.002) {
+      const targetMenuZoom = params.characterFocus ? 3.15 : this.baseZoom;
+      const nextMenuZoom = THREE.MathUtils.damp(this.camera.zoom, targetMenuZoom, 8.0, dt);
+      if (Math.abs(this.camera.zoom - nextMenuZoom) > 0.0005) {
+        this.camera.zoom = nextMenuZoom;
+        this.camera.updateProjectionMatrix();
+      }
+    } else if (startCameraPullTimer > 0) {
+      startCameraPullTimer = Math.max(0, startCameraPullTimer - dt);
+      const pulledZoom = THREE.MathUtils.damp(this.camera.zoom, this.baseZoom, 4.2, dt);
+      if (Math.abs(this.camera.zoom - pulledZoom) > 0.0005) {
+        this.camera.zoom = pulledZoom;
+        this.camera.updateProjectionMatrix();
+      } else {
+        this.camera.zoom = this.baseZoom;
+        this.camera.updateProjectionMatrix();
+        startCameraPullTimer = 0;
+      }
+    } else if (this.zoomPunch > 0.001) {
+      // Dynamic zoom punch recovery (real-time exponential decay)
+      this.zoomPunch *= Math.exp(-9 * dt);
+      const effZoom = THREE.MathUtils.clamp(
+        this.baseZoom + (this.reducedMotion ? 0 : this.zoomPunch),
+        MIN_ZOOM,
+        MAX_ZOOM + 0.2
+      );
+      if (Math.abs(this.camera.zoom - effZoom) > 0.0005) {
+        this.camera.zoom = effZoom;
+        this.camera.updateProjectionMatrix();
+      }
+    } else if (this.zoomPunch !== 0) {
+      this.zoomPunch = 0;
+      if (this.camera.zoom !== this.baseZoom) {
+        this.camera.zoom = this.baseZoom;
+        this.camera.updateProjectionMatrix();
+      }
+    }
+
+    const smooth = 1 - Math.exp(-8.5 * dt);
+    if (phase === 'title') {
+      if (params.titleViewMode === 'hero') {
+        this.desiredTarget.set(
+          params.titleHeroTarget.x,
+          params.titleHeroTarget.y,
+          params.titleHeroTarget.z
+        );
+      } else {
+        this.desiredTarget.set(
+          params.titleMapPan.x + Math.sin(elapsed * 0.16) * 14,
+          0.8,
+          params.titleMapPan.z + Math.cos(elapsed * 0.16) * 12
+        );
+      }
+      this.target.lerp(this.desiredTarget, smooth);
+    } else if (params.characterFocus) {
+      this.desiredTarget.set(
+        params.playerPosition.x,
+        params.playerPosition.y + 1.15,
+        params.playerPosition.z
+      );
+      this.target.lerp(this.desiredTarget, smooth);
+    } else {
+      // Exponential smoothed velocity + locked-target look-ahead (camera-systems Pattern 2 & 3)
+      if (this.reducedMotion || params.playerDashing) {
+        this.lookAheadGoal.set(0, 0, 0);
+      } else {
+        this.lookAheadGoal.set(
+          params.moveDir.x * CAMERA_LOOKAHEAD_DIST * 0.65 +
+            params.facing.x * CAMERA_LOOKAHEAD_DIST * 0.35,
+          0,
+          params.moveDir.z * CAMERA_LOOKAHEAD_DIST * 0.65 +
+            params.facing.z * CAMERA_LOOKAHEAD_DIST * 0.35
+        );
+      }
+      this.lookAheadCur.lerp(this.lookAheadGoal, 1 - Math.exp(-5.5 * dt));
+      this.desiredTarget.copy(params.playerPosition).add(this.lookAheadCur);
+      this.target.lerp(this.desiredTarget, smooth);
+    }
+
+    if (params.menuOrbitBlend > 0.001 && phase !== 'title') {
+      const horizDist = Math.hypot(this.isoOffset.x, this.isoOffset.z);
+      const frontAngle = params.playerRotationY + params.menuOrbitAngle;
+      const orbX = Math.sin(frontAngle) * horizDist * 0.82;
+      const orbZ = Math.cos(frontAngle) * horizDist * 0.82;
+      const orbY = this.isoOffset.y * 0.42;
+      const ox = THREE.MathUtils.lerp(this.isoOffset.x, orbX, params.menuOrbitBlend);
+      const oy = THREE.MathUtils.lerp(this.isoOffset.y, orbY, params.menuOrbitBlend);
+      const oz = THREE.MathUtils.lerp(this.isoOffset.z, orbZ, params.menuOrbitBlend);
+      this.camera.position.set(this.target.x + ox, this.target.y + oy, this.target.z + oz);
+    } else {
+      const camY = THREE.MathUtils.lerp(
+        this.isoOffset.y,
+        this.isoOffset.y * 0.56,
+        params.titleHeroCamBlend
+      );
+      this.camera.position.set(
+        this.target.x + this.isoOffset.x,
+        this.target.y + camY,
+        this.target.z + this.isoOffset.z
+      );
+    }
+
+    // Decaying trauma^2 multi-sine shake in real dt (game-feel Pattern 1)
+    if (this.trauma > 0.001) {
+      this.trauma = Math.max(0, this.trauma - CAMERA_TRAUMA_DECAY * dt);
+      this.traumaTime += dt * 32;
+      const shake = this.trauma * this.trauma * this.shakeStrength * 1.45;
+      this.camera.position.x += Math.sin(this.traumaTime * 1.7) * shake;
+      this.camera.position.y += Math.sin(this.traumaTime * 2.3) * shake * 0.55;
+      this.camera.position.z += Math.cos(this.traumaTime * 1.3) * shake;
+    } else {
+      this.trauma = 0;
+    }
+
+    this.camera.lookAt(this.target);
+    this.camera.updateMatrixWorld();
+
+    return { startCameraPullTimer };
+  }
+}

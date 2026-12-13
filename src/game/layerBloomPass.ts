@@ -14,6 +14,32 @@ export function setHierarchyLayer(root: THREE.Object3D, layerChannel: number): v
   });
 }
 
+export type QualityTier = 'low' | 'medium' | 'high';
+
+export interface LodConfig {
+  tier: QualityTier;
+  maxActiveFx: number;
+  particleScale: number;
+  shadowDistance: number;
+}
+
+export interface InstancingHook {
+  updateInstanceMatrices(count: number): void;
+  setLodLevel(tier: QualityTier): void;
+}
+
+export function getLodConfigForTier(tier: QualityTier): LodConfig {
+  switch (tier) {
+    case 'low':
+      return { tier, maxActiveFx: 12, particleScale: 0.5, shadowDistance: 18 };
+    case 'medium':
+      return { tier, maxActiveFx: 24, particleScale: 0.75, shadowDistance: 28 };
+    case 'high':
+    default:
+      return { tier, maxActiveFx: 36, particleScale: 1.0, shadowDistance: 42 };
+  }
+}
+
 /**
  * Selective Layer Bloom Pass:
  * Decouples bloom kernels for different scene layers (e.g. wide soft character bloom vs
@@ -28,7 +54,10 @@ export class LayerBloomPass extends UnrealBloomPass {
   public targetScene: THREE.Scene;
   public targetCamera: THREE.Camera;
   public isolatedTarget: THREE.WebGLRenderTarget;
+  public qualityTier: QualityTier = 'high';
   private isSharedTarget: boolean;
+  private lastWidth: number;
+  private lastHeight: number;
   private readonly _savedClearColor = new THREE.Color();
 
   constructor(
@@ -46,6 +75,8 @@ export class LayerBloomPass extends UnrealBloomPass {
     this.layerChannel = layerChannel;
     this.targetScene = scene;
     this.targetCamera = camera;
+    this.lastWidth = resolution.x;
+    this.lastHeight = resolution.y;
 
     if (plainWhite) {
       this.materialHighPassFilter.fragmentShader = this.materialHighPassFilter.fragmentShader.replace(
@@ -72,18 +103,33 @@ export class LayerBloomPass extends UnrealBloomPass {
     }
   }
 
+  public setQualityTier(tier: QualityTier): void {
+    this.qualityTier = tier;
+    this.enabled = tier !== 'low';
+    if (!this.isSharedTarget && this.enabled) {
+      const divisor = tier === 'medium' ? 4 : 2;
+      const resx = Math.max(16, Math.round(this.lastWidth / divisor));
+      const resy = Math.max(16, Math.round(this.lastHeight / divisor));
+      this.isolatedTarget.setSize(resx, resy);
+    }
+  }
+
   public override setSize(width: number, height: number): void {
+    this.lastWidth = width;
+    this.lastHeight = height;
     super.setSize(width, height);
     if (!this.isSharedTarget) {
-      const resx = Math.max(16, Math.round(width / 2));
-      const resy = Math.max(16, Math.round(height / 2));
+      const divisor = this.qualityTier === 'medium' ? 4 : 2;
+      const resx = Math.max(16, Math.round(width / divisor));
+      const resy = Math.max(16, Math.round(height / divisor));
       this.isolatedTarget.setSize(resx, resy);
     }
   }
 
   public updateSharedTargetSize(width: number, height: number): void {
-    const resx = Math.max(16, Math.round(width / 2));
-    const resy = Math.max(16, Math.round(height / 2));
+    const divisor = this.qualityTier === 'medium' ? 4 : 2;
+    const resx = Math.max(16, Math.round(width / divisor));
+    const resy = Math.max(16, Math.round(height / divisor));
     this.isolatedTarget.setSize(resx, resy);
   }
 
@@ -94,6 +140,8 @@ export class LayerBloomPass extends UnrealBloomPass {
     _deltaTime: number,
     maskActive: boolean
   ): void {
+    if (!this.enabled) return;
+
     const oldAutoClear = renderer.autoClear;
     renderer.getClearColor(this._savedClearColor);
     const oldClearAlpha = renderer.getClearAlpha();
@@ -133,7 +181,8 @@ export class LayerBloomPass extends UnrealBloomPass {
 
     // 3. Blur all mips progressively
     let inputRenderTarget = this.renderTargetBright;
-    for (let i = 0; i < this.nMips; i++) {
+    const mipCount = this.qualityTier === 'medium' ? Math.min(3, this.nMips) : this.nMips;
+    for (let i = 0; i < mipCount; i++) {
       fsQuad.material = this.separableBlurMaterials[i];
       this.separableBlurMaterials[i].uniforms['colorTexture'].value = inputRenderTarget.texture;
       this.separableBlurMaterials[i].uniforms['direction'].value = BLUR_DIR_X;

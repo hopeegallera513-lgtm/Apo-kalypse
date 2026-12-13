@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { EnemyTier, getGroundElevation, RENDER_LAYERS, ZombieKind } from './constants';
-import { setHierarchyLayer } from './layerBloomPass';
+import { getLodConfigForTier, QualityTier, setHierarchyLayer } from './layerBloomPass';
 import {
   BilePoolHazard,
   createBilePoolHazard,
@@ -77,8 +77,12 @@ export class FxPool {
     slashArc: [],
   };
   private readonly activeSlots: PooledFxSlot[] = [];
-  private readonly maxPerKind = 36;
+  private maxPerKind = 36;
   private elapsed = 0;
+
+  public setLodLevel(tier: QualityTier): void {
+    this.maxPerKind = getLodConfigForTier(tier).maxActiveFx;
+  }
 
   constructor(scene: THREE.Scene, registry: ResourceRegistry, prewarmPerKind = 10) {
     this.registry = registry;

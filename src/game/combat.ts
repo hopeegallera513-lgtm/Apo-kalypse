@@ -1,5 +1,8 @@
 import { CHARACTER_MOVESETS } from './characterMovesets';
+import { computeHitStopSec } from './combatMath';
 import { ServantClass } from './loadout';
+
+export * from './combatMath';
 
 /** One hit of an attack chain: skeletal clip ID, slash VFX shape, and gameplay multipliers. */
 export interface AttackStep {
@@ -15,6 +18,8 @@ export interface AttackStep {
   slash: { sx: number; sz: number; rot: [number, number]; opacity: number; tilt?: [number, number] };
   shake: number;
   isFinisher?: boolean;
+  poiseDmg?: number;
+  hitStopWeight?: number;
   elementalAction?: 'none' | 'prime' | 'detonate' | 'prime_and_detonate';
   spawnProjectile?: 'arrow' | 'magic_orb' | 'pierce_wave' | 'nova' | 'earth_crack';
   projectileCount?: number;
@@ -32,6 +37,8 @@ const S = (p: Partial<AttackStep> & { name: string; animClip: string }): AttackS
   shake: 0.2,
   elementalAction: 'none',
   ...p,
+  poiseDmg: p.poiseDmg ?? (p.isFinisher ? 46 : 18),
+  hitStopWeight: p.hitStopWeight ?? (p.isFinisher ? 1.35 : 1.0),
 });
 
 export const ATTACK_CHAIN_WINDOW = 0.85; // seconds after cooldown to continue a chain
@@ -401,3 +408,45 @@ export const ATTACK_CHAINS: Record<ServantClass, AttackStep[]> = {
     }),
   ],
 };
+
+export function resolveAttackStepHitStopSec(
+  step: AttackStep,
+  opts: { isKill: boolean; isCrit: boolean; isCounter: boolean; isPoiseBreak: boolean; hitCount: number }
+): number {
+  return computeHitStopSec({
+    isKill: opts.isKill,
+    isFinisher: Boolean(step.isFinisher),
+    isCrit: opts.isCrit,
+    isCounter: opts.isCounter,
+    isPoiseBreak: opts.isPoiseBreak,
+    hitCount: opts.hitCount,
+    stepWeight: step.hitStopWeight ?? (step.isFinisher ? 1.35 : 1.0),
+  });
+}
+
+export function resolveAttackStepPoiseDamage(
+  step: AttackStep,
+  opts: { servantClass: ServantClass; isCounter: boolean; poiseBreakerMult: number }
+): number {
+  const stepBase = step.poiseDmg ?? (step.isFinisher ? 46 : 18);
+  const basePoise = opts.isCounter ? Math.max(46, stepBase) : stepBase;
+  const classMult = opts.servantClass === 'berserker' ? 1.35 : 1.0;
+  const breakerMult = Number.isFinite(opts.poiseBreakerMult) ? Math.max(0, opts.poiseBreakerMult) : 1.0;
+  return basePoise * classMult * breakerMult;
+}
+
+export function advanceComboChain(
+  currentIdx: number,
+  chainLength: number,
+  chainTimerSec: number
+): { stepIndex: number; nextIdx: number; wrapped: boolean } {
+  const safeLen = Number.isFinite(chainLength) ? Math.max(1, Math.floor(chainLength)) : 1;
+  const safeCur = Number.isFinite(currentIdx) ? Math.floor(currentIdx) : 0;
+  const reset = !(chainTimerSec > 0) || safeCur < 0 || safeCur >= safeLen;
+  const stepIndex = reset ? 0 : safeCur;
+  const rawNext = stepIndex + 1;
+  const wrapped = rawNext >= safeLen;
+  const nextIdx = wrapped ? 0 : rawNext;
+  return { stepIndex, nextIdx, wrapped };
+}
+

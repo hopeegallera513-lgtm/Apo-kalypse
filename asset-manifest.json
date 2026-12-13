@@ -1,0 +1,382 @@
+{
+  "schema_version": 1,
+  "art_direction_brief": "art-direction-brief.md",
+  "assets": [
+    {
+      "id": "apo-shard-crystal",
+      "role": "inventory currency / shard icon",
+      "path": "src/assets/images/apo_shard_crystal_1796676837668.jpg",
+      "status": "approved",
+      "technical": {
+        "dimensions": "1:1",
+        "alpha": false,
+        "anchor": "center",
+        "frames": 1,
+        "filtering": "linear"
+      },
+      "visual_locks": [
+        "palette",
+        "silhouette",
+        "lighting-direction",
+        "painterly-render"
+      ],
+      "source": {
+        "kind": "generated-or-authored",
+        "url_or_tool": "existing-repo-asset",
+        "creator": "project-team",
+        "created_at": "2026-12-13",
+        "license": "project-proprietary",
+        "attribution": "",
+        "prompt_or_source_record": "Pre-existing asset in src/assets/images/"
+      },
+      "verification": {
+        "native_scale_reviewed": true,
+        "in_engine_reviewed": true,
+        "technical_checks_passed": true,
+        "approved_by": "art-director"
+      }
+    },
+    {
+      "id": "artifact-relic-medallion",
+      "role": "inventory artifact / relic icon",
+      "path": "src/assets/images/artifact_relic_medallion_1796676833444.jpg",
+      "status": "approved",
+      "technical": {
+        "dimensions": "1:1",
+        "alpha": false,
+        "anchor": "center",
+        "frames": 1,
+        "filtering": "linear"
+      },
+      "visual_locks": [
+        "palette",
+        "silhouette",
+        "lighting-direction",
+        "painterly-render"
+      ],
+      "source": {
+        "kind": "generated-or-authored",
+        "url_or_tool": "existing-repo-asset",
+        "creator": "project-team",
+        "created_at": "2026-12-13",
+        "license": "project-proprietary",
+        "attribution": "",
+        "prompt_or_source_record": "Pre-existing asset in src/assets/images/"
+      },
+      "verification": {
+        "native_scale_reviewed": true,
+        "in_engine_reviewed": true,
+        "technical_checks_passed": true,
+        "approved_by": "art-director"
+      }
+    },
+    {
+      "id": "forge-materials-satchel",
+      "role": "inventory crafting / forge materials icon",
+      "path": "src/assets/images/forge_materials_satchel_1796676835989.jpg",
+      "status": "approved",
+      "technical": {
+        "dimensions": "1:1",
+        "alpha": false,
+        "anchor": "center",
+        "frames": 1,
+        "filtering": "linear"
+      },
+      "visual_locks": [
+        "palette",
+        "silhouette",
+        "lighting-direction",
+        "painterly-render"
+      ],
+      "source": {
+        "kind": "generated-or-authored",
+        "url_or_tool": "existing-repo-asset",
+        "creator": "project-team",
+        "created_at": "2026-12-13",
+        "license": "project-proprietary",
+        "attribution": "",
+        "prompt_or_source_record": "Pre-existing asset in src/assets/images/"
+      },
+      "verification": {
+        "native_scale_reviewed": true,
+        "in_engine_reviewed": true,
+        "technical_checks_passed": true,
+        "approved_by": "art-director"
+      }
+    },
+    {
+      "id": "skill-rune-tablets",
+      "role": "inventory skill / rune icon",
+      "path": "src/assets/images/skill_rune_tablets_1796676833362.jpg",
+      "status": "approved",
+      "technical": {
+        "dimensions": "1:1",
+        "alpha": false,
+        "anchor": "center",
+        "frames": 1,
+        "filtering": "linear"
+      },
+      "visual_locks": [
+        "palette",
+        "silhouette",
+        "lighting-direction",
+        "painterly-render"
+      ],
+      "source": {
+        "kind": "generated-or-authored",
+        "url_or_tool": "existing-repo-asset",
+        "creator": "project-team",
+        "created_at": "2026-12-13",
+        "license": "project-proprietary",
+        "attribution": "",
+        "prompt_or_source_record": "Pre-existing asset in src/assets/images/"
+      },
+      "verification": {
+        "native_scale_reviewed": true,
+        "in_engine_reviewed": true,
+        "technical_checks_passed": true,
+        "approved_by": "art-director"
+      }
+    },
+    {
+      "id": "weapon-arcane-arsenal",
+      "role": "inventory arcane weapon icon",
+      "path": "src/assets/images/weapon_arcane_arsenal_1796676836506.jpg",
+      "status": "approved",
+      "technical": {
+        "dimensions": "1:1",
+        "alpha": false,
+        "anchor": "center",
+        "frames": 1,
+        "filtering": "linear"
+      },
+      "visual_locks": [
+        "palette",
+        "silhouette",
+        "lighting-direction",
+        "painterly-render"
+      ],
+      "source": {
+        "kind": "generated-or-authored",
+        "url_or_tool": "existing-repo-asset",
+        "creator": "project-team",
+        "created_at": "2026-12-13",
+        "license": "project-proprietary",
+        "attribution": "",
+        "prompt_or_source_record": "Pre-existing asset in src/assets/images/"
+      },
+      "verification": {
+        "native_scale_reviewed": true,
+        "in_engine_reviewed": true,
+        "technical_checks_passed": true,
+        "approved_by": "art-director"
+      }
+    },
+    {
+      "id": "weapon-melee-relic",
+      "role": "inventory melee weapon icon",
+      "path": "src/assets/images/weapon_melee_relic_1796676832853.jpg",
+      "status": "approved",
+      "technical": {
+        "dimensions": "1:1",
+        "alpha": false,
+        "anchor": "center",
+        "frames": 1,
+        "filtering": "linear"
+      },
+      "visual_locks": [
+        "palette",
+        "silhouette",
+        "lighting-direction",
+        "painterly-render"
+      ],
+      "source": {
+        "kind": "generated-or-authored",
+        "url_or_tool": "existing-repo-asset",
+        "creator": "project-team",
+        "created_at": "2026-12-13",
+        "license": "project-proprietary",
+        "attribution": "",
+        "prompt_or_source_record": "Pre-existing asset in src/assets/images/"
+      },
+      "verification": {
+        "native_scale_reviewed": true,
+        "in_engine_reviewed": true,
+        "technical_checks_passed": true,
+        "approved_by": "art-director"
+      }
+    },
+    {
+      "id": "procedural-painterly-textures",
+      "role": "3D world seamless painterly diffuse textures (9 maps)",
+      "path": "src/game/painterlyTextures.ts",
+      "status": "approved",
+      "technical": {
+        "dimensions": "256x256",
+        "alpha": false,
+        "anchor": "uv-repeat",
+        "frames": 1,
+        "filtering": "linear-mipmap-linear"
+      },
+      "visual_locks": [
+        "palette",
+        "seamless-3x3-wrap",
+        "srgb-color-space"
+      ],
+      "source": {
+        "kind": "procedural-code",
+        "url_or_tool": "HTML5 Canvas2D",
+        "creator": "project-team",
+        "created_at": "2026-12-13",
+        "license": "project-proprietary",
+        "attribution": "",
+        "prompt_or_source_record": "Procedural PainterlyTextureSet in src/game/painterlyTextures.ts"
+      },
+      "verification": {
+        "native_scale_reviewed": true,
+        "in_engine_reviewed": true,
+        "technical_checks_passed": true,
+        "approved_by": "art-director"
+      }
+    },
+    {
+      "id": "procedural-pbr-maps",
+      "role": "3D world PBR diffuse, bump, and roughness maps (13 maps)",
+      "path": "src/game/realisticVisuals.ts",
+      "status": "approved",
+      "technical": {
+        "dimensions": "512x512",
+        "alpha": false,
+        "anchor": "uv-repeat",
+        "frames": 1,
+        "filtering": "linear-mipmap-linear"
+      },
+      "visual_locks": [
+        "palette",
+        "seamless-3x3-wrap",
+        "linear-data-maps"
+      ],
+      "source": {
+        "kind": "procedural-code",
+        "url_or_tool": "HTML5 Canvas2D",
+        "creator": "project-team",
+        "created_at": "2026-12-13",
+        "license": "project-proprietary",
+        "attribution": "",
+        "prompt_or_source_record": "Procedural ProceduralPbrMapSet in src/game/realisticVisuals.ts"
+      },
+      "verification": {
+        "native_scale_reviewed": true,
+        "in_engine_reviewed": true,
+        "technical_checks_passed": true,
+        "approved_by": "art-director"
+      }
+    },
+    {
+      "id": "telegraph-slam-ring",
+      "role": "boss ground telegraph decal — circular shockwave warning ring",
+      "path": "src/assets/vfx/telegraph_slam_ring.png",
+      "status": "approved",
+      "technical": {
+        "dimensions": "256x256",
+        "alpha": true,
+        "anchor": "center",
+        "frames": 1,
+        "filtering": "linear-mipmap-linear"
+      },
+      "visual_locks": [
+        "palette",
+        "silhouette",
+        "alpha-cutout",
+        "srgb-color-space",
+        "painterly-render"
+      ],
+      "source": {
+        "kind": "procedural-code",
+        "url_or_tool": "Python Pillow 13.0.0 (1024x1024 supersampled LANCZOS)",
+        "creator": "vfx-artist",
+        "created_at": "2026-12-13",
+        "license": "project-proprietary",
+        "attribution": "",
+        "prompt_or_source_record": "Supersampled procedural painterly circular shockwave warning ring in Apo/Kalypse boss palette (#ff0055, #f97316, #fbbf24) with radial arcane ticks and translucent danger fill"
+      },
+      "verification": {
+        "native_scale_reviewed": true,
+        "in_engine_reviewed": false,
+        "technical_checks_passed": true,
+        "approved_by": "vfx-artist"
+      }
+    },
+    {
+      "id": "telegraph-charge-lane",
+      "role": "boss ground telegraph decal — directional forward charge lane (-Y forward)",
+      "path": "src/assets/vfx/telegraph_charge_lane.png",
+      "status": "approved",
+      "technical": {
+        "dimensions": "256x256",
+        "alpha": true,
+        "anchor": "center",
+        "frames": 1,
+        "filtering": "linear-mipmap-linear"
+      },
+      "visual_locks": [
+        "palette",
+        "silhouette",
+        "facing-top-negative-y",
+        "alpha-cutout",
+        "srgb-color-space",
+        "painterly-render"
+      ],
+      "source": {
+        "kind": "procedural-code",
+        "url_or_tool": "Python Pillow 13.0.0 (1024x1024 supersampled LANCZOS)",
+        "creator": "vfx-artist",
+        "created_at": "2026-12-13",
+        "license": "project-proprietary",
+        "attribution": "",
+        "prompt_or_source_record": "Supersampled procedural painterly directional forward charge lane aligned toward -Y (top) with amber-crimson hazard side rails (#ff0055, #f97316, #fbbf24) and stacked chevrons"
+      },
+      "verification": {
+        "native_scale_reviewed": true,
+        "in_engine_reviewed": false,
+        "technical_checks_passed": true,
+        "approved_by": "vfx-artist"
+      }
+    },
+    {
+      "id": "telegraph-cataclysm-nova",
+      "role": "boss ground telegraph decal — Phase-3 ornate double-ring arcane starburst sigil",
+      "path": "src/assets/vfx/telegraph_cataclysm_nova.png",
+      "status": "approved",
+      "technical": {
+        "dimensions": "256x256",
+        "alpha": true,
+        "anchor": "center",
+        "frames": 1,
+        "filtering": "linear-mipmap-linear"
+      },
+      "visual_locks": [
+        "palette",
+        "silhouette",
+        "alpha-cutout",
+        "srgb-color-space",
+        "painterly-render"
+      ],
+      "source": {
+        "kind": "procedural-code",
+        "url_or_tool": "Python Pillow 13.0.0 (1024x1024 supersampled LANCZOS)",
+        "creator": "vfx-artist",
+        "created_at": "2026-12-13",
+        "license": "project-proprietary",
+        "attribution": "",
+        "prompt_or_source_record": "Supersampled procedural painterly Phase-3 ornate double-ring arcane starburst sigil in magenta-violet (#d946ef), crimson (#ff0055), and burnished gold (#fbbf24) with transparent corners"
+      },
+      "verification": {
+        "native_scale_reviewed": true,
+        "in_engine_reviewed": false,
+        "technical_checks_passed": true,
+        "approved_by": "vfx-artist"
+      }
+    }
+  ]
+}

@@ -28,6 +28,8 @@ export interface ActiveBossHud {
   isBroken: boolean;
   breakRemainingSec: number;
   color: string;
+  phase?: 1 | 2 | 3;
+  phaseLabel?: string;
 }
 
 export interface AccessibilitySettings {

@@ -5,6 +5,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { LayerBloomPass } from './layerBloomPass';
 import { SoundEngine } from './audio';
+import { CameraController } from './CameraController';
 import {
   AccessibilitySettings,
   ActiveBossHud,
@@ -65,7 +66,9 @@ import {
   WORLD_BOUNDS,
 } from './constants';
 import {
+  applyEntityPoiseHit,
   BilePoolHazard,
+  BOSS_PHASE_CONFIGS,
   createPlayerRig,
   createTargetReticle,
   createZombieTemplates,
@@ -76,7 +79,9 @@ import {
   PlayerRig,
   ProjectileEntity,
   SparkStreakPool,
+  stepBossEntityStateMachine,
   TargetReticle,
+  tickEntityPoiseDecay,
   updateZombieAnimation,
   updateZombieOverheadBars,
   ZombieEntity,
@@ -273,8 +278,7 @@ for (let i = 0; i < WASM_STREET_SEG_COUNT; i++) {
 }
 
 // Module-scope scratch math helpers (zero GC inside requestAnimationFrame)
-const _isoOffset = new THREE.Vector3(ISO_OFFSET_VEC.x, ISO_OFFSET_VEC.y, ISO_OFFSET_VEC.z);
-const _camTarget = new THREE.Vector3();
+
 const _lookAheadGoal = new THREE.Vector3();
 const _lookAheadCur = new THREE.Vector3();
 const _unitScale = new THREE.Vector3(1, 1, 1);
@@ -306,7 +310,21 @@ const _battleKeyColor = new THREE.Color(0xdc8856);
 const _parkRimColor = new THREE.Color(0xc084fc);
 const _battleRimColor = new THREE.Color(0xf97316);
 
-import { ATTACK_CHAINS, ATTACK_CHAIN_WINDOW, AttackStep } from './combat';
+import {
+  advanceComboChain,
+  ATTACK_CHAINS,
+  ATTACK_CHAIN_WINDOW,
+  AttackStep,
+  resolveAttackStepHitStopSec,
+  resolveAttackStepPoiseDamage,
+} from './combat';
+import {
+  computeHitStopSec,
+  evaluateParryWindow,
+  evaluatePerfectDodge,
+  HITSTOP_MAX_SEC,
+  HITSTOP_MIN_SEC,
+} from './combatMath';
 import {
   CLASSES,
   combineMods,
@@ -416,6 +434,7 @@ export class KidapawanGameEngine {
   private outputPass!: OutputPass;
   private envRenderTarget: THREE.WebGLRenderTarget | null = null;
   private scene!: THREE.Scene;
+  private cameraController!: CameraController;
   private camera!: THREE.OrthographicCamera;
   private fountainCamera!: THREE.PerspectiveCamera;
   private keyLight!: THREE.DirectionalLight;
@@ -592,6 +611,10 @@ export class KidapawanGameEngine {
   private startCameraPullTimer = 0;
 
   private hitstopTimer = 0;
+  private lastHitStopMs = 0;
+  private hitStopHistoryMs: number[] = [];
+  private parryActiveTimer = 0;
+  private parryElapsedSec = 0;
   private trauma = 0;
   private traumaTime = 0;
   private baseZoom = DEFAULT_GAMEPLAY_ZOOM;
@@ -606,6 +629,17 @@ export class KidapawanGameEngine {
   private chargeVfxTimer = 0;
   private projWakeTick = 0;
   private aiRngSeed = 0x51a7f3c1;
+
+  private triggerHitStop(sec: number): void {
+    const clamped = Math.min(HITSTOP_MAX_SEC, Math.max(HITSTOP_MIN_SEC, sec));
+    this.hitstopTimer = Math.max(this.hitstopTimer, clamped);
+    const ms = Math.round(clamped * 1000);
+    this.lastHitStopMs = ms;
+    this.hitStopHistoryMs.push(ms);
+    if (this.hitStopHistoryMs.length > 32) {
+      this.hitStopHistoryMs.shift();
+    }
+  }
 
   private readonly meleeHitBuf: ZombieEntity[] = [];
   private readonly comboTierTable = [
@@ -843,33 +877,126 @@ export class KidapawanGameEngine {
         renderer: this.renderer,
         scene: this.scene,
         __GAME_DIAGNOSTICS__: () => this.getDiagnostics(),
+        __APO_DEBUG__: {
+          getState: () => {
+            const chain = ATTACK_CHAINS[this.loadout.servantClass];
+            const boss = this.zombies.find((z) => z.kind === 'boss' && z.hp > 0) ?? null;
+            return {
+              phase: this.phase,
+              activeZone: this.activeZone,
+              chainIdx: this.chainIdx,
+              chainLength: chain.length,
+              combo: this.playerState.combo,
+              attackCd: this.playerState.attackCd,
+              lastHitStopMs: this.lastHitStopMs,
+              hitStopHistoryMs: [...this.hitStopHistoryMs],
+              parryActiveTimer: this.parryActiveTimer,
+              counterReadySec: this.counterReadySec,
+              zombiesCount: this.zombies.length,
+              boss: boss
+                ? {
+                    id: boss.id,
+                    name: boss.bossName ?? 'Alpha Ironclad Husk',
+                    hp: boss.hp,
+                    maxHp: boss.maxHp,
+                    phase: boss.bossPhase ?? boss.bossFsm?.phase ?? 1,
+                    fsmState: boss.bossFsm?.state ?? boss.state,
+                    pattern: boss.bossFsm?.pattern ?? null,
+                    telegraphVisible: Boolean(boss.telegraphRing?.visible),
+                    telegraphDecalKind:
+                      boss.telegraphDecalKind ?? boss.bossFsm?.telegraphDecalKind ?? null,
+                    telegraphProgress: boss.bossFsm?.telegraphProgress ?? 0,
+                    poise: boss.stagger,
+                    maxPoise: boss.maxStagger,
+                  }
+                : null,
+            };
+          },
+          enterCombat: () => {
+            if (this.phase === 'title') {
+              this.startGame();
+            }
+            this.zoneTransitionTarget = null;
+            this.zoneTransitionAction = null;
+            this.zoneTransitionAlpha = 0;
+            this.clearCombatEntities();
+            this.applyZoneSwitch('combat_zone');
+            this.waveSpawnedForCurrentDeployment = true;
+            this.worldCtrl.setReturnPortalActive(false);
+            this.spawnWave(this.playerState.wave);
+            this.syncHud(true);
+          },
+          spawnTestBoss: () => {
+            if (this.phase === 'title') {
+              this.startGame();
+            }
+            if (this.activeZone !== 'combat_zone') {
+              this.zoneTransitionTarget = null;
+              this.zoneTransitionAction = null;
+              this.zoneTransitionAlpha = 0;
+              this.clearCombatEntities();
+              this.applyZoneSwitch('combat_zone');
+              this.waveSpawnedForCurrentDeployment = true;
+            }
+            const existingBoss = this.zombies.find((z) => z.kind === 'boss' && z.hp > 0);
+            if (existingBoss) return existingBoss.id;
+            const pp = this.playerRig.group.position;
+            const fx = this.playerState.facing.x || 0;
+            const fz = this.playerState.facing.z || 1;
+            const z = this.spawnEnemySpec(
+              { kind: 'boss', tier: 'boss', elemental: true },
+              Math.max(5, this.playerState.wave)
+            );
+            const bx = pp.x + fx * 4.5;
+            const bz = pp.z + fz * 4.5;
+            z.group.position.set(bx, getGroundElevation(bx, bz), bz);
+            this.resolveCollisions(z.group.position, z.radius, true);
+            z.group.position.y = getGroundElevation(z.group.position.x, z.group.position.z);
+            if (z.bossFsm) {
+              z.bossFsm.attackCooldown = 0.15;
+            }
+            z.attackCd = 0.15;
+            this.syncHud(true);
+            return z.id;
+          },
+          damageBossToRatio: (ratio: number) => {
+            const boss = this.zombies.find((z) => z.kind === 'boss' && z.hp > 0);
+            if (!boss) return null;
+            const clamped = Math.max(0.01, Math.min(1, ratio));
+            boss.hp = Math.max(1, Math.floor(boss.maxHp * clamped));
+            if (boss.bossFsm) {
+              boss.bossFsm.attackCooldown = 0.1;
+            }
+            this.syncHud(true);
+            return boss.hp;
+          },
+          triggerAttack: () => {
+            this.executeAttack();
+          },
+          triggerDash: () => {
+            this.executeDash();
+          },
+          triggerSkill: () => {
+            this.castSkill();
+          },
+        },
       });
 
       // Locked Isometric Orthographic Camera
       const width = Math.max(1, this.container.clientWidth || window.innerWidth);
       const height = Math.max(1, this.container.clientHeight || window.innerHeight);
       const aspect = width / height;
-      this.camera = new THREE.OrthographicCamera(
-        -ORTHO_SIZE * aspect,
-        ORTHO_SIZE * aspect,
-        ORTHO_SIZE,
-        -ORTHO_SIZE,
-        0.1,
-        460
+      this.cameraController = new CameraController(
+        width,
+        height,
+        {
+          x: PLAZA_SPAWN_X,
+          y: getGroundElevation(PLAZA_SPAWN_X, PLAZA_SPAWN_Z) + 1.26,
+          z: PLAZA_SPAWN_Z,
+        },
+        3.35
       );
-      this.camera.zoom = 3.35;
-      _camTarget.set(
-        PLAZA_SPAWN_X,
-        getGroundElevation(PLAZA_SPAWN_X, PLAZA_SPAWN_Z) + 1.26,
-        PLAZA_SPAWN_Z
-      );
-      this.camera.position.set(
-        _camTarget.x + _isoOffset.x,
-        _camTarget.y + _isoOffset.y * 0.56,
-        _camTarget.z + _isoOffset.z
-      );
-      this.camera.lookAt(_camTarget);
-      this.camera.updateProjectionMatrix();
+      this.camera = this.cameraController.camera;
 
       // Cinematic Low-Angle Perspective Camera for Statue / Fountain Worship View
       this.fountainCamera = new THREE.PerspectiveCamera(42, aspect, 0.1, 460);
@@ -1190,11 +1317,7 @@ export class KidapawanGameEngine {
     const width = Math.max(1, this.container.clientWidth || window.innerWidth);
     const height = Math.max(1, this.container.clientHeight || window.innerHeight);
     const aspect = width / height;
-    this.camera.left = -ORTHO_SIZE * aspect;
-    this.camera.right = ORTHO_SIZE * aspect;
-    this.camera.top = ORTHO_SIZE;
-    this.camera.bottom = -ORTHO_SIZE;
-    this.camera.updateProjectionMatrix();
+    this.cameraController.resize(width, height);
     if (this.fountainCamera) {
       this.fountainCamera.aspect = aspect;
       this.fountainCamera.updateProjectionMatrix();
@@ -1779,7 +1902,7 @@ export class KidapawanGameEngine {
       this.playerState.maxHp = me.maxHp;
       this.stamina = me.stamina;
       this.energy = me.energy;
-      _camTarget.set(me.x, 0, me.z);
+      this.cameraController.setTarget(me.x, 0, me.z);
     }
     if (opp) {
       this.remotePlayers?.clearAll();
@@ -1908,7 +2031,7 @@ export class KidapawanGameEngine {
     this.playerRig.group.rotation.y =
       zone === 'pvp_arena' ? Math.PI * 0.5 : zone === 'park_lobby' ? -Math.PI * 0.25 : -Math.PI * 0.5;
     this.playerState.facing.set(Math.sin(this.playerRig.group.rotation.y), 0, Math.cos(this.playerRig.group.rotation.y));
-    _camTarget.set(spawnX, spawnY, spawnZ);
+    this.cameraController.setTarget(spawnX, spawnY, spawnZ);
     _lookAheadCur.set(0, 0, 0);
     this.portalAutoCooldown = 1.6;
     this.worldCtrl.setBeaconPositions(
@@ -1939,7 +2062,7 @@ export class KidapawanGameEngine {
       this.camera.updateProjectionMatrix();
       this.startBurstTimer = 0.75;
       this.startCameraPullTimer = 1.25;
-      this.trauma = Math.min(1, this.trauma + 0.28);
+      this.cameraController.addTrauma(0.28);
     }
 
     const chain = ATTACK_CHAINS[this.loadout.servantClass];
@@ -2095,7 +2218,7 @@ export class KidapawanGameEngine {
   }
 
   private addTrauma(amount: number): void {
-    this.trauma = Math.min(1, this.trauma + amount);
+    this.cameraController.addTrauma(amount);
   }
 
   public triggerDash(): void {
@@ -2106,34 +2229,17 @@ export class KidapawanGameEngine {
   }
 
   public resetZoom(): void {
-    this.baseZoom = DEFAULT_GAMEPLAY_ZOOM;
-    this.zoomPunch = 0;
-    this.camera.zoom = DEFAULT_GAMEPLAY_ZOOM;
-    this.camera.updateProjectionMatrix();
+    this.baseZoom = this.cameraController.resetZoom();
     this.syncHud(true);
   }
 
   public toggleZoom(): void {
-    const presets = [DEFAULT_GAMEPLAY_ZOOM, 1.22, 2.15];
-    let nearestIdx = 0;
-    let bestDist = Infinity;
-    for (let i = 0; i < presets.length; i++) {
-      const d = Math.abs(this.baseZoom - presets[i]);
-      if (d < bestDist) {
-        bestDist = d;
-        nearestIdx = i;
-      }
-    }
-    const nextZoom = presets[(nearestIdx + 1) % presets.length];
-    this.setZoom(nextZoom);
+    this.baseZoom = this.cameraController.toggleZoom();
+    this.syncHud(true);
   }
 
   public setZoom(zoom: number): void {
-    const nextZoom = THREE.MathUtils.clamp(zoom, MIN_ZOOM, MAX_ZOOM);
-    this.baseZoom = nextZoom;
-    this.zoomPunch = 0;
-    this.camera.zoom = nextZoom;
-    this.camera.updateProjectionMatrix();
+    this.baseZoom = this.cameraController.setZoom(zoom);
     this.syncHud(true);
   }
 
@@ -2225,12 +2331,16 @@ export class KidapawanGameEngine {
     this.isExhausted = false;
     this.slowMoTimer = 0;
     this.counterReadySec = 0;
+    this.hitstopTimer = 0;
+    this.lastHitStopMs = 0;
+    this.hitStopHistoryMs.length = 0;
+    this.parryActiveTimer = 0;
+    this.parryElapsedSec = 0;
     this.classResource = createClassResourceState(this.loadout.servantClass);
 
     this.playerRig.group.visible = true;
     this.attackHeld = false;
-    this.trauma = 0;
-    this.zoomPunch = 0;
+    this.cameraController.resetEffects();
     this.mods = combineMods(this.loadout);
 
     this.playerState.maxHp = Math.max(1, Math.round(this.stats.hp));
@@ -2620,7 +2730,7 @@ export class KidapawanGameEngine {
     this.spawnFx('ring', pp.x, pp.z, 0, 0.8, 7.5, 0xfbbf24, 0.65);
     this.emitFloatText(pp.x, 5.1, pp.z, 'OVERDRIVE! · BURST READY!', '#fbbf24', 1.45);
     this.addTrauma(0.55);
-    if (!this.reducedMotion) this.zoomPunch = Math.max(this.zoomPunch, 0.12);
+    this.cameraController.addZoomPunch(0.12);
     this.syncMusicState();
     this.syncHud(true);
   }
@@ -2692,8 +2802,14 @@ export class KidapawanGameEngine {
       this.playerRig.playAttackClip('finisher', 0.36 * ovAtkCdMult);
       this.sound.playFinisher();
       this.addTrauma(0.65);
-      this.hitstopTimer = 0.08;
-      if (!this.reducedMotion) this.zoomPunch = Math.max(this.zoomPunch, 0.14);
+      this.triggerHitStop(
+        computeHitStopSec({
+          isFinisher: true,
+          isKill: target.hp <= 0,
+          isCounter: isCounterStrike,
+        })
+      );
+      this.cameraController.addZoomPunch(0.14);
       this.particles.burst(target.group.position.x, 2.0, target.group.position.z, 0xfbbf24, 26, 11);
       this.sparkStreaks.burstRadial(target.group.position.x, 1.8, target.group.position.z, 0xfef08a, 20, 18, 0.35, -10);
       this.fxPool.spawnExt({
@@ -2733,10 +2849,10 @@ export class KidapawanGameEngine {
     }
 
     const chain = ATTACK_CHAINS[this.loadout.servantClass];
-    if (this.chainTimer <= 0 || this.chainIdx >= chain.length) this.chainIdx = 0;
-    const step = chain[this.chainIdx];
+    const chainAdvance = advanceComboChain(this.chainIdx, chain.length, this.chainTimer);
+    const step = chain[chainAdvance.stepIndex];
     this.curStep = step;
-    this.chainIdx++;
+    this.chainIdx = chainAdvance.stepIndex + 1;
     const ovAtkCdMult = ps.overdriveTimer > 0 ? 1 / (1 + OVERDRIVE_ATK_SPEED_BONUS) : 1;
     const cdMult = this.stats.attackSpeedMult * this.mods.cooldown * ovAtkCdMult;
     const swingDur = step.dur * ovAtkCdMult;
@@ -2805,9 +2921,9 @@ export class KidapawanGameEngine {
         0.28,
         -8
       );
-      if (!this.reducedMotion) this.zoomPunch = Math.max(this.zoomPunch, FINISHER_ZOOM_PUNCH);
+      this.cameraController.addZoomPunch(FINISHER_ZOOM_PUNCH);
     } else {
-      this.sound.playSlash(this.chainIdx);
+      this.sound.playSlash(chainAdvance.stepIndex);
       this.sparkStreaks.burstCone(
         this.playerRig.group.position.x + ps.facing.x * 0.9,
         this.playerRig.group.position.y + 1.15,
@@ -2896,7 +3012,8 @@ export class KidapawanGameEngine {
             34,
             dist > 0.05 ? dx / dist : 0,
             dist > 0.05 ? dz / dist : 1,
-            1.4
+            1.4,
+            false
           );
           this.particles.burst(z.group.position.x, 1.4, z.group.position.z, ELEMENTS[this.loadout.element].hex, 6, 6);
           this.emitFloatText(z.group.position.x, 3.2, z.group.position.z, `SHOCK -${sDmg}`, '#fde047', 0.9);
@@ -2908,6 +3025,7 @@ export class KidapawanGameEngine {
     let hitCount = 0;
     let killCount = 0;
     let critCount = 0;
+    let poiseBreakCount = 0;
     const poiseMult = 1 + this.fountainBonuses.poiseBreakerRank * 0.2;
 
     const zTotal = this.zombies.length;
@@ -2945,12 +3063,17 @@ export class KidapawanGameEngine {
       if (crit) critCount++;
       const critMult = 1 + this.stats.critDmg;
       const rawDmg = dmgBase * (crit ? critMult : 1);
-      const staggerHit =
-        (step.isFinisher || isCounterStrike ? 46 : 18) *
-        (this.loadout.servantClass === 'berserker' ? 1.35 : 1.0) *
-        poiseMult;
+      const staggerHit = resolveAttackStepPoiseDamage(step, {
+        servantClass: this.loadout.servantClass,
+        isCounter: isCounterStrike,
+        poiseBreakerMult: poiseMult,
+      });
       const kbForce = 1.15 * (el === 'anemo' ? 1 + 0.8 * potency : 1) * (step.isFinisher || isCounterStrike ? 1.55 : 1);
-      const dmg = this.applyDamageAndStagger(z, rawDmg, staggerHit, _dirVec.x, _dirVec.z, kbForce);
+      const wasStaggered = z.state === 'staggered';
+      const dmg = this.applyDamageAndStagger(z, rawDmg, staggerHit, _dirVec.x, _dirVec.z, kbForce, false);
+      if (!wasStaggered && z.state === 'staggered') {
+        poiseBreakCount++;
+      }
 
       const zSt = this.statuses.get(z) ?? { burn: 0, slow: 0, baseSpeed: z.baseSpeed };
       this.statuses.set(z, zSt);
@@ -3022,19 +3145,26 @@ export class KidapawanGameEngine {
       this.gainEnergy(Math.min(3, hitCount) * 3 + (isCounterStrike ? 12 : 0));
       this.sound.playHit(killCount > 0 || step.isFinisher, critCount > 0, ps.combo);
       this.playerRig.group.scale.set(1.16, 0.86, 1.16);
+      const hitStopSec = resolveAttackStepHitStopSec(step, {
+        isKill: killCount > 0,
+        isCrit: critCount > 0,
+        isCounter: isCounterStrike,
+        isPoiseBreak: poiseBreakCount > 0,
+        hitCount,
+      });
+      this.triggerHitStop(hitStopSec);
       if (killCount > 0) {
-        this.hitstopTimer = step.isFinisher || isCounterStrike ? 0.07 : 0.042;
         this.addTrauma(step.isFinisher || isCounterStrike ? 0.56 : 0.38);
-        if (!this.reducedMotion) this.zoomPunch = Math.max(this.zoomPunch, killCount >= 2 ? 0.095 : 0.055);
+        this.cameraController.addZoomPunch(killCount >= 2 ? 0.095 : 0.055);
       } else {
-        this.hitstopTimer = step.isFinisher || isCounterStrike ? 0.045 : critCount > 0 ? 0.028 : 0.018;
         this.addTrauma(step.isFinisher || isCounterStrike ? 0.36 : critCount > 0 ? 0.26 : 0.18);
-        if (!this.reducedMotion && critCount > 0) this.zoomPunch = Math.max(this.zoomPunch, 0.045);
+        if (critCount > 0) this.cameraController.addZoomPunch(0.045);
       }
 
       this.syncHud(true);
     } else {
       this.addTrauma(step.isFinisher ? 0.18 : 0.06);
+      this.syncHud(true);
     }
   }
 
@@ -3044,7 +3174,8 @@ export class KidapawanGameEngine {
     staggerAmount: number,
     kbDirX: number,
     kbDirZ: number,
-    kbForce: number
+    kbForce: number,
+    triggerBreakHitStop = true
   ): number {
     const curStateCode =
       z.state === 'chase'
@@ -3062,7 +3193,7 @@ export class KidapawanGameEngine {
 
     const dmg = wasmKernels.computeDamageAndStagger(
       rawDmg,
-      staggerAmount,
+      0,
       kbDirX,
       kbDirZ,
       kbForce,
@@ -3074,32 +3205,27 @@ export class KidapawanGameEngine {
     );
 
     z.hp = wasmKernels.cScratchF[0];
-    z.stagger = wasmKernels.cScratchF[1];
     z.hitFlash = 0.14;
     z.hitRecoilTimer = 0.16;
     z.hitRecoilDir = Math.random() < 0.5 ? -1 : 1;
     z.group.scale.set(1.18, 0.84, 1.18);
 
-    const poiseBroken = wasmKernels.cScratchI[1] !== 0;
-    const interruptedWindup = wasmKernels.cScratchI[2] !== 0;
-    if (poiseBroken) {
-      z.state = 'staggered';
-      z.staggerTimer = POISE_BREAK_DURATION_SEC;
-      z.windupTimer = 0;
-      if (z.telegraphRing) z.telegraphRing.visible = false;
-      this.emitFloatText(
-        z.group.position.x,
-        z.kind === 'boss' ? 4.9 : 3.6,
-        z.group.position.z,
-        'POISE BROKEN!',
-        '#fde047',
-        1.25
-      );
-      this.particles.burst(z.group.position.x, 1.8, z.group.position.z, 0xfacc15, 14, 8);
-    } else if (interruptedWindup) {
-      z.state = 'chase';
-      z.windupTimer = 0;
-      if (z.telegraphRing) z.telegraphRing.visible = false;
+    if (z.hp > 0 && staggerAmount > 0) {
+      const poiseRes = applyEntityPoiseHit(z, staggerAmount);
+      if (poiseRes.poiseBroken) {
+        if (triggerBreakHitStop && poiseRes.hitStopSec > 0) {
+          this.triggerHitStop(poiseRes.hitStopSec);
+        }
+        this.emitFloatText(
+          z.group.position.x,
+          z.kind === 'boss' ? 4.9 : 3.6,
+          z.group.position.z,
+          'POISE BROKEN!',
+          '#fde047',
+          1.25
+        );
+        this.particles.burst(z.group.position.x, 1.8, z.group.position.z, 0xfacc15, 14, 8);
+      }
     }
 
     const kbMag = wasmKernels.cScratchF[4];
@@ -3205,7 +3331,7 @@ export class KidapawanGameEngine {
 
     if (isBoss) {
       this.addTrauma(0.85);
-      if (!this.reducedMotion) this.zoomPunch = Math.max(this.zoomPunch, 0.14);
+      this.cameraController.addZoomPunch(0.14);
       for (let k = 0; k < 4; k++) {
         const a = (k * Math.PI) / 2;
         const orb = this.entityPools.acquireExpOrb(zx + Math.cos(a) * 1.4, zz + Math.sin(a) * 1.4, 45);
@@ -3595,8 +3721,8 @@ export class KidapawanGameEngine {
     }
     const ovAtkCdMult = ps.overdriveTimer > 0 ? 1 / (1 + OVERDRIVE_ATK_SPEED_BONUS) : 1;
     this.particles.burst(pp.x, pp.y + 1.1, pp.z, hex, 20, 8.5);
-    this.trauma = Math.min(1, this.trauma + 0.32);
-    this.zoomPunch = Math.max(this.zoomPunch, 0.08);
+    this.cameraController.addTrauma(0.32);
+    this.cameraController.addZoomPunch(0.08);
     ps.attackCd = Math.max(ps.attackCd, 0.36 * ovAtkCdMult);
     ps.slashTimer = 0.28 * ovAtkCdMult;
     this.sound.playSlash();
@@ -3644,6 +3770,10 @@ export class KidapawanGameEngine {
     let hits = 0;
 
     const cls = this.loadout.servantClass;
+    if (cls === 'saber') {
+      this.parryActiveTimer = 0.35;
+      this.parryElapsedSec = 0;
+    }
     switch (def.kind) {
       case 'line': {
         const len = (def.len ?? 20) * runeRad;
@@ -3817,7 +3947,7 @@ export class KidapawanGameEngine {
     this.emitFloatText(pp.x, 4.6, pp.z, def.name, ELEMENTS[this.loadout.element].color, 1.1);
     this.sound.playSlash();
     this.addTrauma(0.4);
-    if (!this.reducedMotion) this.zoomPunch = Math.max(this.zoomPunch, 0.06);
+    this.cameraController.addZoomPunch(0.06);
     this.syncHud(true);
   }
 
@@ -3945,9 +4075,15 @@ export class KidapawanGameEngine {
       1.4
     );
     this.sound.playFinisher();
-    this.hitstopTimer = 0.1;
+    this.triggerHitStop(
+      computeHitStopSec({
+        isFinisher: true,
+        hitCount: hits,
+        stepWeight: 1.5,
+      })
+    );
     this.addTrauma(hits > 0 ? 0.92 : 0.6);
-    if (!this.reducedMotion) this.zoomPunch = Math.max(this.zoomPunch, 0.15);
+    this.cameraController.addZoomPunch(0.15);
     this.syncHud(true);
   }
 
@@ -3995,36 +4131,48 @@ export class KidapawanGameEngine {
     // Check Perfect Dodge Slow-Mo Counter against winding-up / charging enemies or close projectiles
     const px = this.playerRig.group.position.x;
     const pz = this.playerRig.group.position.z;
-    let threatDetected = false;
-    for (let i = 0; i < this.zombies.length; i++) {
-      const z = this.zombies[i];
-      if (z.hp <= 0) continue;
-      if (
-        (z.state === 'windup' && z.windupTimer <= PERFECT_DODGE_WINDOW_SEC + 0.15) ||
-        z.state === 'charge'
-      ) {
-        if (Math.hypot(z.group.position.x - px, z.group.position.z - pz) <= 6.8) {
-          threatDetected = true;
-          break;
-        }
+    const pdRank = this.fountainBonuses.perfectDodgeRank;
+    let minProjDist = Infinity;
+    for (let i = 0; i < this.projectiles.length; i++) {
+      const p = this.projectiles[i];
+      if (p.fromEnemy) {
+        minProjDist = Math.min(minProjDist, Math.hypot(p.x - px, p.z - pz));
       }
     }
-    if (!threatDetected) {
-      for (let i = 0; i < this.projectiles.length; i++) {
-        const p = this.projectiles[i];
-        if (p.fromEnemy && Math.hypot(p.x - px, p.z - pz) <= 3.6) {
-          threatDetected = true;
+    let pdRes = evaluatePerfectDodge({
+      isEnemyWindup: false,
+      windupRemainingSec: Infinity,
+      isEnemyCharge: false,
+      enemyDistance: Infinity,
+      nearestProjectileDistance: minProjDist,
+      perfectDodgeWindowSec: PERFECT_DODGE_WINDOW_SEC,
+      perfectDodgeRank: pdRank,
+    });
+    if (!pdRes.triggered) {
+      for (let i = 0; i < this.zombies.length; i++) {
+        const z = this.zombies[i];
+        if (z.hp <= 0 || (z.state !== 'windup' && z.state !== 'charge')) continue;
+        const candidate = evaluatePerfectDodge({
+          isEnemyWindup: z.state === 'windup',
+          windupRemainingSec: z.windupTimer,
+          isEnemyCharge: z.state === 'charge',
+          enemyDistance: Math.hypot(z.group.position.x - px, z.group.position.z - pz),
+          nearestProjectileDistance: minProjDist,
+          perfectDodgeWindowSec: PERFECT_DODGE_WINDOW_SEC,
+          perfectDodgeRank: pdRank,
+        });
+        if (candidate.triggered) {
+          pdRes = candidate;
           break;
         }
       }
     }
 
-    if (threatDetected) {
-      const pdRank = this.fountainBonuses.perfectDodgeRank;
-      const refund = 15 + pdRank * 5;
-      this.stamina = Math.min(this.stats.maxStamina || STAMINA_BASE_MAX, this.stamina + refund);
+    if (pdRes.triggered) {
+      this.stamina = Math.min(this.stats.maxStamina || STAMINA_BASE_MAX, this.stamina + pdRes.staminaRefund);
       this.isExhausted = false;
-      this.gainEnergy(10 + pdRank * 3);
+      this.gainEnergy(pdRes.energyGain);
+      this.triggerHitStop(pdRes.hitStopSec);
       this.callbacks.onPerfectDodge?.();
       this.sound.playPerfectDodge();
       this.particles.burst(px, 1.4, pz, 0x38bdf8, 20, 9);
@@ -4032,10 +4180,10 @@ export class KidapawanGameEngine {
       if (this.afterimages) {
         this.afterimages.spawn(px, this.playerRig.group.position.y, pz, this.playerRig.group.rotation.y, 0x38bdf8, 1.18, 0.36);
       }
-      if (!this.reducedMotion) this.zoomPunch = Math.max(this.zoomPunch, 0.11);
+      this.cameraController.addZoomPunch(0.11);
       if (pdRank >= 1) {
-        this.slowMoTimer = SLOWMO_DURATION_SEC;
-        this.counterReadySec = COUNTER_WINDOW_SEC;
+        this.slowMoTimer = Math.max(this.slowMoTimer, pdRes.slowMoSec);
+        this.counterReadySec = Math.max(this.counterReadySec, pdRes.counterWindowSec);
         this.emitFloatText(px, 4.4, pz, 'PERFECT DODGE · COUNTER READY!', '#38bdf8', 1.25);
       } else {
         this.emitFloatText(px, 4.2, pz, 'PERFECT EVADE!', '#38bdf8', 1.1);
@@ -4049,6 +4197,12 @@ export class KidapawanGameEngine {
     const ps = this.playerState;
     if (this.portalAutoCooldown > 0) this.portalAutoCooldown = Math.max(0, this.portalAutoCooldown - dt);
     if (this.counterReadySec > 0) this.counterReadySec = Math.max(0, this.counterReadySec - dt);
+    if (this.parryActiveTimer > 0) {
+      this.parryActiveTimer = Math.max(0, this.parryActiveTimer - dt);
+      this.parryElapsedSec += dt;
+    } else {
+      this.parryElapsedSec = 0;
+    }
 
     const maxStam = this.stats.maxStamina || STAMINA_BASE_MAX;
     if (ps.dashTimer <= 0 && ps.slashTimer <= 0 && this.stamina < maxStam) {
@@ -4800,6 +4954,100 @@ export class KidapawanGameEngine {
 
       for (let i = aiCount - 1; i >= 0; i--) {
         const z = this.zombies[i];
+        if (z.kind === 'boss') {
+          if (z.eliteCrown) z.eliteCrown.rotation.y += dt * 2.4;
+          if (z.hitFlash > 0) {
+            z.hitFlash -= dt;
+            const flashing = z.hitFlash > 0;
+            for (const fm of z.flashMeshes) {
+              fm.mesh.material = flashing ? this.palette.hitFlash : fm.defaultMat;
+            }
+          }
+          tickEntityPoiseDecay(z, dt);
+          const bossRes = stepBossEntityStateMachine(
+            z,
+            dt,
+            this.playerRig.group.position.x,
+            this.playerRig.group.position.z,
+            ps.invulnTimer > 0,
+            this.registry
+          );
+          for (let eIdx = 0; eIdx < bossRes.events.length; eIdx++) {
+            const ev = bossRes.events[eIdx];
+            if (ev.type === 'phase_transition') {
+              const pPhase = ev.phase ?? z.bossPhase ?? 2;
+              const pCfg = BOSS_PHASE_CONFIGS[pPhase];
+              this.emitFloatText(
+                z.group.position.x,
+                5.5,
+                z.group.position.z,
+                `PHASE ${pPhase} · ${(ev.label ?? pCfg.label).toUpperCase()}!`,
+                '#ff0055',
+                1.45
+              );
+              this.spawnFx('ring', z.group.position.x, z.group.position.z, 0, 1.0, 6.2, pCfg.auraHex, 0.55);
+              this.particles.burst(z.group.position.x, 2.2, z.group.position.z, pCfg.auraHex, 28, 12);
+              this.addTrauma(0.65);
+            } else if (ev.type === 'summon_adds') {
+              this.spawnEnemySpec({ kind: 'stalker', tier: 'runt' }, ps.wave);
+              this.spawnEnemySpec({ kind: 'shambler', tier: 'standard' }, ps.wave);
+            } else if (ev.type === 'ground_slam') {
+              const zx = z.group.position.x;
+              const zz = z.group.position.z;
+              const slamR = ev.radius ?? 5.6;
+              const slamColor = BOSS_PHASE_CONFIGS[ev.phase ?? z.bossPhase ?? 1].auraHex;
+              this.spawnFx('ring', zx, zz, 0, 0.9, slamR, slamColor, 0.48);
+              this.particles.burst(zx, 1.2, zz, slamColor, 28, 10);
+              this.addTrauma(0.6);
+              const dPlayer = Math.hypot(
+                this.playerRig.group.position.x - zx,
+                this.playerRig.group.position.z - zz
+              );
+              if (dPlayer <= slamR + 0.3 && ps.invulnTimer <= 0) {
+                this.damagePlayer(Math.round(z.damage * 1.25 * (ev.damageMult ?? 1)), z);
+              }
+            } else if (ev.type === 'charge_hit') {
+              if (ps.invulnTimer <= 0) {
+                this.damagePlayer(Math.round(z.damage * 1.15 * (ev.damageMult ?? 1)), z);
+              }
+            } else if (ev.type === 'radial_nova') {
+              const zx = z.group.position.x;
+              const zz = z.group.position.z;
+              const novaR = ev.radius ?? 6.5;
+              const novaColor = BOSS_PHASE_CONFIGS[ev.phase ?? z.bossPhase ?? 2].auraHex;
+              const projCountNova = ev.projectileCount ?? 6;
+              this.spawnFx('ring', zx, zz, 0, 1.1, novaR, novaColor, 0.55);
+              this.particles.burst(zx, 1.8, zz, novaColor, 32, 12);
+              this.addTrauma(0.55);
+              for (let pIdx = 0; pIdx < projCountNova; pIdx++) {
+                const ang = (pIdx / projCountNova) * Math.PI * 2;
+                const shard = this.entityPools.acquireProjectile(
+                  zx + Math.sin(ang) * 1.1,
+                  1.6,
+                  zz + Math.cos(ang) * 1.1,
+                  Math.sin(ang),
+                  Math.cos(ang),
+                  10.5,
+                  Math.round(z.damage * (ev.damageMult ?? 1)),
+                  'bone_shard',
+                  novaColor,
+                  true
+                );
+                this.projectiles.push(shard);
+              }
+              const dPlayer = Math.hypot(
+                this.playerRig.group.position.x - zx,
+                this.playerRig.group.position.z - zz
+              );
+              if (dPlayer <= novaR * 0.72 && ps.invulnTimer <= 0) {
+                this.damagePlayer(Math.round(z.damage * (ev.damageMult ?? 1)), z);
+              }
+            }
+          }
+          updateZombieAnimation(z, dt, bossRes.moveSpd, this.elapsed, false);
+          continue;
+        }
+
         z.group.position.x = zX[i];
         z.group.position.z = zZ[i];
         z.group.rotation.y = zRotY[i];
@@ -4834,6 +5082,7 @@ export class KidapawanGameEngine {
           z.bossChargeDir.set(zLungeX[i], 0, zLungeZ[i]);
         }
 
+        tickEntityPoiseDecay(z, dt);
         if (z.eliteCrown) z.eliteCrown.rotation.y += dt * 2.4;
         if (z.hitFlash > 0) {
           z.hitFlash -= dt;
@@ -4904,27 +5153,27 @@ export class KidapawanGameEngine {
         } else if (actCode === ZACT_GROUND_SLAM) {
           const zx = z.group.position.x;
           const zz = z.group.position.z;
-          const slamR = z.kind === 'boss' ? 5.6 : 3.4;
-          const slamColor = z.kind === 'boss' ? 0xff0055 : 0xef4444;
+          const slamR = 3.4;
+          const slamColor = 0xef4444;
           this.spawnFx('ring', zx, zz, 0, 0.9, slamR, slamColor, 0.48);
-          this.particles.burst(zx, 1.2, zz, slamColor, z.kind === 'boss' ? 28 : 16, 10);
-          this.addTrauma(z.kind === 'boss' ? 0.6 : 0.32);
+          this.particles.burst(zx, 1.2, zz, slamColor, 16, 10);
+          this.addTrauma(0.32);
           const dPlayer = Math.hypot(
             this.playerRig.group.position.x - zx,
             this.playerRig.group.position.z - zz
           );
           if (dPlayer <= slamR + 0.3 && ps.invulnTimer <= 0) {
-            this.damagePlayer(Math.round(z.damage * (z.kind === 'boss' ? 1.25 : 1.1)));
+            this.damagePlayer(Math.round(z.damage * 1.1), z);
           }
         } else if (actCode === ZACT_CLAW_STRIKE) {
-          if (ps.invulnTimer <= 0) this.damagePlayer(z.damage);
+          if (ps.invulnTimer <= 0) this.damagePlayer(z.damage, z);
         } else if (actCode === ZACT_CHARGE_HIT) {
-          if (ps.invulnTimer <= 0) this.damagePlayer(Math.round(z.damage * 1.15));
+          if (ps.invulnTimer <= 0) this.damagePlayer(Math.round(z.damage * 1.15), z);
         }
 
         const camDistSq = fastDistSq2D(
-          z.group.position.x - _camTarget.x,
-          z.group.position.z - _camTarget.z
+          z.group.position.x - this.cameraController.target.x,
+          z.group.position.z - this.cameraController.target.z
         );
         const skipFarLimbTrig = camDistSq > 1024 && ((this.frames + i) & 3) !== 0;
         updateZombieAnimation(z, dt, zMoveSpd[i], this.elapsed, skipFarLimbTrig);
@@ -4972,8 +5221,77 @@ export class KidapawanGameEngine {
     }
   }
 
-  private damagePlayer(amount: number): void {
+  private damagePlayer(amount: number, attacker?: ZombieEntity): void {
     const ps = this.playerState;
+    if (this.parryActiveTimer > 0) {
+      const attackerInSwingOrWindup = Boolean(
+        attacker &&
+          (attacker.parryableWindow ||
+            attacker.state === 'windup' ||
+            attacker.state === 'charge' ||
+            attacker.state === 'attack')
+      );
+      const parryRes = evaluateParryWindow({
+        parryActiveSec: this.parryActiveTimer,
+        parryElapsedSec: this.parryElapsedSec,
+        attackerInSwingOrWindup,
+        incomingDamage: amount,
+        attackerPoiseMax: attacker?.maxStagger ?? 100,
+      });
+      if (parryRes.parried) {
+        this.parryActiveTimer = 0;
+        this.parryElapsedSec = 0;
+        this.counterReadySec = Math.max(this.counterReadySec, parryRes.counterWindowSec);
+        this.gainEnergy(parryRes.energyGain);
+        this.triggerHitStop(parryRes.hitStopSec);
+        this.sound.playPerfectDodge();
+        const pp = this.playerRig.group.position;
+        this.spawnFx(
+          'ring',
+          pp.x,
+          pp.z,
+          0,
+          0.55,
+          3.8,
+          parryRes.isPerfectParry ? 0xfbbf24 : 0x38bdf8,
+          0.34
+        );
+        this.particles.burst(pp.x, 1.5, pp.z, 0xfbbf24, 18, 9);
+        this.emitFloatText(
+          pp.x,
+          4.5,
+          pp.z,
+          parryRes.isPerfectParry ? 'PERFECT PARRY!' : 'PARRY!',
+          parryRes.isPerfectParry ? '#fbbf24' : '#38bdf8',
+          1.3
+        );
+        if (attacker && attacker.hp > 0 && parryRes.reflectedPoiseDamage > 0) {
+          const poiseRes = applyEntityPoiseHit(attacker, parryRes.reflectedPoiseDamage);
+          if (poiseRes.poiseBroken) {
+            this.emitFloatText(
+              attacker.group.position.x,
+              attacker.kind === 'boss' ? 4.9 : 3.6,
+              attacker.group.position.z,
+              'POISE BROKEN!',
+              '#fde047',
+              1.25
+            );
+            this.particles.burst(
+              attacker.group.position.x,
+              1.8,
+              attacker.group.position.z,
+              0xfacc15,
+              16,
+              8
+            );
+          }
+        }
+        this.syncHud(true);
+        if (parryRes.mitigatedDamage <= 0) return;
+        amount = parryRes.mitigatedDamage;
+      }
+    }
+
     amount = wasmKernels.computePlayerDamageTaken(
       amount,
       this.mods.damageTaken,
@@ -5030,10 +5348,14 @@ export class KidapawanGameEngine {
       this.zombies.find((z) => z.kind === 'boss' && z.hp > 0) ??
       this.zombies.find((z) => Boolean(z.eliteElement) && z.hp > 0) ??
       null;
+    const bossPhaseNum = bossEntity?.kind === 'boss' ? (bossEntity.bossPhase ?? bossEntity.bossFsm?.phase ?? 1) : undefined;
+    const bossPhaseLabel = bossPhaseNum ? BOSS_PHASE_CONFIGS[bossPhaseNum].label : undefined;
     const activeBoss: ActiveBossHud | null = bossEntity
       ? {
           name: bossEntity.bossName ?? `${ELEMENTS[bossEntity.eliteElement!].name} Elite ${bossEntity.kind}`,
-          subtitle: `Wave ${ps.wave} · ${waveDef.name}`,
+          subtitle: bossPhaseNum
+            ? `Phase ${bossPhaseNum} · ${bossPhaseLabel} · Wave ${ps.wave}`
+            : `Wave ${ps.wave} · ${waveDef.name}`,
           hp: Math.max(0, Math.ceil(bossEntity.hp)),
           maxHp: bossEntity.maxHp,
           poise: Math.round(bossEntity.stagger),
@@ -5041,6 +5363,8 @@ export class KidapawanGameEngine {
           isBroken: bossEntity.state === 'staggered',
           breakRemainingSec: Math.max(0, Number(bossEntity.staggerTimer.toFixed(1))),
           color: bossEntity.eliteElement ? ELEMENTS[bossEntity.eliteElement].color : '#ff0055',
+          phase: bossPhaseNum,
+          phaseLabel: bossPhaseLabel,
         }
       : null;
 
@@ -5103,7 +5427,7 @@ export class KidapawanGameEngine {
         : this.describeZone(px, pz, false);
 
     // Skip dispatching redundant React HUD state updates if no quantized HUD value changed
-    const sig = `${Math.ceil(ps.hp)}|${ps.maxHp}|${Math.round(this.stamina)}|${this.isExhausted ? 1 : 0}|${this.counterReadySec.toFixed(1)}|${finisherReady ? 1 : 0}|${this.classResource.stacks}|${ps.overdriveTimer.toFixed(1)}|${ps.kills}|${ps.score}|${ps.combo}|${ps.wave}|${this.zombies.length}|${this.waveReinforcements.length}|${this.waveCleared ? 1 : 0}|${this.activeZone}|${zoneLabel}|${nearFountain ? 1 : 0}|${nearExitPortal ? 1 : 0}|${nearReturnPortal ? 1 : 0}|${this.zoneTransitionAlpha.toFixed(2)}|${this.savedBankedExp}|${this.savedApoShards}|${this.savedRadiantShards}|${this.fountainBonuses.visualTier}|${dashRatio.toFixed(2)}|${skillRatio.toFixed(2)}|${energyRatio.toFixed(2)}|${comboRatio.toFixed(2)}|${this.currentFps}|${this.baseZoom.toFixed(2)}|${this.chainIdx}|${lockedEntity ? lockedEntity.id : 0}|${this.hardLockedTargetId ?? 0}|${activeBoss ? `${activeBoss.hp}:${activeBoss.poise}:${activeBoss.isBroken ? 1 : 0}` : ''}|${activeBounty ? `${activeBounty.progress}:${activeBounty.dirDeg}:${activeBounty.distanceM}:${activeBounty.completed ? 1 : 0}` : ''}|${activeWorldEvent ? `${activeWorldEvent.progress}:${activeWorldEvent.remainingSec}:${activeWorldEvent.dirDeg}` : ''}`;
+    const sig = `${Math.ceil(ps.hp)}|${ps.maxHp}|${Math.round(this.stamina)}|${this.isExhausted ? 1 : 0}|${this.counterReadySec.toFixed(1)}|${finisherReady ? 1 : 0}|${this.classResource.stacks}|${ps.overdriveTimer.toFixed(1)}|${ps.kills}|${ps.score}|${ps.combo}|${ps.wave}|${this.zombies.length}|${this.waveReinforcements.length}|${this.waveCleared ? 1 : 0}|${this.activeZone}|${zoneLabel}|${nearFountain ? 1 : 0}|${nearExitPortal ? 1 : 0}|${nearReturnPortal ? 1 : 0}|${this.zoneTransitionAlpha.toFixed(2)}|${this.savedBankedExp}|${this.savedApoShards}|${this.savedRadiantShards}|${this.fountainBonuses.visualTier}|${dashRatio.toFixed(2)}|${skillRatio.toFixed(2)}|${energyRatio.toFixed(2)}|${comboRatio.toFixed(2)}|${this.currentFps}|${this.baseZoom.toFixed(2)}|${this.chainIdx}|${lockedEntity ? lockedEntity.id : 0}|${this.hardLockedTargetId ?? 0}|${activeBoss ? `${activeBoss.hp}:${activeBoss.poise}:${activeBoss.isBroken ? 1 : 0}:${activeBoss.phase ?? 0}` : ''}|${activeBounty ? `${activeBounty.progress}:${activeBounty.dirDeg}:${activeBounty.distanceM}:${activeBounty.completed ? 1 : 0}` : ''}|${activeWorldEvent ? `${activeWorldEvent.progress}:${activeWorldEvent.remainingSec}:${activeWorldEvent.dirDeg}` : ''}`;
 
     if (!force && sig === this.lastHudSignature) {
       return;
@@ -5385,15 +5709,6 @@ export class KidapawanGameEngine {
         this.summonSphereMat.uniforms.uBurstProgress.value = 0;
         this.summonOuterRunes.rotation.z = this.elapsed * 0.35;
       }
-
-      const targetTitleZoom = heroMode
-        ? 3.35
-        : THREE.MathUtils.clamp(this.baseZoom * 0.48, MIN_ZOOM, MAX_ZOOM);
-      const nextTitleZoom = THREE.MathUtils.damp(this.camera.zoom, targetTitleZoom, 7.5, dt);
-      if (Math.abs(this.camera.zoom - nextTitleZoom) > 0.0005) {
-        this.camera.zoom = nextTitleZoom;
-        this.camera.updateProjectionMatrix();
-      }
     } else {
       if (this.summonStageGroup) {
         if (this.startBurstTimer > 0) {
@@ -5411,112 +5726,35 @@ export class KidapawanGameEngine {
         }
       }
 
-      if (this.characterFocus || this.menuOrbitBlend > 0.002) {
-        const targetMenuZoom = this.characterFocus ? 3.15 : this.baseZoom;
-        const nextMenuZoom = THREE.MathUtils.damp(this.camera.zoom, targetMenuZoom, 8.0, dt);
-        if (Math.abs(this.camera.zoom - nextMenuZoom) > 0.0005) {
-          this.camera.zoom = nextMenuZoom;
-          this.camera.updateProjectionMatrix();
-        }
-      } else if (this.startCameraPullTimer > 0) {
-        this.startCameraPullTimer = Math.max(0, this.startCameraPullTimer - dt);
-        const pulledZoom = THREE.MathUtils.damp(this.camera.zoom, this.baseZoom, 4.2, dt);
-        if (Math.abs(this.camera.zoom - pulledZoom) > 0.0005) {
-          this.camera.zoom = pulledZoom;
-          this.camera.updateProjectionMatrix();
-        } else {
-          this.camera.zoom = this.baseZoom;
-          this.camera.updateProjectionMatrix();
-          this.startCameraPullTimer = 0;
-        }
-      } else if (this.zoomPunch > 0.001) {
-        // Dynamic zoom punch recovery (real-time exponential decay)
-        this.zoomPunch *= Math.exp(-9 * dt);
-        const effZoom = THREE.MathUtils.clamp(this.baseZoom + (this.reducedMotion ? 0 : this.zoomPunch), MIN_ZOOM, MAX_ZOOM + 0.2);
-        if (Math.abs(this.camera.zoom - effZoom) > 0.0005) {
-          this.camera.zoom = effZoom;
-          this.camera.updateProjectionMatrix();
-        }
-      } else if (this.zoomPunch !== 0) {
-        this.zoomPunch = 0;
-        if (this.camera.zoom !== this.baseZoom) {
-          this.camera.zoom = this.baseZoom;
-          this.camera.updateProjectionMatrix();
-        }
-      }
     }
 
-    const smooth = 1 - Math.exp(-8.5 * dt);
-    if (this.phase === 'title') {
-      if (this.titleViewMode === 'hero') {
-        _projVec.set(
-          PLAZA_SPAWN_X,
-          getGroundElevation(PLAZA_SPAWN_X, PLAZA_SPAWN_Z) + 1.26,
-          PLAZA_SPAWN_Z
-        );
-      } else {
-        _projVec.set(
-          this.titleMapPan.x + Math.sin(this.elapsed * 0.16) * 14,
-          0.8,
-          this.titleMapPan.z + Math.cos(this.elapsed * 0.16) * 12
-        );
-      }
-      _camTarget.lerp(_projVec, smooth);
-    } else if (this.characterFocus) {
-      _projVec.set(
-        this.playerRig.group.position.x,
-        this.playerRig.group.position.y + 1.15,
-        this.playerRig.group.position.z
-      );
-      _camTarget.lerp(_projVec, smooth);
-    } else {
-      // Exponential smoothed velocity + locked-target look-ahead (camera-systems Pattern 2 & 3)
-      if (this.reducedMotion || this.playerState.dashTimer > 0) {
-        _lookAheadGoal.set(0, 0, 0);
-      } else {
-        _lookAheadGoal.set(
-          this.moveDir.x * CAMERA_LOOKAHEAD_DIST * 0.65 + this.playerState.facing.x * CAMERA_LOOKAHEAD_DIST * 0.35,
-          0,
-          this.moveDir.z * CAMERA_LOOKAHEAD_DIST * 0.65 + this.playerState.facing.z * CAMERA_LOOKAHEAD_DIST * 0.35
-        );
-      }
-      _lookAheadCur.lerp(_lookAheadGoal, 1 - Math.exp(-5.5 * dt));
-      _projVec.copy(this.playerRig.group.position).add(_lookAheadCur);
-      _camTarget.lerp(_projVec, smooth);
-    }
-
-    if (this.menuOrbitBlend > 0.001 && this.phase !== 'title') {
-      const horizDist = Math.hypot(_isoOffset.x, _isoOffset.z);
-      const baseAngle = Math.atan2(_isoOffset.x, _isoOffset.z);
-      const frontAngle = this.playerRig.group.rotation.y + this.menuOrbitAngle;
-      const orbX = Math.sin(frontAngle) * horizDist * 0.82;
-      const orbZ = Math.cos(frontAngle) * horizDist * 0.82;
-      const orbY = _isoOffset.y * 0.42;
-      const ox = THREE.MathUtils.lerp(_isoOffset.x, orbX, this.menuOrbitBlend);
-      const oy = THREE.MathUtils.lerp(_isoOffset.y, orbY, this.menuOrbitBlend);
-      const oz = THREE.MathUtils.lerp(_isoOffset.z, orbZ, this.menuOrbitBlend);
-      void baseAngle;
-      this.camera.position.set(_camTarget.x + ox, _camTarget.y + oy, _camTarget.z + oz);
-    } else {
-      const camY = THREE.MathUtils.lerp(_isoOffset.y, _isoOffset.y * 0.56, this.titleHeroCamBlend);
-      this.camera.position.set(
-        _camTarget.x + _isoOffset.x,
-        _camTarget.y + camY,
-        _camTarget.z + _isoOffset.z
-      );
-    }
-
-    // Decaying trauma^2 multi-sine shake in real dt (game-feel Pattern 1)
-    if (this.trauma > 0.001) {
-      this.trauma = Math.max(0, this.trauma - CAMERA_TRAUMA_DECAY * dt);
-      this.traumaTime += dt * 32;
-      const shake = this.trauma * this.trauma * this.shakeStrength * 1.45;
-      this.camera.position.x += Math.sin(this.traumaTime * 1.7) * shake;
-      this.camera.position.y += Math.sin(this.traumaTime * 2.3) * shake * 0.55;
-      this.camera.position.z += Math.cos(this.traumaTime * 1.3) * shake;
-    } else {
-      this.trauma = 0;
-    }
+    this.cameraController.baseZoom = this.baseZoom;
+    this.cameraController.shakeStrength = this.shakeStrength;
+    this.cameraController.reducedMotion = this.reducedMotion;
+    const camRes = this.cameraController.update({
+      dt,
+      elapsed: this.elapsed,
+      phase: this.phase,
+      titleViewMode: this.titleViewMode,
+      titleMapPan: this.titleMapPan,
+      titleHeroTarget: {
+        x: PLAZA_SPAWN_X,
+        y: getGroundElevation(PLAZA_SPAWN_X, PLAZA_SPAWN_Z) + 1.26,
+        z: PLAZA_SPAWN_Z,
+      },
+      titleHeroCamBlend: this.titleHeroCamBlend,
+      characterFocus: this.characterFocus,
+      menuOrbitBlend: this.menuOrbitBlend,
+      menuOrbitAngle: this.menuOrbitAngle,
+      startCameraPullTimer: this.startCameraPullTimer,
+      playerPosition: this.playerRig.group.position,
+      playerRotationY: this.playerRig.group.rotation.y,
+      playerDashing: this.playerState.dashTimer > 0,
+      moveDir: this.moveDir,
+      facing: this.playerState.facing,
+    });
+    this.startCameraPullTimer = camRes.startCameraPullTimer;
+    const _camTarget = this.cameraController.target;
 
     // Track hero with a subtle showcase fill + tight-cone three-quarter studio spotlight (zero GC)
     if (this.heroKeyLight && this.playerRig) {
@@ -5706,6 +5944,7 @@ export class KidapawanGameEngine {
       if (win.renderer === this.renderer) delete win.renderer;
       if (win.scene === this.scene) delete win.scene;
       delete win.__GAME_DIAGNOSTICS__;
+      delete win.__APO_DEBUG__;
     }
     if (this.renderer) {
       const dom = this.renderer.domElement;
