@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Crosshair, Flame, Hand, Wand2, Zap } from 'lucide-react';
 import { ELEMENTS, ElementType, ServantClass } from '../game/loadout';
-import { InputBuffer } from '../game/combat/inputBuffer';
+import { BufferedActionType, InputBuffer } from '../game/combat/inputBuffer';
 import { ClassEmblem, ElementEmblem } from './GameEmblems';
 
 interface TouchControlsProps {
@@ -12,6 +12,7 @@ interface TouchControlsProps {
   onDash: () => void;
   onSkill: () => void;
   onBurst: () => void;
+  onFlushBufferedInput?: (action: BufferedActionType) => void;
   onToggleLock: () => void;
   onInteract: () => void;
   dashCooldownRatio: number;
@@ -107,6 +108,7 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
   onDash,
   onSkill,
   onBurst,
+  onFlushBufferedInput,
   onToggleLock,
   onInteract,
   dashCooldownRatio,
@@ -200,10 +202,21 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
 
   const inputBufferRef = useRef<InputBuffer>(new InputBuffer(150));
 
+  const flushInputBuffer = () => {
+    if (!onFlushBufferedInput) return;
+    const now = performance.now();
+    let action = inputBufferRef.current.consume(['attack', 'dodge', 'skill1', 'skill2', 'ultimate'], now);
+    while (action) {
+      onFlushBufferedInput(action);
+      action = inputBufferRef.current.consume(['attack', 'dodge', 'skill1', 'skill2', 'ultimate'], now);
+    }
+  };
+
   const startAttackHold = (e: React.PointerEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     inputBufferRef.current.push('attack', performance.now());
+    flushInputBuffer();
     setAttackPressed(true);
     onAttackHeldChange(true);
   };
@@ -395,6 +408,7 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
           onPointerDown={(e) => {
             e.stopPropagation();
             inputBufferRef.current.push('skill1', performance.now());
+            flushInputBuffer();
             onSkill();
           }}
           aria-label="Cast Class Skill"

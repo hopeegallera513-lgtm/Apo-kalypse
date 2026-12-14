@@ -85,15 +85,25 @@ export class InputBuffer {
   }
 
   private pruneExpired(nowMs: number): void {
-    while (this.count > 0) {
-      const item = this.buffer[this.head];
-      if (!item || item.expiresAtMs <= nowMs) {
-        this.buffer[this.head] = undefined;
-        this.head = (this.head + 1) % this.capacity;
-        this.count--;
-      } else {
-        break;
+    let writeOffset = 0;
+    for (let i = 0; i < this.count; i++) {
+      const readIdx = (this.head + i) % this.capacity;
+      const item = this.buffer[readIdx];
+      if (item && item.expiresAtMs > nowMs) {
+        if (writeOffset !== i) {
+          const writeIdx = (this.head + writeOffset) % this.capacity;
+          this.buffer[writeIdx] = item;
+        }
+        writeOffset++;
       }
+    }
+    for (let i = writeOffset; i < this.count; i++) {
+      const clearIdx = (this.head + i) % this.capacity;
+      this.buffer[clearIdx] = undefined;
+    }
+    this.count = writeOffset;
+    if (this.count === 0) {
+      this.head = 0;
     }
   }
 

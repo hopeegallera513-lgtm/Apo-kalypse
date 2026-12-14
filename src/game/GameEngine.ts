@@ -3,9 +3,11 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { LayerBloomPass } from './layerBloomPass';
+import { LayerBloomPass, QualityTier } from './layerBloomPass';
+import { DynamicResolutionScaler } from './dynamicResolution';
 import { SoundEngine } from './audio';
 import { CameraController } from './CameraController';
+import { BufferedActionType, InputBuffer } from './combat/inputBuffer';
 import {
   AccessibilitySettings,
   ActiveBossHud,
@@ -317,6 +319,7 @@ import {
   AttackStep,
   resolveAttackStepHitStopSec,
   resolveAttackStepPoiseDamage,
+  resolveElementalReaction,
 } from './combat';
 import {
   computeHitStopSec,
@@ -345,8 +348,10 @@ import {
   claimWaveRewardOnce,
   generateWaveDefinition,
   getWaveDifficultyProfile,
+  getWaveSpireTier,
   WaveRewardGrant,
 } from './waves';
+import { getCoopRaidScale } from '../multiplayer/MultiplayerClient';
 import {
   ClassResourceState,
   computeClassDamageMultiplier,
@@ -424,6 +429,12 @@ export class KidapawanGameEngine {
   private registry = new ResourceRegistry();
   private sound = new SoundEngine();
   private telemetry = new EngineTelemetry();
+  private drs = new DynamicResolutionScaler(
+    typeof window !== 'undefined' ? window.innerWidth || 1280 : 1280,
+    typeof window !== 'undefined' ? window.innerHeight || 720 : 720
+  );
+  private qualityTier: QualityTier = 'high';
+  private autoQualityTier = true;
 
   private renderer: THREE.WebGLRenderer | null = null;
   private composer: EffectComposer | null = null;
@@ -489,6 +500,9 @@ export class KidapawanGameEngine {
   private runId = 1;
   private claimedWaveKeys = new Set<string>();
   private waveCleared = false;
+  private waveDurationSec = 120;
+  private waveTimeRemainingSec = 120;
+  private coopPlayerCount = 1;
   private waveSpawnedForCurrentDeployment = false;
   private portalAutoCooldown = 0;
   private zoneTransitionAlpha = 0;
@@ -537,6 +551,7 @@ export class KidapawanGameEngine {
   private attackHeld = false;
   private attackChargeTimer = 0;
   private dashBuffered = false;
+  private readonly inputBuffer = new InputBuffer(150);
   private lockedTargetId: number | null = null;
   private hardLockedTargetId: number | null = null;
   private activePointers = new Map<number, { x: number; y: number }>();
@@ -1317,12 +1332,13 @@ export class KidapawanGameEngine {
     const width = Math.max(1, this.container.clientWidth || window.innerWidth);
     const height = Math.max(1, this.container.clientHeight || window.innerHeight);
     const aspect = width / height;
+    this.drs.setBaseResolution(width, height);
     this.cameraController.resize(width, height);
     if (this.fountainCamera) {
       this.fountainCamera.aspect = aspect;
       this.fountainCamera.updateProjectionMatrix();
     }
-    const dpr = Math.min(window.devicePixelRatio || 1, this.getMaxDpr());
+    const dpr = Math.min(window.devicePixelRatio || 1, this.getMaxDpr()) * this.drs.getScale();
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height);
     if (this.composer) {
@@ -1499,6 +1515,7 @@ export class KidapawanGameEngine {
     this.attackHeld = false;
     this.attackBuffered = false;
     this.dashBuffered = false;
+    this.inputBuffer.clear();
     this.joyVec.x = 0;
     this.joyVec.y = 0;
 
@@ -1707,6 +1724,13 @@ export class KidapawanGameEngine {
   public setStats(stats: StatBlock): void {
     this.stats = stats;
     this.applyLoadout();
+  }
+
+  public bufferInput(action: BufferedActionType): void {
+    this.sound.unlock();
+    if (this.phase === 'playing') {
+      this.inputBuffer.push(action, performance.now());
+    }
   }
 
   public triggerSkill(): void {
@@ -2514,13 +2538,14 @@ export class KidapawanGameEngine {
       bossTitle
     );
 
+    const coopScale = getCoopRaidScale(this.coopPlayerCount);
     // Progressive Wave Difficulty Scaling (HP, Damage, Speed, Poise)
-    z.maxHp = Math.round(z.maxHp * profile.hpMult);
+    z.maxHp = Math.round(z.maxHp * profile.hpMult * coopScale.hpScale);
     z.hp = z.maxHp;
     z.damage = Math.round(z.damage * profile.damageMult);
     z.speed = z.speed * profile.speedMult;
     z.baseSpeed = z.speed;
-    z.maxStagger = Math.round(z.maxStagger * profile.poiseMult);
+    z.maxStagger = Math.round(z.maxStagger * profile.poiseMult * coopScale.poiseScale);
     z.group.position.y = getGroundElevation(spawnX, spawnZ);
     this.zombies.push(z);
 
@@ -2539,10 +2564,16 @@ export class KidapawanGameEngine {
     return z;
   }
 
+  public setCoopPlayerCount(count: number): void {
+    this.coopPlayerCount = Math.max(1, Math.min(4, Math.floor(Number.isFinite(count) ? count : 1)));
+  }
+
   private spawnWave(waveNum: number): void {
     if (this.activeZone !== 'combat_zone') return;
     const def = this.getCurrentWaveDef(waveNum);
     this.waveCleared = false;
+    this.waveDurationSec = 90 + Math.min(90, waveNum * 5);
+    this.waveTimeRemainingSec = this.waveDurationSec;
     this.waveReinforcements = [...def.reinforcements];
     this.waveReinforcementsSpawned = false;
     this.waveTotalCount = def.initial.length + def.reinforcements.length;
@@ -2554,9 +2585,12 @@ export class KidapawanGameEngine {
     }
   }
 
-  private checkWaveProgression(_dt: number): void {
+  private checkWaveProgression(dt: number): void {
     if (this.activeZone !== 'combat_zone' || !this.waveSpawnedForCurrentDeployment) return;
     const ps = this.playerState;
+    if (!this.waveCleared) {
+      this.waveTimeRemainingSec = Math.max(0, this.waveTimeRemainingSec - dt);
+    }
 
     if (!this.waveReinforcementsSpawned && this.waveReinforcements.length > 0) {
       let activeHp = 0;
@@ -2588,11 +2622,22 @@ export class KidapawanGameEngine {
       this.waveCleared = true;
       this.worldCtrl.setReturnPortalActive(true);
       ps.score += ps.wave * 500;
+      const spireTier = getWaveSpireTier(this.waveTimeRemainingSec, this.waveDurationSec);
       const reward = claimWaveRewardOnce(this.runId, ps.wave, this.claimedWaveKeys);
+      if (reward.granted) {
+        reward.spireTier = spireTier;
+        if (spireTier === 'gold') {
+          reward.apoShards += 2;
+          reward.bonusExp = Math.round(reward.bonusExp * 1.5);
+        } else if (spireTier === 'silver') {
+          reward.apoShards += 1;
+          reward.bonusExp = Math.round(reward.bonusExp * 1.25);
+        }
+      }
       this.sound.playLevelUp();
       const pp = this.playerRig.group.position;
       this.particles.burst(pp.x, pp.y + 1.8, pp.z, 0xfbbf24, 24, 10);
-      this.emitFloatText(pp.x, 4.8, pp.z, `WAVE ${ps.wave} CLEARED!`, '#fbbf24', 1.38);
+      this.emitFloatText(pp.x, 4.8, pp.z, `WAVE ${ps.wave} CLEARED! [${spireTier.toUpperCase()}]`, '#fbbf24', 1.38);
       if (reward.granted) {
         this.callbacks.onWaveClear?.(reward);
       }
@@ -3085,13 +3130,16 @@ export class KidapawanGameEngine {
       ) {
         const detHex = ELEMENTS[zSt.primedElement].hex;
         const detMult = z.state === 'staggered' ? 1.25 : 1.0;
-        const detDmg = Math.max(1, Math.round(dmgBase * 0.48 * potency * detMult - ENEMY_FLAT_DEFENSE));
+        const reactionResult = resolveElementalReaction(zSt.primedElement, el);
+        const reactionMult = reactionResult ? reactionResult.multiplier : 1.0;
+        const detDmg = Math.max(1, Math.round(dmgBase * 0.48 * potency * detMult * reactionMult - ENEMY_FLAT_DEFENSE));
         z.hp -= detDmg;
         zSt.primedTimer = 0;
         zSt.primedElement = undefined;
         this.particles.burst(z.group.position.x, 1.8, z.group.position.z, detHex, 16, 9.5);
         this.spawnFx('ring', z.group.position.x, z.group.position.z, 0, 0.4, 2.2, detHex, 0.24);
-        this.emitFloatText(z.group.position.x, 3.8, z.group.position.z, `DETONATE -${detDmg}`, ELEMENTS[el].color, 1.15);
+        const label = reactionResult ? `${reactionResult.reaction.toUpperCase()} -${detDmg}` : `DETONATE -${detDmg}`;
+        this.emitFloatText(z.group.position.x, 3.8, z.group.position.z, label, ELEMENTS[el].color, reactionResult ? 1.3 : 1.15);
       }
       if (step.elementalAction === 'prime' || step.elementalAction === 'prime_and_detonate') {
         zSt.primedElement = el;
@@ -4567,6 +4615,25 @@ export class KidapawanGameEngine {
       this.executeAttack();
     }
 
+    const allowedActions: BufferedActionType[] = [];
+    if (ps.dashCd <= 0 && ps.dashTimer <= 0) allowedActions.push('dodge');
+    if (ps.attackCd <= 0 && ps.dashTimer <= 0) allowedActions.push('attack');
+    if (this.skillCd <= 0 && ps.dashTimer <= 0) allowedActions.push('skill1');
+    if (ps.dashTimer <= 0) allowedActions.push('ultimate');
+
+    if (allowedActions.length > 0) {
+      const buffered = this.inputBuffer.consume(allowedActions, performance.now());
+      if (buffered === 'dodge') {
+        this.executeDash();
+      } else if (buffered === 'attack') {
+        this.executeAttack();
+      } else if (buffered === 'skill1') {
+        this.castSkill();
+      } else if (buffered === 'ultimate') {
+        this.castBurst();
+      }
+    }
+
     const activeTarget = this.resolveActiveTarget();
 
     // Update 3D ground Lock-On Reticle
@@ -5904,7 +5971,41 @@ export class KidapawanGameEngine {
       return;
     }
     this.telemetry.recordFrame(rawDt * 1000, physicsElapsedMs, renderElapsedMs);
+    const achievedFps = rawDt > 0 ? 1 / rawDt : 60;
+    const prevScale = this.drs.getScale();
+    this.drs.onFrameEnd(achievedFps);
+    const nextScale = this.drs.getScale();
+    if (nextScale !== prevScale && this.renderer && this.container) {
+      const w = Math.max(1, this.container.clientWidth || window.innerWidth);
+      const h = Math.max(1, this.container.clientHeight || window.innerHeight);
+      const dpr = Math.min(window.devicePixelRatio || 1, this.getMaxDpr()) * nextScale;
+      this.renderer.setPixelRatio(dpr);
+      this.composer?.setPixelRatio(dpr);
+      this.bloomSharedTarget?.setSize(
+        Math.max(16, Math.round((w * dpr) / 2)),
+        Math.max(16, Math.round((h * dpr) / 2))
+      );
+      this.worldCtrl?.setPixelRatio(this.renderer.getPixelRatio());
+      if (this.autoQualityTier) {
+        const autoTier: QualityTier = nextScale < 0.65 ? 'low' : nextScale < 0.88 ? 'medium' : 'high';
+        if (autoTier !== this.qualityTier) {
+          this.applyQualityTier(autoTier);
+        }
+      }
+    }
     this.scheduleNextFrame();
+  }
+
+  public setQualityTier(tier: QualityTier): void {
+    this.autoQualityTier = false;
+    this.applyQualityTier(tier);
+  }
+
+  private applyQualityTier(tier: QualityTier): void {
+    this.qualityTier = tier;
+    this.fxPool?.setLodLevel(tier);
+    this.charBloomPass?.setQualityTier(tier);
+    this.fxBloomPass?.setQualityTier(tier);
   }
 
   public dispose(): void {

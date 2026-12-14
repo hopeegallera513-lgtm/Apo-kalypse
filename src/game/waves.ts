@@ -73,6 +73,7 @@ export interface WaveRewardGrant {
   reforgeCores: number;
   awakeningShards: number;
   granted: boolean;
+  spireTier?: SpireTier;
 }
 
 export type BountyTier = 'standard' | 'veteran' | 'apex';

@@ -112,6 +112,7 @@ import {
   getWaveDifficultyProfile,
 } from './game/waves';
 import { KidapawanGameEngine } from './game/GameEngine';
+import type { QualityTier } from './game/layerBloomPass';
 
 const INITIAL_HUD: HudSnapshot = {
   hp: PLAYER_MAX_HP,
@@ -196,6 +197,7 @@ function GameViewport() {
   const [servantClass, setServantClass] = useState<ServantClass>('saber');
   const [element, setElement] = useState<ElementType>('pyro');
   const [titleViewMode, setTitleViewMode] = useState<'hero' | 'map'>('hero');
+  const [qualityTier, setQualityTier] = useState<'low' | 'medium' | 'high'>('high');
   const [waveBanner, setWaveBanner] = useState<{ wave: number; subtitle: string } | null>(null);
   const [streakCallout, setStreakCallout] = useState<{ id: number; title: string; color: string } | null>(null);
   const [damageFlashKey, setDamageFlashKey] = useState(0);
@@ -274,6 +276,19 @@ function GameViewport() {
   const [mpFriends, setMpFriends] = useState<FriendEntry[]>([]);
   const [mpFriendRequests, setMpFriendRequests] = useState<FriendRequestEntry[]>([]);
   const [mpParty, setMpParty] = useState<PartyState | null>(null);
+  const [activeBiome, setActiveBiome] = useState<BiomeKey>('plaza');
+  const zoneMeta = useMemo(() => getZoneMetadata(activeBiome), [activeBiome]);
+  const [plazaPuzzles] = useState(() => [
+    createPuzzleObject('pyro'),
+    createPuzzleObject('hydro'),
+    createPuzzleObject('volt'),
+  ]);
+  const [, setPuzzleTick] = useState(0);
+  const partyCount = Math.max(1, Math.min(4, mpParty?.members?.length ?? 1));
+  const coopBossScale = useMemo(() => getCoopBossScale(partyCount), [partyCount]);
+  useEffect(() => {
+    engineRef.current?.setCoopPlayerCount(partyCount);
+  }, [partyCount]);
   const [pendingPartyInvite, setPendingPartyInvite] = useState<PartyInvitePayload | null>(null);
   const [pendingPlazaInvite, setPendingPlazaInvite] = useState<{ fromUid: string; fromName: string } | null>(null);
   const [selectedRemoteUid, setSelectedRemoteUid] = useState<string | null>(null);
@@ -1845,7 +1860,58 @@ function GameViewport() {
 
       {/* Multiplayer Plaza Social HUD (Safe Zone, strict 15-player single instance) */}
       {phase === 'playing' && hud.activeZone === 'park_lobby' && !menu && !fountainOpen && !bountyOpen && (
-        <PlazaOverlay
+        <>
+          <div className="pointer-events-auto fixed bottom-4 left-4 z-30 flex flex-col gap-1.5 rounded-xl border border-amber-400/25 bg-stone-950/80 px-3 py-2 text-xs text-slate-200 backdrop-blur-md max-w-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-amber-200">{zoneMeta?.name ?? activeBiome}</span>
+              <span className="text-[10px] text-slate-400">
+                Lv.{zoneMeta?.enemyLevelRange.min ?? 1}-{zoneMeta?.enemyLevelRange.max ?? 1}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {(['plaza', 'verdant_ruins', 'ashfall_caldera', 'frostspire_ridge'] as BiomeKey[]).map((bk) => (
+                <button
+                  key={bk}
+                  type="button"
+                  onClick={() => setActiveBiome(bk)}
+                  className={`rounded px-1.5 py-0.5 text-[10px] border transition ${
+                    activeBiome === bk
+                      ? 'border-amber-400/70 bg-amber-500/25 text-amber-100'
+                      : 'border-white/10 bg-black/30 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {getZoneMetadata(bk)?.name.split(' ')[0] ?? bk}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1.5 pt-1 border-t border-white/10">
+              <span className="text-[10px] text-slate-400">Totems:</span>
+              {plazaPuzzles.map((pz, idx) => (
+                <button
+                  key={`${pz.requiredElement}-${idx}`}
+                  type="button"
+                  onClick={() => {
+                    if (pz.tryHit(pz.requiredElement)) {
+                      setPuzzleTick((t) => t + 1);
+                    }
+                  }}
+                  className={`rounded px-1.5 py-0.5 text-[10px] uppercase border transition ${
+                    pz.isActivated
+                      ? 'border-emerald-400/70 bg-emerald-500/25 text-emerald-200'
+                      : 'border-white/15 bg-black/40 text-slate-300 hover:border-amber-400/50'
+                  }`}
+                >
+                  {pz.requiredElement} {pz.isActivated ? '✓' : '○'}
+                </button>
+              ))}
+            </div>
+            {partyCount > 1 && (
+              <div className="text-[10px] text-sky-300">
+                Co-op Boss Scale ({partyCount}P): {coopBossScale.hpScale.toFixed(2)}x HP · {coopBossScale.poiseScale.toFixed(2)}x Poise
+              </div>
+            )}
+          </div>
+          <PlazaOverlay
           isSignedIn={Boolean(authUser)}
           selfUid={mpSelfUid}
           status={mpStatus}
@@ -1914,6 +1980,7 @@ function GameViewport() {
             mpClientRef.current?.send({ type: 'report_player', targetUid, reason })
           }
         />
+        </>
       )}
 
       {/* 1v1 Invitation-Based Betting PvP Modals & Floating Sky Arena HUD */}
@@ -1961,6 +2028,7 @@ function GameViewport() {
           onDash={handleDash}
           onSkill={handleSkill}
           onBurst={handleBurst}
+          onFlushBufferedInput={(action) => engineRef.current?.bufferInput(action)}
           onToggleLock={handleToggleLock}
           onInteract={handleInteract}
           dashCooldownRatio={hud.dashCooldownRatio}
@@ -2016,8 +2084,28 @@ function GameViewport() {
 
             {/* Fused Settings Bar inside Pause Banner (2 columns on landscape mobile for zero vertical crowding) */}
             <div className="my-[clamp(8px,2dvh,14px)] rounded-xl border border-stone-800 bg-stone-900/90 p-[clamp(8px,2dvh,12px)] text-left">
-              <div className="mb-[clamp(4px,1.2dvh,8px)] text-[clamp(9px,2dvh,10px)] font-bold tracking-wider text-stone-400 uppercase">
-                Quick Settings &amp; Audio
+              <div className="mb-[clamp(4px,1.2dvh,8px)] flex items-center justify-between text-[clamp(9px,2dvh,10px)] font-bold tracking-wider text-stone-400 uppercase">
+                <span>Quick Settings &amp; Audio</span>
+                <div className="flex items-center gap-1" role="group" aria-label="Graphics Quality">
+                  <span className="text-stone-500">Quality:</span>
+                  {(['low', 'medium', 'high'] as const).map((tier) => (
+                    <button
+                      key={tier}
+                      type="button"
+                      onClick={() => {
+                        setQualityTier(tier);
+                        engineRef.current?.setQualityTier(tier);
+                      }}
+                      className={`rounded px-1.5 py-0.5 text-[clamp(9px,1.9dvh,10px)] font-bold uppercase transition ${
+                        qualityTier === tier
+                          ? 'bg-sky-500 text-stone-950'
+                          : 'bg-stone-800 text-stone-300 hover:bg-stone-700'
+                      }`}
+                    >
+                      {tier}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="grid grid-cols-1 gap-x-[2vw] gap-y-[clamp(6px,1.4dvh,10px)] sm:grid-cols-2">

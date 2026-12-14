@@ -517,6 +517,7 @@ export interface RpgState {
   dailyQuests: DailyQuestProgress[];
   catchUpCharges: number;
   achievements: Record<string, { progress: number; claimed: boolean }>;
+  unlockedSkills?: string[];
   updatedAtMs: number;
 }
 
@@ -573,6 +574,7 @@ export function createInitialRpg(): RpgState {
     equippedWeapon: 'w_iron',
     equippedArtifacts: { flower: 'a_c_flower', feather: 'a_c_feather', sands: null, goblet: null, circlet: null },
     unlockedRunes: ['rune_sk_haste', 'rune_ch_heavy', 'rune_bu_nova'],
+    unlockedSkills: [],
     equippedRunes: { skill: 'rune_sk_haste', charge: 'rune_ch_heavy', burst: 'rune_bu_nova' },
     presets: [
       {
@@ -658,11 +660,63 @@ export function activeSetBonuses(rpg: RpgState, element: ElementType): Array<{ s
   return out;
 }
 
+export interface SkillNodeDef {
+  id: string;
+  branch: 'Melee' | 'Ranged' | 'Mage';
+  label: string;
+  tier: 1 | 2 | 3 | 4;
+  keystone: boolean;
+  bonusText: string;
+}
+
+export const SKILL_TREE_NODES: SkillNodeDef[] = [
+  { id: 'm1', branch: 'Melee', label: 'Power Strike', tier: 1, keystone: false, bonusText: '+6% ATK' },
+  { id: 'm2', branch: 'Melee', label: 'Cleave', tier: 2, keystone: false, bonusText: '+8% HP' },
+  { id: 'm3', branch: 'Melee', label: 'Whirlwind', tier: 3, keystone: false, bonusText: '+6% Crit Rate' },
+  { id: 'm4', branch: 'Melee', label: 'Keystone: Overpower', tier: 4, keystone: true, bonusText: '+15% ATK, +25% Crit DMG' },
+  { id: 'r1', branch: 'Ranged', label: 'Steady Aim', tier: 1, keystone: false, bonusText: '+5% Crit Rate' },
+  { id: 'r2', branch: 'Ranged', label: 'Rapid Fire', tier: 2, keystone: false, bonusText: '+8% Attack Speed' },
+  { id: 'r3', branch: 'Ranged', label: 'Eagle Eye', tier: 3, keystone: false, bonusText: '+15% Crit DMG' },
+  { id: 'r4', branch: 'Ranged', label: 'Keystone: Barrage', tier: 4, keystone: true, bonusText: '+12% ATK, +10% Move Speed' },
+  { id: 'g1', branch: 'Mage', label: 'Arcane Bolt', tier: 1, keystone: false, bonusText: '+8% Elem DMG' },
+  { id: 'g2', branch: 'Mage', label: 'Mana Flow', tier: 2, keystone: false, bonusText: '+12% Energy Recharge' },
+  { id: 'g3', branch: 'Mage', label: 'Spellweave', tier: 3, keystone: false, bonusText: '+10% Elem DMG' },
+  { id: 'g4', branch: 'Mage', label: 'Keystone: Archmage', tier: 4, keystone: true, bonusText: '+18% Elem DMG, +15% ER' },
+];
+
+export function getAvailableSkillPoints(rpg: RpgState): number {
+  const unlockedCount = rpg.unlockedSkills?.length ?? 0;
+  const totalEarned = Math.max(1, rpg.charLevel + Math.floor(rpg.masteryRank / 2));
+  return Math.max(0, totalEarned - unlockedCount);
+}
+
+export function canUnlockSkill(rpg: RpgState, skillId: string): boolean {
+  const unlocked = rpg.unlockedSkills ?? [];
+  if (unlocked.includes(skillId)) return false;
+  if (getAvailableSkillPoints(rpg) <= 0) return false;
+  const node = SKILL_TREE_NODES.find((n) => n.id === skillId);
+  if (!node) return false;
+  if (node.tier === 1) return true;
+  const prevNode = SKILL_TREE_NODES.find((n) => n.branch === node.branch && n.tier === node.tier - 1);
+  return prevNode ? unlocked.includes(prevNode.id) : false;
+}
+
+export function unlockSkillNode(rpg: RpgState, skillId: string): RpgState | null {
+  if (!canUnlockSkill(rpg, skillId)) return null;
+  const unlocked = rpg.unlockedSkills ?? [];
+  return {
+    ...rpg,
+    unlockedSkills: [...unlocked, skillId],
+    updatedAtMs: Date.now(),
+  };
+}
+
 export function computeStats(rpg: RpgState, loadout: Loadout): StatBlock {
   const mods = combineMods(loadout);
   const cls = CLASSES[loadout.servantClass];
   const fountain = computeFountainBonuses(rpg.fountainRanks, rpg.fountainStatueLevel);
   const mastery = getMasteryBonuses(rpg.masteryRank);
+  const unlockedSkills = new Set(rpg.unlockedSkills ?? []);
 
   const add: Record<StatKey, number> = { hp: 0, atk: 0, def: 0, hpPct: 0, atkPct: 0, defPct: 0, critRate: 0, critDmg: 0, er: 0, elemDmg: 0 };
   const apply = (e: StatEntry) => { add[e.stat] += e.value; };
@@ -679,6 +733,22 @@ export function computeStats(rpg: RpgState, loadout: Loadout): StatBlock {
     if (b.pieces >= 2 && b.set.element === loadout.element) add.elemDmg += 0.08;
   }
 
+  // Apply unlocked Skill Tree bonuses
+  if (unlockedSkills.has('m1')) add.atkPct += 0.06;
+  if (unlockedSkills.has('m2')) add.hpPct += 0.08;
+  if (unlockedSkills.has('m3')) add.critRate += 0.06;
+  if (unlockedSkills.has('m4')) { add.atkPct += 0.15; add.critDmg += 0.25; }
+  if (unlockedSkills.has('r1')) add.critRate += 0.05;
+  if (unlockedSkills.has('r3')) add.critDmg += 0.15;
+  if (unlockedSkills.has('r4')) add.atkPct += 0.12;
+  if (unlockedSkills.has('g1')) add.elemDmg += 0.08;
+  if (unlockedSkills.has('g2')) add.er += 0.12;
+  if (unlockedSkills.has('g3')) add.elemDmg += 0.10;
+  if (unlockedSkills.has('g4')) { add.elemDmg += 0.18; add.er += 0.15; }
+
+  const skillAttackSpeedBonus = unlockedSkills.has('r2') ? 0.08 : 0;
+  const skillMoveSpeedBonus = unlockedSkills.has('r4') ? 0.10 : 0;
+
   const baseHp = 100 + fountain.hpFlat;
   const baseAtk = 20;
   const baseDef = 10 + fountain.defFlat;
@@ -692,8 +762,8 @@ export function computeStats(rpg: RpgState, loadout: Loadout): StatBlock {
     critDmg: 0.5 + add.critDmg + classCritDmg + fountain.critDmgBonus,
     er: 1 + add.er,
     elemDmg: add.elemDmg,
-    moveSpeedMult: fountain.moveSpeedMult,
-    attackSpeedMult: fountain.attackSpeedMult,
+    moveSpeedMult: fountain.moveSpeedMult + skillMoveSpeedBonus,
+    attackSpeedMult: fountain.attackSpeedMult + skillAttackSpeedBonus,
     damageTakenMult: fountain.damageTakenMult,
     maxStamina: 100 + fountain.maxStaminaBonus,
     staminaRegenMult: fountain.staminaRegenMult,

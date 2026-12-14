@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { dampVector3 } from './math/cameraMath';
 import {
   CAMERA_LOOKAHEAD_DIST,
   CAMERA_TRAUMA_DECAY,
@@ -191,7 +192,6 @@ export class CameraController {
       }
     }
 
-    const smooth = 1 - Math.exp(-8.5 * dt);
     if (phase === 'title') {
       if (params.titleViewMode === 'hero') {
         this.desiredTarget.set(
@@ -206,14 +206,14 @@ export class CameraController {
           params.titleMapPan.z + Math.cos(elapsed * 0.16) * 12
         );
       }
-      this.target.lerp(this.desiredTarget, smooth);
+      dampVector3(this.target, this.desiredTarget, 8.5, dt);
     } else if (params.characterFocus) {
       this.desiredTarget.set(
         params.playerPosition.x,
         params.playerPosition.y + 1.15,
         params.playerPosition.z
       );
-      this.target.lerp(this.desiredTarget, smooth);
+      dampVector3(this.target, this.desiredTarget, 8.5, dt);
     } else {
       // Exponential smoothed velocity + locked-target look-ahead (camera-systems Pattern 2 & 3)
       if (this.reducedMotion || params.playerDashing) {
@@ -227,9 +227,9 @@ export class CameraController {
             params.facing.z * CAMERA_LOOKAHEAD_DIST * 0.35
         );
       }
-      this.lookAheadCur.lerp(this.lookAheadGoal, 1 - Math.exp(-5.5 * dt));
+      dampVector3(this.lookAheadCur, this.lookAheadGoal, 5.5, dt);
       this.desiredTarget.copy(params.playerPosition).add(this.lookAheadCur);
-      this.target.lerp(this.desiredTarget, smooth);
+      dampVector3(this.target, this.desiredTarget, 8.5, dt);
     }
 
     if (params.menuOrbitBlend > 0.001 && phase !== 'title') {

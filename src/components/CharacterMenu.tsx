@@ -25,6 +25,7 @@ import {
   RpgState,
   RuneSocket,
   SKILL_RUNES,
+  SKILL_TREE_NODES,
   SLOT_LABEL,
   STAT_LABEL,
   StatBlock,
@@ -34,15 +35,18 @@ import {
   autoEquipBest,
   awakenWeapon,
   bulkSalvageByRarity,
+  canUnlockSkill,
   equipItem,
   equippedItems,
   fmtStat,
+  getAvailableSkillPoints,
   isEquipped,
   itemLevelCost,
   itemMaxLevel,
   levelUpItem,
   reforgeArtifact,
   salvageArtifact,
+  unlockSkillNode,
   saveBuildPreset,
   unequipItem,
   unlockAndEquipRune,
@@ -904,68 +908,72 @@ export const CharacterMenu: React.FC<Props> = ({
             </div>
           )}
 
-          {tab === 'skills' && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-lg font-bold text-amber-200 tracking-wide">Skill Trees</h3>
-                  <p className="text-xs text-slate-400">Melee, Ranged, and Mage branches with Tier-4 Keystones</p>
+          {tab === 'skills' && (() => {
+            const availablePoints = getAvailableSkillPoints(rpg);
+            const unlockedSet = new Set(rpg.unlockedSkills ?? []);
+            const branches: Array<{ name: 'Melee' | 'Ranged' | 'Mage'; color: string }> = [
+              { name: 'Melee', color: 'border-rose-500/40 bg-rose-950/20' },
+              { name: 'Ranged', color: 'border-emerald-500/40 bg-emerald-950/20' },
+              { name: 'Mage', color: 'border-sky-500/40 bg-sky-950/20' },
+            ];
+            return (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-lg font-bold text-amber-200 tracking-wide">Skill Trees</h3>
+                    <p className="text-xs text-slate-400">Melee, Ranged, and Mage branches with Tier-4 Keystones</p>
+                  </div>
+                  <div className="rounded-lg border border-amber-400/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200">
+                    Skill Points: {availablePoints}
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {branches.map((branch) => {
+                    const nodes = SKILL_TREE_NODES.filter((n) => n.branch === branch.name);
+                    return (
+                      <div key={branch.name} className={`rounded-xl border p-3 space-y-2 ${branch.color}`}>
+                        <div className="text-sm font-semibold text-amber-100">{branch.name} Branch</div>
+                        <div className="space-y-1.5">
+                          {nodes.map((node) => {
+                            const unlocked = unlockedSet.has(node.id);
+                            const unlockable = canUnlockSkill(rpg, node.id);
+                            return (
+                              <button
+                                key={node.id}
+                                type="button"
+                                disabled={!unlockable}
+                                onClick={() => {
+                                  const next = unlockSkillNode(rpg, node.id);
+                                  if (next) onRpg(next);
+                                }}
+                                className={`w-full text-left rounded-lg px-2.5 py-2 text-xs border transition ${
+                                  unlocked
+                                    ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-100 font-semibold'
+                                    : unlockable
+                                    ? node.keystone
+                                      ? 'border-amber-400/70 bg-amber-500/20 text-amber-100 hover:bg-amber-500/30 cursor-pointer'
+                                      : 'border-white/25 bg-black/40 text-slate-100 hover:bg-white/10 cursor-pointer'
+                                    : 'border-white/10 bg-black/25 text-slate-500 opacity-70 cursor-not-allowed'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span>T{node.tier} · {node.label}</span>
+                                  <span className="text-[10px] uppercase tracking-wider">
+                                    {unlocked ? 'Unlocked' : unlockable ? 'Unlock' : 'Locked'}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] text-slate-300/90 mt-0.5">{node.bonusText}</div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {[
-                  {
-                    name: 'Melee',
-                    color: 'border-rose-500/40 bg-rose-950/20',
-                    nodes: [
-                      { id: 'm1', label: 'Power Strike', tier: 1, keystone: false },
-                      { id: 'm2', label: 'Cleave', tier: 2, keystone: false },
-                      { id: 'm3', label: 'Whirlwind', tier: 3, keystone: false },
-                      { id: 'm4', label: 'Keystone: Overpower', tier: 4, keystone: true },
-                    ],
-                  },
-                  {
-                    name: 'Ranged',
-                    color: 'border-emerald-500/40 bg-emerald-950/20',
-                    nodes: [
-                      { id: 'r1', label: 'Steady Aim', tier: 1, keystone: false },
-                      { id: 'r2', label: 'Rapid Fire', tier: 2, keystone: false },
-                      { id: 'r3', label: 'Eagle Eye', tier: 3, keystone: false },
-                      { id: 'r4', label: 'Keystone: Barrage', tier: 4, keystone: true },
-                    ],
-                  },
-                  {
-                    name: 'Mage',
-                    color: 'border-sky-500/40 bg-sky-950/20',
-                    nodes: [
-                      { id: 'g1', label: 'Arcane Bolt', tier: 1, keystone: false },
-                      { id: 'g2', label: 'Mana Flow', tier: 2, keystone: false },
-                      { id: 'g3', label: 'Spellweave', tier: 3, keystone: false },
-                      { id: 'g4', label: 'Keystone: Archmage', tier: 4, keystone: true },
-                    ],
-                  },
-                ].map((branch) => (
-                  <div key={branch.name} className={`rounded-xl border p-3 space-y-2 ${branch.color}`}>
-                    <div className="text-sm font-semibold text-amber-100">{branch.name} Branch</div>
-                    <div className="space-y-1.5">
-                      {branch.nodes.map((node) => (
-                        <div
-                          key={node.id}
-                          className={`rounded-lg px-2.5 py-2 text-xs border ${
-                            node.keystone
-                              ? 'border-amber-400/60 bg-amber-500/15 text-amber-200 font-semibold'
-                              : 'border-white/10 bg-black/30 text-slate-200'
-                          }`}
-                        >
-                          T{node.tier} · {node.label}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
           {tab === 'settings' && (
             <div className="space-y-4">
