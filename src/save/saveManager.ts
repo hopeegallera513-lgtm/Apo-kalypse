@@ -1,0 +1,280 @@
+import {
+  ExportBackupResult,
+  decodeSaveString,
+  encodeSaveString,
+  exportBackupFile,
+  getDeviceId,
+} from './cryptoRecovery';
+import {
+  clearAllStores,
+  loadDualSave,
+  overwriteAllStores,
+  registerBackgroundSaveListeners,
+  saveDual,
+  saveRecoveryStringDual,
+  writeLocalStorageSync,
+} from './dualStorage';
+import {
+  OfflineSaveState,
+  RestoredSummary,
+  SAVE_VERSION,
+  buildRestoredSummary,
+  createDefaultOfflineSaveState,
+} from './saveTypes';
+
+export interface RecoverySnapshot {
+  deviceId: string;
+  recoveryString: string;
+  lastUpdated: string;
+  saveVersion: number;
+}
+
+type RecoveryListener = (snapshot: RecoverySnapshot) => void;
+
+class OfflineSaveManager {
+  private deviceId = '';
+  private latestState: OfflineSaveState | null = null;
+  private latestRecoveryString = '';
+  private listeners = new Set<RecoveryListener>();
+  private debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  private writeQueue: Promise<void> = Promise.resolve();
+  private lifecycleCleanup: (() => void) | null = null;
+
+  public subscribe(listener: RecoveryListener): () => void {
+    this.listeners.add(listener);
+    if (this.deviceId || this.latestRecoveryString) {
+      listener(this.getSnapshot());
+    }
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  public getSnapshot(): RecoverySnapshot {
+    return {
+      deviceId: this.deviceId,
+      recoveryString: this.latestRecoveryString,
+      lastUpdated: this.latestState?.lastUpdated ?? new Date().toISOString(),
+      saveVersion: this.latestState?.saveVersion ?? SAVE_VERSION,
+    };
+  }
+
+  private emitSnapshot(): void {
+    const snap = this.getSnapshot();
+    for (const listener of this.listeners) {
+      try {
+        listener(snap);
+      } catch {
+        // Never allow a UI subscriber error to break persistence
+      }
+    }
+  }
+
+  /**
+   * Boots the offline save system: resolves persistent Device ID, loads the newest
+   * valid save from localStorage/IndexedDB (self-healing if needed), and generates
+   * the live APO1-... recovery string.
+   */
+  public async initialize(fallbackState?: OfflineSaveState): Promise<{
+    state: OfflineSaveState;
+    deviceId: string;
+    recoveryString: string;
+    loadedFromStorage: boolean;
+  }> {
+    const deviceId = await getDeviceId();
+    this.deviceId = deviceId;
+
+    const loaded = await loadDualSave(deviceId);
+    const resolvedState: OfflineSaveState = loaded.state
+      ? {
+          ...loaded.state,
+          deviceId: loaded.state.deviceId || deviceId,
+        }
+      : fallbackState
+        ? {
+            ...fallbackState,
+            saveVersion: SAVE_VERSION,
+            deviceId: fallbackState.deviceId || deviceId,
+            lastUpdated: fallbackState.lastUpdated || new Date().toISOString(),
+          }
+        : createDefaultOfflineSaveState(deviceId);
+
+    this.latestState = resolvedState;
+
+    let recoveryString = loaded.recoveryString || '';
+    if (!recoveryString) {
+      recoveryString = await encodeSaveString(resolvedState);
+      await saveDual(resolvedState, recoveryString);
+    } else if (!loaded.state) {
+      await saveDual(resolvedState, recoveryString);
+    }
+
+    this.latestRecoveryString = recoveryString;
+    this.emitSnapshot();
+
+    return {
+      state: resolvedState,
+      deviceId,
+      recoveryString,
+      loadedFromStorage: loaded.state !== null,
+    };
+  }
+
+  /**
+   * Attaches background/pause lifecycle listeners that immediately flush the
+   * latest state to both localStorage and IndexedDB.
+   */
+  public attachLifecycleListeners(getStateSnapshot: () => OfflineSaveState): () => void {
+    this.lifecycleCleanup?.();
+    this.lifecycleCleanup = registerBackgroundSaveListeners(async () => {
+      const state = getStateSnapshot();
+      await this.saveNow(state);
+    });
+    return () => {
+      this.lifecycleCleanup?.();
+      this.lifecycleCleanup = null;
+    };
+  }
+
+  /**
+   * Schedules an offline dual-write auto-save. Synchronously writes localStorage
+   * immediately for crash safety, then debounces IndexedDB + AES-GCM recovery string
+   * regeneration so rapid combat drops stay smooth at 60 FPS.
+   */
+  public scheduleAutoSave(state: OfflineSaveState, debounceMs = 250): void {
+    const stamped = this.stampState(state);
+    this.latestState = stamped;
+    writeLocalStorageSync(stamped);
+
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+    }
+    this.debounceTimer = setTimeout(() => {
+      this.debounceTimer = null;
+      void this.enqueueFullWrite(stamped);
+    }, debounceMs);
+  }
+
+  /**
+   * Immediately flushes the state to localStorage + IndexedDB and updates the live
+   * `APO1-...` recovery string in the background.
+   */
+  public async saveNow(state: OfflineSaveState): Promise<string> {
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+    const stamped = this.stampState(state);
+    this.latestState = stamped;
+    writeLocalStorageSync(stamped);
+    await this.enqueueFullWrite(stamped);
+    return this.latestRecoveryString;
+  }
+
+  private stampState(state: OfflineSaveState): OfflineSaveState {
+    return {
+      ...state,
+      version: 1,
+      saveVersion: SAVE_VERSION,
+      deviceId: state.deviceId || this.deviceId,
+      lastUpdated: new Date().toISOString(),
+      shakeStrength: state.graphicsSettings.shakeStrength,
+      reducedMotion: state.graphicsSettings.reducedMotion,
+      bloomStrength: state.graphicsSettings.bloomStrength,
+      bloomRadius: state.graphicsSettings.bloomRadius,
+    };
+  }
+
+  private enqueueFullWrite(state: OfflineSaveState): Promise<void> {
+    const run = async () => {
+      const deviceId = this.deviceId || (await getDeviceId());
+      this.deviceId = deviceId;
+      const finalState: OfflineSaveState = {
+        ...state,
+        deviceId: state.deviceId || deviceId,
+      };
+      const recoveryString = await encodeSaveString(finalState);
+      await saveDual(finalState, recoveryString);
+      this.latestState = finalState;
+      this.latestRecoveryString = recoveryString;
+      this.emitSnapshot();
+    };
+    this.writeQueue = this.writeQueue.then(run, run);
+    return this.writeQueue;
+  }
+
+  /**
+   * Ensures a fresh, current APO1-... recovery string is ready for display/copy/export.
+   */
+  public async getLiveRecoveryString(fallbackState?: OfflineSaveState): Promise<string> {
+    if (this.latestRecoveryString) return this.latestRecoveryString;
+    if (fallbackState) {
+      return this.saveNow(fallbackState);
+    }
+    const base = this.latestState ?? createDefaultOfflineSaveState(await getDeviceId());
+    const encoded = await encodeSaveString(base);
+    this.latestRecoveryString = encoded;
+    await saveRecoveryStringDual(encoded);
+    this.emitSnapshot();
+    return encoded;
+  }
+
+  /**
+   * Exports the current live backup as a `.txt` file (Capacitor Filesystem + Share
+   * on Android/iOS, standard file download on web).
+   */
+  public async exportBackup(fallbackState?: OfflineSaveState): Promise<ExportBackupResult> {
+    const deviceId = this.deviceId || (await getDeviceId());
+    this.deviceId = deviceId;
+    const state = this.latestState ?? fallbackState ?? createDefaultOfflineSaveState(deviceId);
+    const saveString = await this.saveNow(state);
+    return exportBackupFile(saveString, deviceId, state);
+  }
+
+  /**
+   * Full reinstall recovery pipeline:
+   * 1. Decrypts and validates SHA-256 checksum.
+   * 2. Runs version migration if saveVersion is from an older build.
+   * 3. Atomically overwrites both localStorage and IndexedDB.
+   * 4. Returns a RestoredSummary for toast confirmation and immediate state reload.
+   */
+  public async restoreFromRecoveryInput(rawInput: string): Promise<RestoredSummary> {
+    const deviceId = this.deviceId || (await getDeviceId());
+    this.deviceId = deviceId;
+
+    const { state: migratedState, migratedFromVersion } = await decodeSaveString(rawInput, deviceId);
+    const restoredState: OfflineSaveState = {
+      ...migratedState,
+      deviceId: migratedState.deviceId || deviceId,
+      lastUpdated: new Date().toISOString(),
+    };
+
+    const canonicalRecoveryString = await encodeSaveString(restoredState);
+    await overwriteAllStores(restoredState, canonicalRecoveryString);
+
+    this.latestState = restoredState;
+    this.latestRecoveryString = canonicalRecoveryString;
+    this.emitSnapshot();
+
+    return buildRestoredSummary(restoredState, migratedFromVersion);
+  }
+
+  /**
+   * Resets all local save data across localStorage and IndexedDB and generates a fresh save.
+   */
+  public async resetAllData(): Promise<OfflineSaveState> {
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+    await clearAllStores();
+    const deviceId = this.deviceId || (await getDeviceId());
+    this.deviceId = deviceId;
+    const fresh = createDefaultOfflineSaveState(deviceId);
+    await this.saveNow(fresh);
+    return fresh;
+  }
+}
+
+export const offlineSaveManager = new OfflineSaveManager();
+export { getDeviceId };

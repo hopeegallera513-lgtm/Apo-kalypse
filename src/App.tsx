@@ -113,6 +113,13 @@ import {
 } from './game/waves';
 import { KidapawanGameEngine } from './game/GameEngine';
 import type { QualityTier } from './game/layerBloomPass';
+import { offlineSaveManager } from './save/saveManager';
+import {
+  ALL_SERVANT_CLASSES,
+  OfflineSaveState,
+  RestoredSummary,
+  SAVE_VERSION,
+} from './save/saveTypes';
 
 const INITIAL_HUD: HudSnapshot = {
   hp: PLAYER_MAX_HP,
@@ -221,6 +228,10 @@ function GameViewport() {
     bloomStrength: initialSave.bloomStrength ?? 0,
     bloomRadius: initialSave.bloomRadius ?? 2.0,
   }));
+  const [unlockedServants, setUnlockedServants] = useState<ServantClass[]>(() => [...ALL_SERVANT_CLASSES]);
+  const [defeatedBosses, setDefeatedBosses] = useState<Record<string, number>>({});
+  const [offlineDeviceId, setOfflineDeviceId] = useState<string>('');
+  const offlineHydratedRef = useRef(false);
 
   const [menu, setMenu] = useState<MenuTab | null>(null);
   const [fountainOpen, setFountainOpen] = useState(false);
@@ -804,19 +815,99 @@ function GameViewport() {
     return () => clearInterval(id);
   }, [phase, hud.activeZone, activeWorldEvent]);
 
-  // Auto-save locally on RPG/score/accessibility updates
-  useEffect(() => {
-    saveProfile({
+  const currentOfflineSaveState = useMemo<OfflineSaveState>(
+    () => ({
       version: 1,
+      saveVersion: SAVE_VERSION,
+      lastUpdated: new Date(rpg.updatedAtMs || Date.now()).toISOString(),
+      deviceId: offlineDeviceId,
       rpg,
+      unlockedServants,
+      selectedServantClass: servantClass,
+      selectedElement: element,
       bestScore,
       bestWave,
+      defeatedBosses,
+      audioSettings: {
+        sfxVolume: hud.sfxVolume,
+        musicVolume: hud.musicVolume,
+        isMuted: hud.isMuted,
+        isMusicMuted: hud.isMusicMuted,
+      },
+      graphicsSettings: {
+        qualityTier,
+        shakeStrength: accessibility.shakeStrength,
+        reducedMotion: accessibility.reducedMotion,
+        bloomStrength: accessibility.bloomStrength,
+        bloomRadius: accessibility.bloomRadius,
+      },
       shakeStrength: accessibility.shakeStrength,
       reducedMotion: accessibility.reducedMotion,
       bloomStrength: accessibility.bloomStrength,
       bloomRadius: accessibility.bloomRadius,
+    }),
+    [
+      offlineDeviceId,
+      rpg,
+      unlockedServants,
+      servantClass,
+      element,
+      bestScore,
+      bestWave,
+      defeatedBosses,
+      hud.sfxVolume,
+      hud.musicVolume,
+      hud.isMuted,
+      hud.isMusicMuted,
+      qualityTier,
+      accessibility,
+    ]
+  );
+
+  const offlineSaveStateRef = useRef<OfflineSaveState>(currentOfflineSaveState);
+  offlineSaveStateRef.current = currentOfflineSaveState;
+
+  // Hydrate from dual-write localStorage + IndexedDB on boot and attach background/pause flush listeners
+  useEffect(() => {
+    let cancelled = false;
+    const detachLifecycle = offlineSaveManager.attachLifecycleListeners(() => offlineSaveStateRef.current);
+
+    void offlineSaveManager.initialize(offlineSaveStateRef.current).then(({ state, deviceId, loadedFromStorage }) => {
+      if (cancelled) return;
+      setOfflineDeviceId(deviceId);
+      if (loadedFromStorage) {
+        setRpg(state.rpg);
+        setUnlockedServants(state.unlockedServants);
+        setServantClass(state.selectedServantClass);
+        setElement(state.selectedElement);
+        setBestScore(state.bestScore);
+        setBestWave(state.bestWave);
+        setDefeatedBosses(state.defeatedBosses);
+        setQualityTier(state.graphicsSettings.qualityTier);
+        setAccessibility({
+          shakeStrength: state.graphicsSettings.shakeStrength,
+          reducedMotion: state.graphicsSettings.reducedMotion,
+          bloomStrength: state.graphicsSettings.bloomStrength,
+          bloomRadius: state.graphicsSettings.bloomRadius,
+        });
+        engineRef.current?.setQualityTier(state.graphicsSettings.qualityTier);
+        engineRef.current?.setSfxVolume(state.audioSettings.isMuted ? 0 : state.audioSettings.sfxVolume);
+        engineRef.current?.setMusicVolume(state.audioSettings.isMusicMuted ? 0 : state.audioSettings.musicVolume);
+      }
+      offlineHydratedRef.current = true;
     });
-  }, [rpg, bestScore, bestWave, accessibility]);
+
+    return () => {
+      cancelled = true;
+      detachLifecycle();
+    };
+  }, []);
+
+  // Auto-save offline (localStorage + IndexedDB + live APO1 recovery string) on player state or settings updates
+  useEffect(() => {
+    if (!offlineHydratedRef.current) return;
+    offlineSaveManager.scheduleAutoSave(currentOfflineSaveState);
+  }, [currentOfflineSaveState]);
 
   useEffect(() => {
     if (hud.score > bestScore) setBestScore(hud.score);
@@ -957,6 +1048,13 @@ function GameViewport() {
             mpClientRef.current?.sendPvpAction(a.matchId, a.kind, a.facingX, a.facingZ, a.chainIdx);
           },
           onKill: (info) => {
+            if (info?.isBoss) {
+              const bossKey = `wave_${prevWaveRef.current}_boss`;
+              setDefeatedBosses((prev) => ({
+                ...prev,
+                [bossKey]: (prev[bossKey] ?? 0) + 1,
+              }));
+            }
             setRpg((prev) => {
               const { next: afterLoot, toast } = rollKillLoot(prev, Boolean(info?.isBoss), Boolean(info?.isElite));
               if (toast) {
@@ -1209,16 +1307,74 @@ function GameViewport() {
 
   const handleResetSave = () => {
     const fresh = resetSavedProfile();
+    void offlineSaveManager.resetAllData();
     setRpg(fresh.rpg);
+    setUnlockedServants([...ALL_SERVANT_CLASSES]);
+    setServantClass('saber');
+    setElement('pyro');
     setBestScore(fresh.bestScore);
     setBestWave(fresh.bestWave);
+    setDefeatedBosses({});
+    setQualityTier('high');
     setAccessibility({
       shakeStrength: fresh.shakeStrength,
       reducedMotion: fresh.reducedMotion,
       bloomStrength: fresh.bloomStrength,
       bloomRadius: fresh.bloomRadius,
     });
+    engineRef.current?.setQualityTier('high');
+    engineRef.current?.setSfxVolume(1);
+    engineRef.current?.setMusicVolume(1);
   };
+
+  const handleOfflineStateRestored = useCallback((summary: RestoredSummary) => {
+    const restored = summary.state;
+    setRpg(restored.rpg);
+    setUnlockedServants(restored.unlockedServants);
+    setServantClass(restored.selectedServantClass);
+    setElement(restored.selectedElement);
+    setBestScore(restored.bestScore);
+    setBestWave(restored.bestWave);
+    setDefeatedBosses(restored.defeatedBosses);
+    setQualityTier(restored.graphicsSettings.qualityTier);
+    setAccessibility({
+      shakeStrength: restored.graphicsSettings.shakeStrength,
+      reducedMotion: restored.graphicsSettings.reducedMotion,
+      bloomStrength: restored.graphicsSettings.bloomStrength,
+      bloomRadius: restored.graphicsSettings.bloomRadius,
+    });
+
+    // Sync Three.js engine immediately without requiring a full page reload
+    engineRef.current?.setQualityTier(restored.graphicsSettings.qualityTier);
+    engineRef.current?.setSfxVolume(
+      restored.audioSettings.isMuted ? 0 : restored.audioSettings.sfxVolume
+    );
+    engineRef.current?.setMusicVolume(
+      restored.audioSettings.isMusicMuted ? 0 : restored.audioSettings.musicVolume
+    );
+    engineRef.current?.setEquippedRunes(restored.rpg.equippedRunes);
+    engineRef.current?.setSavedResources(
+      restored.rpg.bankedExp,
+      restored.rpg.apoShards,
+      restored.rpg.radiantShards
+    );
+    engineRef.current?.previewLoadout(
+      { servantClass: restored.selectedServantClass, element: restored.selectedElement },
+      true
+    );
+
+    const toastId = allocToastId();
+    const restoredToast: LootToastItem = {
+      id: toastId,
+      name: `Save Restored · Lv.${summary.restoredLevel} (${summary.servantCount} Servants)`,
+      subtitle: `Wave ${summary.bestWave} · Offline backup loaded`,
+      rarity: 5,
+    };
+    setLootToasts((cur) => [...cur.slice(-3), restoredToast]);
+    window.setTimeout(() => {
+      setLootToasts((cur) => cur.filter((x) => x.id !== toastId));
+    }, 4500);
+  }, []);
 
   const handleJoystickMove = useCallback((nx: number, ny: number) => {
     engineRef.current?.setJoystick(nx, ny);
@@ -1844,6 +2000,8 @@ function GameViewport() {
           bestScore={bestScore}
           bestWave={bestWave}
           onResetSave={handleResetSave}
+          offlineSaveState={currentOfflineSaveState}
+          onOfflineStateRestored={handleOfflineStateRestored}
           onDragRotate={(dx) => engineRef.current?.rotateCharacterMenu(dx)}
           userDisplayName={userDisplayName}
           cloudSyncStatus={cloudSyncStatus}

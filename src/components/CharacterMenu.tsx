@@ -54,8 +54,10 @@ import {
   weaponSub,
 } from '../game/rpg';
 import { BURSTS, SKILLS } from '../game/skills';
+import { OfflineSaveState, RestoredSummary } from '../save/saveTypes';
 import { ClassEmblem, ElementEmblem } from './GameEmblems';
 import { ItemArtwork } from './ItemArtwork';
+import { OfflineRecoveryPanel } from './OfflineRecoveryPanel';
 
 export type MenuTab = 'character' | 'bag' | 'runes' | 'skills' | 'settings';
 
@@ -75,6 +77,8 @@ interface Props {
   bestScore: number;
   bestWave: number;
   onResetSave: () => void;
+  offlineSaveState: OfflineSaveState;
+  onOfflineStateRestored: (summary: RestoredSummary) => void;
   onDragRotate?: (dx: number) => void;
   userDisplayName: string | null;
   cloudSyncStatus: 'idle' | 'syncing' | 'synced' | 'error';
@@ -123,6 +127,8 @@ export const CharacterMenu: React.FC<Props> = ({
   bestScore,
   bestWave,
   onResetSave,
+  offlineSaveState,
+  onOfflineStateRestored,
   onDragRotate,
   userDisplayName,
   cloudSyncStatus,
@@ -977,6 +983,12 @@ export const CharacterMenu: React.FC<Props> = ({
 
           {tab === 'settings' && (
             <div className="space-y-4">
+              {/* 100% Offline Auto-Save & Encrypted Save-String Recovery */}
+              <OfflineRecoveryPanel
+                currentState={offlineSaveState}
+                onStateRestored={onOfflineStateRestored}
+              />
+
               {/* Cloud Account Card */}
               <div className="rounded-xl border border-sky-500/35 bg-stone-900/90 p-3.5">
                 <div className="flex items-center justify-between gap-2">
