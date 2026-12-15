@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { ResponsiveGrid } from './ResponsiveGrid';
 import {
   Award,
   CheckCircle2,
@@ -88,7 +89,7 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
       onPointerDown={(e) => e.stopPropagation()}
       className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/82 modal-safe-inset"
     >
-      <div className="flex max-h-[88dvh] w-[min(90vw,52rem)] flex-col overflow-hidden rounded-2xl border border-amber-400/35 bg-stone-950/96 text-stone-100 shadow-2xl">
+      <div className="apk-glass-panel flex max-h-[88dvh] w-[min(90vw,52rem)] flex-col overflow-hidden rounded-2xl border border-amber-400/35 text-stone-100 shadow-2xl">
         {/* Compact Sticky Header */}
         <div className="flex items-center justify-between gap-2 border-b border-stone-800 px-[clamp(10px,2.4%,20px)] py-[clamp(5px,1.3dvh,8px)]">
           <div className="flex min-w-0 items-center gap-2">
@@ -257,7 +258,7 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
               </div>
 
               {/* 3 Wave-Scoped Contract Offers */}
-              <div className="grid gap-2.5 sm:grid-cols-3">
+              <ResponsiveGrid className="!grid-cols-1 sm:!grid-cols-3">
                 {waveCommissions.map((def) => {
                   const isActive = activeBounty?.def.id === def.id;
                   const lockedCompleted = Boolean(activeBounty?.completed && activeBounty.def.waveNumber === currentWave);
@@ -323,7 +324,7 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
                     </div>
                   );
                 })}
-              </div>
+              </ResponsiveGrid>
             </div>
           )}
 

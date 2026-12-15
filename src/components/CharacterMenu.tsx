@@ -58,8 +58,10 @@ import { OfflineSaveState, RestoredSummary } from '../save/saveTypes';
 import { ClassEmblem, ElementEmblem } from './GameEmblems';
 import { ItemArtwork } from './ItemArtwork';
 import { OfflineRecoveryPanel } from './OfflineRecoveryPanel';
+import { FadeTransition } from './Transitions';
 
-export type MenuTab = 'character' | 'bag' | 'runes' | 'skills' | 'settings';
+export type { MenuTab, CharacterMenuProps } from './CharacterMenu.types';
+import type { MenuTab } from './CharacterMenu.types';
 
 interface Props {
   tab: MenuTab;
@@ -176,6 +178,7 @@ export const CharacterMenu: React.FC<Props> = ({
   ];
 
   return (
+    <FadeTransition show className="contents">
     <div className="pointer-events-none fixed inset-0 z-50 flex select-none items-center justify-between modal-safe-inset">
       {/* Top-Left Floating Element / Class Header */}
       <div
@@ -291,7 +294,7 @@ export const CharacterMenu: React.FC<Props> = ({
       {/* Right Floating Compact Panel (46% width band) */}
       <div
         onPointerDown={(e) => e.stopPropagation()}
-        className="pointer-events-auto z-40 mt-[clamp(36px,10dvh,48px)] flex max-h-[82dvh] w-[clamp(240px,46vw,440px)] flex-col overflow-hidden rounded-2xl border bg-stone-950/94 text-stone-100 shadow-2xl"
+        className="apk-glass-panel pointer-events-auto z-40 mt-[clamp(36px,10dvh,48px)] flex max-h-[82dvh] w-[clamp(240px,46vw,440px)] flex-col overflow-hidden rounded-2xl border text-stone-100 shadow-2xl"
         style={{ borderColor: `${el.color}66` }}
       >
         {!inLobby && (tab === 'bag' || tab === 'runes') && (
@@ -1130,5 +1133,6 @@ export const CharacterMenu: React.FC<Props> = ({
         </div>
       </div>
     </div>
+    </FadeTransition>
   );
 };

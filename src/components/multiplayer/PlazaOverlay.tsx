@@ -806,7 +806,7 @@ export const PlazaOverlay: React.FC<Props> = ({
       {/* Player Interaction Menu Modal (3D click OR Player List tap) */}
       {selectedPlayer && (
         <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/55 modal-safe-inset">
-          <div className="max-h-[88dvh] w-[min(86vw,380px)] overflow-y-auto rounded-xl border border-slate-700 bg-slate-950 p-[clamp(10px,2.8dvh,16px)] shadow-2xl">
+          <div className="apk-glass-panel max-h-[88dvh] w-[min(86vw,380px)] overflow-y-auto rounded-xl border p-[clamp(10px,2.8dvh,16px)] shadow-2xl">
             <div className="flex items-start justify-between border-b border-slate-800 pb-3">
               <div>
                 <h3 className="text-base font-black text-white">{selectedPlayer.username}</h3>
