@@ -81,11 +81,11 @@ export const CLASSES: Record<ServantClass, ClassDef> = {
   },
   caster: {
     id: 'caster', name: 'Caster', role: 'Elemental Mage',
-    description: 'Summons explosive elemental orbs and massive AoE novas.',
+    description: 'Summons auto-targeting elemental orbs and massive AoE novas.',
     weaponName: 'Crystal Gem Staff',
-    playstyle: 'Launches glowing elemental projectile orbs that detonate in AoE on impact.',
-    traits: ['Fires explosive elemental orbs', '+60% elemental potency', '-20% HP'],
-    mods: M({ hp: 0.8, range: 1.25, damage: 0.9 }), elementPotency: 1.6,
+    playstyle: 'Launches glowing elemental projectile orbs that auto-target random enemies and detonate on impact.',
+    traits: ['Orbs auto-target random enemies', '+60% elemental potency', '-50% base power, -20% HP'],
+    mods: M({ hp: 0.8, range: 1.25, damage: 0.45 }), elementPotency: 1.6,
   },
   assassin: {
     id: 'assassin', name: 'Assassin', role: 'Critical Striker',
@@ -262,10 +262,10 @@ export const PERK_DEFINITIONS: Record<string, PerkDef> = {
     id: 'plaza_magnet',
     name: 'Sanctuary Magnet',
     category: 'utility',
-    description: '+8m EXP crystal & item attraction radius',
+    description: '+24m EXP crystal & item attraction radius',
     icon: 'Compass',
     maxRank: 3,
-    statBonus: (r) => ({ magnetRadius: 4 + r * 8 }),
+    statBonus: (r) => ({ magnetRadius: 12 + r * 24 }),
   },
   concussive_finisher: {
     id: 'concussive_finisher',
@@ -311,7 +311,7 @@ export function combineMods(l: Loadout, perkRanks?: Record<string, number>): Sta
   let critMultBonus = 0;
   let elementPotencyBonus = 0;
   let killHealBonus = 0;
-  let magnetRadius = 4.5;
+  let magnetRadius = 13.5;
   let shockwaveFinisher = false;
 
   if (perkRanks) {

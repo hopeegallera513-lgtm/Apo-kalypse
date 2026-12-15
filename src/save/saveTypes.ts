@@ -39,6 +39,7 @@ export interface SaveGraphicsSettings {
   reducedMotion: boolean;
   bloomStrength: number;
   bloomRadius: number;
+  safeZoneThirdPerson?: boolean;
 }
 
 export interface OfflineSaveState extends SavedProfile {
@@ -59,12 +60,15 @@ export interface OfflineSaveState extends SavedProfile {
   audioSettings: SaveAudioSettings;
   /** Graphics quality & camera/accessibility settings. */
   graphicsSettings: SaveGraphicsSettings;
+  /** Current active or next playable wave progress. */
+  currentWave: number;
 }
 
 export interface RestoredSummary {
   restoredLevel: number;
   servantCount: number;
   bestWave: number;
+  currentWave: number;
   lastUpdated: string;
   migratedFromVersion?: number;
   state: OfflineSaveState;
@@ -91,6 +95,7 @@ export function createDefaultGraphicsSettings(): SaveGraphicsSettings {
     reducedMotion: false,
     bloomStrength: 0,
     bloomRadius: 2.0,
+    safeZoneThirdPerson: true,
   };
 }
 
@@ -107,6 +112,7 @@ export function createDefaultOfflineSaveState(deviceId = ''): OfflineSaveState {
     selectedElement: 'pyro',
     bestScore: 0,
     bestWave: 1,
+    currentWave: 1,
     defeatedBosses: {},
     audioSettings: createDefaultAudioSettings(),
     graphicsSettings: graphics,
@@ -114,6 +120,7 @@ export function createDefaultOfflineSaveState(deviceId = ''): OfflineSaveState {
     reducedMotion: graphics.reducedMotion,
     bloomStrength: graphics.bloomStrength,
     bloomRadius: graphics.bloomRadius,
+    safeZoneThirdPerson: graphics.safeZoneThirdPerson ?? true,
   };
 }
 
@@ -223,6 +230,10 @@ export function validateAndMigrateSave(raw: unknown, fallbackDeviceId = ''): Mig
   const reducedMotion = Boolean(rawGraphics.reducedMotion ?? record.reducedMotion ?? false);
   const bloomStrength = clamp(rawGraphics.bloomStrength ?? record.bloomStrength, 0, 2, 0);
   const bloomRadius = clamp(rawGraphics.bloomRadius ?? record.bloomRadius, 0.1, 2, 2.0);
+  const safeZoneThirdPerson =
+    typeof (rawGraphics.safeZoneThirdPerson ?? record.safeZoneThirdPerson) === 'boolean'
+      ? Boolean(rawGraphics.safeZoneThirdPerson ?? record.safeZoneThirdPerson)
+      : true;
   const qualityTier: QualityTier = isQualityTier(rawGraphics.qualityTier) ? rawGraphics.qualityTier : 'high';
 
   const rawAudio =
@@ -247,8 +258,13 @@ export function validateAndMigrateSave(raw: unknown, fallbackDeviceId = ''): Mig
     1,
     Math.floor(clamp(record.bestWave, 1, Number.MAX_SAFE_INTEGER, rpg.highestWave || 1))
   );
+  const currentWave = Math.max(
+    1,
+    Math.floor(clamp(record.currentWave ?? rpg.currentWave, 1, Number.MAX_SAFE_INTEGER, rpg.currentWave || 1))
+  );
   const syncedRpg: RpgState = {
     ...rpg,
+    currentWave,
     highestWave: Math.max(rpg.highestWave || 1, bestWave),
   };
 
@@ -268,6 +284,7 @@ export function validateAndMigrateSave(raw: unknown, fallbackDeviceId = ''): Mig
     selectedElement,
     bestScore,
     bestWave,
+    currentWave,
     defeatedBosses: sanitizeDefeatedBosses(record.defeatedBosses),
     audioSettings,
     graphicsSettings: {
@@ -276,11 +293,13 @@ export function validateAndMigrateSave(raw: unknown, fallbackDeviceId = ''): Mig
       reducedMotion,
       bloomStrength,
       bloomRadius,
+      safeZoneThirdPerson,
     },
     shakeStrength,
     reducedMotion,
     bloomStrength,
     bloomRadius,
+    safeZoneThirdPerson,
   };
 
   return { state, migratedFromVersion };
@@ -299,6 +318,7 @@ export function buildRestoredSummary(
     restoredLevel,
     servantCount: state.unlockedServants.length,
     bestWave: state.bestWave,
+    currentWave: state.currentWave,
     lastUpdated: state.lastUpdated,
     migratedFromVersion,
     state,

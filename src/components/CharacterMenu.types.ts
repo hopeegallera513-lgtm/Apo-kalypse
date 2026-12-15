@@ -8,8 +8,12 @@ import type { ReactNode } from 'react';
  */
 export type MenuTab =
   | 'character'
-  | 'inventory'
+  | 'weapon'
+  | 'artifacts'
+  | 'runes'
   | 'skills'
+  | 'items'
+  | 'inventory'
   | 'loadout'
   | 'settings'
   | 'map'

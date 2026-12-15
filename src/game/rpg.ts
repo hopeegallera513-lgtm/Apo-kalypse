@@ -450,7 +450,7 @@ export function generateDailyQuests(): DailyQuestProgress[] {
       target: 4,
       progress: 1, // Endowed Progress head-start
       endowedStart: 1,
-      rewardApoShards: 4,
+      rewardApoShards: 2,
       rewardCores: 2,
       rewardMasteryXp: 70,
       claimed: false,
@@ -462,7 +462,7 @@ export function generateDailyQuests(): DailyQuestProgress[] {
       target: 30,
       progress: 5, // Endowed Progress head-start
       endowedStart: 5,
-      rewardApoShards: 3,
+      rewardApoShards: 2,
       rewardCores: 2,
       rewardMasteryXp: 55,
       claimed: false,
@@ -473,7 +473,7 @@ export function generateDailyQuests(): DailyQuestProgress[] {
       metric: 'dodges',
       target: 3,
       progress: 0,
-      rewardApoShards: 3,
+      rewardApoShards: 2,
       rewardCores: 2,
       rewardMasteryXp: 60,
       claimed: false,
@@ -484,7 +484,7 @@ export function generateDailyQuests(): DailyQuestProgress[] {
       metric: 'fountain',
       target: 1,
       progress: 0,
-      rewardApoShards: 3,
+      rewardApoShards: 2,
       rewardCores: 2,
       rewardMasteryXp: 55,
       claimed: false,
@@ -493,10 +493,11 @@ export function generateDailyQuests(): DailyQuestProgress[] {
 }
 
 export interface RpgState {
-  charLevel: number; // kept for legacy display & save compat
+  charLevel: number; // character level persisted & used for skill points
   bankedExp: number;
   apoShards: number;
   radiantShards: number;
+  currentWave: number;
   highestWave: number;
   totalKills: number;
   bountiesCompleted: number;
@@ -559,9 +560,10 @@ export function createInitialRpg(): RpgState {
 
   return {
     charLevel: 1,
-    bankedExp: 60,
+    bankedExp: 0,
     apoShards: 2,
     radiantShards: 0,
+    currentWave: 1,
     highestWave: 1,
     totalKills: 0,
     bountiesCompleted: 0,
@@ -1165,16 +1167,16 @@ export function rollMysteryCache(
     return {
       next: {
         ...rpg,
-        apoShards: rpg.apoShards + 3,
+        apoShards: rpg.apoShards + 2,
         materials: { ...rpg.materials, reforgeCore: rpg.materials.reforgeCore + 1 },
         updatedAtMs: Date.now(),
       },
-      rewardLabel: '+3 Apo Shards & +1 Reforge Core',
+      rewardLabel: '+2 Apo Shards & +1 Reforge Core',
       toast: {
         id: nextToastId++,
         name: 'Shard Jackpot Cache',
         rarity: 5,
-        subtitle: `${sourceTitle} · +3 Apo Shards & +1 Core`,
+        subtitle: `${sourceTitle} · +2 Apo Shards & +1 Core`,
       },
     };
   }
@@ -1216,7 +1218,7 @@ export function claimDailyChest(
   if (tier === 2) {
     let next: RpgState = {
       ...rpg,
-      apoShards: rpg.apoShards + 3,
+      apoShards: rpg.apoShards + 2,
       materials: { ...rpg.materials, reforgeCore: rpg.materials.reforgeCore + 2 },
       achievements: { ...rpg.achievements, [key]: { progress: 2, claimed: true } },
     };
@@ -1228,7 +1230,7 @@ export function claimDailyChest(
         id: nextToastId++,
         name: 'Halfway Supply Chest',
         rarity: 4,
-        subtitle: '+3 Apo Shards · +2 Cores · +65 MXP',
+        subtitle: '+2 Apo Shards · +2 Cores · +65 MXP',
       },
     };
   }
@@ -1236,7 +1238,7 @@ export function claimDailyChest(
   let next: RpgState = {
     ...rpg,
     radiantShards: rpg.radiantShards + 1,
-    materials: { ...rpg.materials, awakeningShard: rpg.materials.awakeningShard + 2 },
+    materials: { ...rpg.materials, awakeningShard: rpg.materials.awakeningShard + 1 },
     achievements: { ...rpg.achievements, [key]: { progress: 4, claimed: true } },
   };
   next = addMasteryXp(next, 120);
@@ -1500,10 +1502,12 @@ export interface SavedProfile {
   rpg: RpgState;
   bestScore: number;
   bestWave: number;
+  currentWave?: number;
   shakeStrength: number;
   reducedMotion: boolean;
   bloomStrength: number;
   bloomRadius: number;
+  safeZoneThirdPerson?: boolean;
 }
 
 const SAVE_STORAGE_KEY = 'apokalypse_save_v1';
@@ -1517,10 +1521,14 @@ export function mergeRpgWithDefaults(partial?: Partial<RpgState>): RpgState {
     ...init.weapons.filter((w) => !existingWIds.has(w.id)),
   ];
   const mergedAch = { ...init.achievements, ...(partial.achievements ?? {}) };
+  const defaultDailyMap = new Map(init.dailyQuests.map((q) => [q.id, q]));
   const hasNewDailies =
     Array.isArray(partial.dailyQuests) && partial.dailyQuests.some((q) => q.id === 'dq_commissions');
   const migratedDailies = hasNewDailies
-    ? (partial.dailyQuests as DailyQuestProgress[])
+    ? (partial.dailyQuests as DailyQuestProgress[]).map((q) => {
+        const def = defaultDailyMap.get(q.id);
+        return def ? { ...q, rewardApoShards: def.rewardApoShards } : q;
+      })
     : init.dailyQuests.map((q) => {
         const legacy = (partial.dailyQuests ?? []).find((old) => old.metric === q.metric);
         return legacy
@@ -1551,9 +1559,23 @@ export function mergeRpgWithDefaults(partial?: Partial<RpgState>): RpgState {
       ? Math.max(0, Math.floor(embeddedProgress))
       : 0;
 
+  const resolvedCharLevel =
+    typeof partial.charLevel === 'number' && Number.isFinite(partial.charLevel)
+      ? Math.max(1, Math.min(MAX_CHAR_LEVEL, Math.floor(partial.charLevel)))
+      : init.charLevel;
+  const resolvedCurrentWave =
+    typeof partial.currentWave === 'number' && Number.isFinite(partial.currentWave)
+      ? Math.max(1, Math.floor(partial.currentWave))
+      : init.currentWave;
+  const resolvedUnlockedSkills = Array.isArray(partial.unlockedSkills)
+    ? Array.from(new Set(partial.unlockedSkills.filter((id): id is string => typeof id === 'string')))
+    : init.unlockedSkills;
+
   let merged = refreshDailyQuestsIfNeeded({
     ...init,
     ...partial,
+    charLevel: resolvedCharLevel,
+    currentWave: resolvedCurrentWave,
     materials: { ...init.materials, ...(partial.materials ?? {}) },
     fountainRanks: rawRanks,
     fountainStatueLevel: resolvedStatueLv,
@@ -1562,6 +1584,7 @@ export function mergeRpgWithDefaults(partial?: Partial<RpgState>): RpgState {
     artifacts: Array.isArray(partial.artifacts) ? partial.artifacts : init.artifacts,
     equippedArtifacts: { ...init.equippedArtifacts, ...(partial.equippedArtifacts ?? {}) },
     unlockedRunes: Array.isArray(partial.unlockedRunes) ? Array.from(new Set([...init.unlockedRunes, ...partial.unlockedRunes])) : init.unlockedRunes,
+    unlockedSkills: resolvedUnlockedSkills,
     equippedRunes: { ...init.equippedRunes, ...(partial.equippedRunes ?? {}) },
     presets: Array.isArray(partial.presets) && partial.presets.length > 0 ? partial.presets : init.presets,
     dailyQuests: migratedDailies,
@@ -1627,10 +1650,12 @@ export function loadSavedProfile(): SavedProfile {
     rpg: createInitialRpg(),
     bestScore: 0,
     bestWave: 1,
+    currentWave: 1,
     shakeStrength: 1,
     reducedMotion: false,
     bloomStrength: 0,
     bloomRadius: 2.0,
+    safeZoneThirdPerson: true,
   };
   if (typeof window === 'undefined') return fallback;
   try {
@@ -1638,15 +1663,23 @@ export function loadSavedProfile(): SavedProfile {
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<SavedProfile>;
     if (!parsed || typeof parsed !== 'object' || !parsed.rpg) return fallback;
+    const mergedRpg = mergeRpgWithDefaults(parsed.rpg);
+    const currentWave =
+      typeof parsed.currentWave === 'number' && Number.isFinite(parsed.currentWave)
+        ? Math.max(1, Math.floor(parsed.currentWave))
+        : mergedRpg.currentWave;
+    mergedRpg.currentWave = currentWave;
     return {
       version: 1,
-      rpg: mergeRpgWithDefaults(parsed.rpg),
+      rpg: mergedRpg,
       bestScore: typeof parsed.bestScore === 'number' ? parsed.bestScore : 0,
       bestWave: typeof parsed.bestWave === 'number' ? parsed.bestWave : 1,
+      currentWave,
       shakeStrength: typeof parsed.shakeStrength === 'number' ? Math.max(0, Math.min(1, parsed.shakeStrength)) : 1,
       reducedMotion: Boolean(parsed.reducedMotion),
       bloomStrength: typeof parsed.bloomStrength === 'number' ? Math.max(0, Math.min(2, parsed.bloomStrength)) : 0,
       bloomRadius: typeof parsed.bloomRadius === 'number' ? Math.max(0.1, Math.min(2, parsed.bloomRadius)) : 2.0,
+      safeZoneThirdPerson: typeof parsed.safeZoneThirdPerson === 'boolean' ? parsed.safeZoneThirdPerson : true,
     };
   } catch {
     return fallback;
@@ -1675,10 +1708,12 @@ export function resetSavedProfile(): SavedProfile {
     rpg: createInitialRpg(),
     bestScore: 0,
     bestWave: 1,
+    currentWave: 1,
     shakeStrength: 1,
     reducedMotion: false,
     bloomStrength: 0,
     bloomRadius: 2.0,
+    safeZoneThirdPerson: true,
   };
 }
 

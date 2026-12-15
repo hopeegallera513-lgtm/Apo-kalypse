@@ -259,14 +259,17 @@ export function buildStepExpOrbsBody(
     // if (dist < mag_radius)
     OP.lGet, 12, OP.lGet, 4, OP.fLt,
     OP.if, VOID,
-    // speed = max(8.0, (mag_radius - dist) * 3.5 + 7.0)
-    // step = (speed * dt) / max(0.1, dist)
-    ...fc(8.0),
-    OP.lGet, 4, OP.lGet, 12, OP.fSub, ...fc(3.5), OP.fMul, ...fc(7.0), OP.fAdd,
+    // speed = max(24.0, (mag_radius - dist) * 10.5 + 21.0)
+    // step = min(1.0, (speed * dt) / max(0.1, dist))
+    ...fc(24.0),
+    OP.lGet, 4, OP.lGet, 12, OP.fSub, ...fc(10.5), OP.fMul, ...fc(21.0), OP.fAdd,
     OP.fMax,
     OP.lGet, 1, OP.fMul,
     ...fc(0.1), OP.lGet, 12, OP.fMax,
-    OP.fDiv, OP.lSet, 13,
+    OP.fDiv,
+    ...fc(1.0),
+    OP.fMin,
+    OP.lSet, 13,
 
     OP.lGet, 7,
     OP.lGet, 7, ...memOp(OP.fLoad, OFF_ORB_X), OP.lGet, 10, OP.lGet, 13, OP.fMul, OP.fAdd,
@@ -568,8 +571,8 @@ export function stepExpOrbsFallback(
     const dist = Math.hypot(dx, dz);
 
     if (dist < magRadius) {
-      const speed = Math.max(8, (magRadius - dist) * 3.5 + 7);
-      const step = (speed * dt) / Math.max(0.1, dist);
+      const speed = Math.max(24, (magRadius - dist) * 10.5 + 21);
+      const step = Math.min(1, (speed * dt) / Math.max(0.1, dist));
       v.orbX[i] += dx * step;
       v.orbZ[i] += dz * step;
     }

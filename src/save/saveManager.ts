@@ -124,10 +124,15 @@ class OfflineSaveManager {
    * Attaches background/pause lifecycle listeners that immediately flush the
    * latest state to both localStorage and IndexedDB.
    */
-  public attachLifecycleListeners(getStateSnapshot: () => OfflineSaveState): () => void {
+  public attachLifecycleListeners(
+    getStateSnapshot: () => OfflineSaveState | null,
+    onLifecycleFlush?: (reason: string, state: OfflineSaveState) => void
+  ): () => void {
     this.lifecycleCleanup?.();
-    this.lifecycleCleanup = registerBackgroundSaveListeners(async () => {
+    this.lifecycleCleanup = registerBackgroundSaveListeners(async (reason) => {
       const state = getStateSnapshot();
+      if (!state) return;
+      onLifecycleFlush?.(reason, state);
       await this.saveNow(state);
     });
     return () => {
@@ -182,6 +187,7 @@ class OfflineSaveManager {
       reducedMotion: state.graphicsSettings.reducedMotion,
       bloomStrength: state.graphicsSettings.bloomStrength,
       bloomRadius: state.graphicsSettings.bloomRadius,
+      safeZoneThirdPerson: state.graphicsSettings.safeZoneThirdPerson ?? true,
     };
   }
 
@@ -193,8 +199,10 @@ class OfflineSaveManager {
         ...state,
         deviceId: state.deviceId || deviceId,
       };
+      // Write raw state to IndexedDB first so OS suspension never drops progress
+      await saveDual(finalState);
       const recoveryString = await encodeSaveString(finalState);
-      await saveDual(finalState, recoveryString);
+      await saveRecoveryStringDual(recoveryString);
       this.latestState = finalState;
       this.latestRecoveryString = recoveryString;
       this.emitSnapshot();

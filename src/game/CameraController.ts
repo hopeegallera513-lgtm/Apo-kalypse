@@ -20,6 +20,7 @@ export interface CameraUpdateParams {
   titleHeroTarget: { x: number; y: number; z: number };
   titleHeroCamBlend: number;
   characterFocus: boolean;
+  menuTab?: string | null;
   menuOrbitBlend: number;
   menuOrbitAngle: number;
   startCameraPullTimer: number;
@@ -144,6 +145,21 @@ export class CameraController {
     const { dt, elapsed, phase } = params;
     let startCameraPullTimer = params.startCameraPullTimer;
 
+    // Tab-specific portrait framing (zoom & chest/eye look height) for Character Menu
+    const menuTab = params.menuTab;
+    let portraitZoom = 7.4;
+    let portraitLookY = 1.15;
+    if (menuTab === 'bag' || menuTab === 'weapon') {
+      portraitZoom = 8.9;
+      portraitLookY = 1.28;
+    } else if (menuTab === 'artifacts' || menuTab === 'runes') {
+      portraitZoom = 10.6;
+      portraitLookY = 1.48;
+    } else if (menuTab === 'skills' || menuTab === 'settings' || menuTab === 'items') {
+      portraitZoom = 7.6;
+      portraitLookY = 1.18;
+    }
+
     if (phase === 'title') {
       const heroMode = params.titleViewMode === 'hero';
       const targetTitleZoom = heroMode
@@ -155,8 +171,9 @@ export class CameraController {
         this.camera.updateProjectionMatrix();
       }
     } else if (params.characterFocus || params.menuOrbitBlend > 0.002) {
-      const targetMenuZoom = params.characterFocus ? 3.15 : this.baseZoom;
-      const nextMenuZoom = THREE.MathUtils.damp(this.camera.zoom, targetMenuZoom, 8.0, dt);
+      const targetMenuZoom = params.characterFocus ? portraitZoom : this.baseZoom;
+      const zoomLambda = this.reducedMotion ? 30 : 8.5;
+      const nextMenuZoom = THREE.MathUtils.damp(this.camera.zoom, targetMenuZoom, zoomLambda, dt);
       if (Math.abs(this.camera.zoom - nextMenuZoom) > 0.0005) {
         this.camera.zoom = nextMenuZoom;
         this.camera.updateProjectionMatrix();
@@ -192,6 +209,14 @@ export class CameraController {
       }
     }
 
+    // Static front-facing portrait basis (no continuous orbit/rotation around character)
+    const frontYaw = params.playerRotationY;
+    const fwdX = Math.sin(frontYaw);
+    const fwdZ = Math.cos(frontYaw);
+    // Horizontal screen-right vector when looking from character.position + fwd*dist toward character
+    const camRightX = fwdZ;
+    const camRightZ = -fwdX;
+
     if (phase === 'title') {
       if (params.titleViewMode === 'hero') {
         this.desiredTarget.set(
@@ -208,12 +233,15 @@ export class CameraController {
       }
       dampVector3(this.target, this.desiredTarget, 8.5, dt);
     } else if (params.characterFocus) {
+      // Shift lookAt slightly right in screen space so hero stands cleanly between left tabs & right panel
+      const visibleWorldW = (this.camera.right - this.camera.left) / Math.max(0.5, this.camera.zoom);
+      const rightOffset = visibleWorldW * 0.115;
       this.desiredTarget.set(
-        params.playerPosition.x,
-        params.playerPosition.y + 1.15,
-        params.playerPosition.z
+        params.playerPosition.x + camRightX * rightOffset,
+        params.playerPosition.y + portraitLookY,
+        params.playerPosition.z + camRightZ * rightOffset
       );
-      dampVector3(this.target, this.desiredTarget, 8.5, dt);
+      dampVector3(this.target, this.desiredTarget, this.reducedMotion ? 30 : 8.5, dt);
     } else {
       // Exponential smoothed velocity + locked-target look-ahead (camera-systems Pattern 2 & 3)
       if (this.reducedMotion || params.playerDashing) {
@@ -233,13 +261,13 @@ export class CameraController {
     }
 
     if (params.menuOrbitBlend > 0.001 && phase !== 'title') {
-      const horizDist = Math.hypot(this.isoOffset.x, this.isoOffset.z);
-      const frontAngle = params.playerRotationY + params.menuOrbitAngle;
-      const orbX = Math.sin(frontAngle) * horizDist * 0.82;
-      const orbZ = Math.cos(frontAngle) * horizDist * 0.82;
-      const orbY = this.isoOffset.y * 0.42;
+      // Static front-facing portrait offset at chest/eye height (gentle downward portrait pitch)
+      const portraitHorizDist = 11.5;
+      const portraitOffsetY = 1.85;
+      const orbX = fwdX * portraitHorizDist;
+      const orbZ = fwdZ * portraitHorizDist;
       const ox = THREE.MathUtils.lerp(this.isoOffset.x, orbX, params.menuOrbitBlend);
-      const oy = THREE.MathUtils.lerp(this.isoOffset.y, orbY, params.menuOrbitBlend);
+      const oy = THREE.MathUtils.lerp(this.isoOffset.y, portraitOffsetY, params.menuOrbitBlend);
       const oz = THREE.MathUtils.lerp(this.isoOffset.z, orbZ, params.menuOrbitBlend);
       this.camera.position.set(this.target.x + ox, this.target.y + oy, this.target.z + oz);
     } else {

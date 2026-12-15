@@ -1,34 +1,29 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
-  Backpack,
-  ChevronDown,
-  ChevronUp,
-  Compass,
-  Crosshair,
-  DoorOpen,
-  Droplets,
-  Music,
-  Navigation,
-  Pause,
-  Play,
-  RotateCcw,
-  Settings,
-  ShieldCheck,
-  Skull,
-  Sparkles,
-  Swords,
-  Users,
-  Volume2,
-  VolumeX,
-  ZoomIn,
-} from 'lucide-react';
+  BountyCompassIcon,
+  CameraIsometricIcon,
+  CameraThirdPersonIcon,
+  CombatSwordsIcon,
+  DangerSkullIcon,
+  FountainChaliceIcon,
+  GearPackIcon,
+  HeroesBannerIcon,
+  LockOnReticleIcon,
+  MusicHarpIcon,
+  PauseSigilIcon,
+  RefreshCycleIcon,
+  ResumePlayIcon,
+  SafeZoneCrestIcon,
+  SanctuaryPortalIcon,
+  SettingsCogIcon,
+  VolumeMutedIcon,
+  VolumeOnIcon,
+  ZoomLensIcon,
+} from './components/FantasyIcons';
 import { BountyBoardModal } from './components/BountyBoardModal';
 import { CharacterMenu, MenuTab } from './components/CharacterMenu';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { createPuzzleObject } from './game/puzzleState';
-import { getCoopBossScale } from './game/coopScaling';
-import { BiomeKey, getZoneMetadata } from './world/zoneRegistry';
 import { FountainModal } from './components/FountainModal';
 import { ClassEmblem } from './components/GameEmblems';
 import { ItemArtwork } from './components/ItemArtwork';
@@ -221,12 +216,24 @@ function GameViewport() {
   rpgRef.current = rpg;
 
   const [bestScore, setBestScore] = useState<number>(() => initialSave.bestScore);
+  const bestScoreRef = useRef(bestScore);
+  bestScoreRef.current = bestScore;
   const [bestWave, setBestWave] = useState<number>(() => initialSave.bestWave);
+  const bestWaveRef = useRef(bestWave);
+  bestWaveRef.current = bestWave;
+  const [currentWave, setCurrentWave] = useState<number>(() =>
+    Math.max(1, initialSave.currentWave ?? initialSave.rpg.currentWave ?? 1)
+  );
+  const currentWaveRef = useRef(currentWave);
+  currentWaveRef.current = currentWave;
+  const hudScoreRef = useRef(hud.score);
+  hudScoreRef.current = hud.score;
   const [accessibility, setAccessibility] = useState<AccessibilitySettings>(() => ({
     shakeStrength: initialSave.shakeStrength,
     reducedMotion: initialSave.reducedMotion,
     bloomStrength: initialSave.bloomStrength ?? 0,
     bloomRadius: initialSave.bloomRadius ?? 2.0,
+    safeZoneThirdPerson: initialSave.safeZoneThirdPerson ?? true,
   }));
   const [unlockedServants, setUnlockedServants] = useState<ServantClass[]>(() => [...ALL_SERVANT_CLASSES]);
   const [defeatedBosses, setDefeatedBosses] = useState<Record<string, number>>({});
@@ -271,9 +278,12 @@ function GameViewport() {
 
   // Firebase Auth & Cloud Save state
   const [authUser, setAuthUser] = useState<User | null>(null);
+  const authUserRef = useRef<User | null>(null);
+  authUserRef.current = authUser;
   const [cloudSyncStatus, setCloudSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
   const cloudDocExistsRef = useRef(false);
   const lastCloudFingerprintRef = useRef('');
+  const cloudSyncTimerRef = useRef<number | null>(null);
 
   // Multiplayer Plaza (15-player strict server) & 1v1 Sky Arena Betting PvP state
   const mpClientRef = useRef<MultiplayerClient | null>(null);
@@ -287,16 +297,7 @@ function GameViewport() {
   const [mpFriends, setMpFriends] = useState<FriendEntry[]>([]);
   const [mpFriendRequests, setMpFriendRequests] = useState<FriendRequestEntry[]>([]);
   const [mpParty, setMpParty] = useState<PartyState | null>(null);
-  const [activeBiome, setActiveBiome] = useState<BiomeKey>('plaza');
-  const zoneMeta = useMemo(() => getZoneMetadata(activeBiome), [activeBiome]);
-  const [plazaPuzzles] = useState(() => [
-    createPuzzleObject('pyro'),
-    createPuzzleObject('hydro'),
-    createPuzzleObject('volt'),
-  ]);
-  const [, setPuzzleTick] = useState(0);
   const partyCount = Math.max(1, Math.min(4, mpParty?.members?.length ?? 1));
-  const coopBossScale = useMemo(() => getCoopBossScale(partyCount), [partyCount]);
   useEffect(() => {
     engineRef.current?.setCoopPlayerCount(partyCount);
   }, [partyCount]);
@@ -349,11 +350,37 @@ function GameViewport() {
         if (loaded) {
           cloudDocExistsRef.current = true;
           const localTs = rpgRef.current.updatedAtMs ?? 0;
-          if (loaded.updatedAtMs > localTs || (bestWave <= 1 && loaded.bestWave > 1)) {
-            setRpg(loaded.rpg);
+          const localBestWave = bestWaveRef.current;
+          const localWave = currentWaveRef.current;
+          const localFresh =
+            localBestWave <= 1 &&
+            localWave <= 1 &&
+            rpgRef.current.masteryRank <= 1 &&
+            rpgRef.current.charLevel <= 1;
+          const cloudHasProgress =
+            loaded.bestWave > 1 ||
+            loaded.currentWave > 1 ||
+            loaded.rpg.masteryRank > 1 ||
+            loaded.rpg.charLevel > 1;
+          if (loaded.updatedAtMs > localTs || (localFresh && cloudHasProgress)) {
+            const resolvedCurrentWave = Math.max(1, loaded.currentWave || loaded.rpg.currentWave || 1);
+            const resolvedBestWave = Math.max(localBestWave, loaded.bestWave);
+            const mergedRpgState: RpgState = {
+              ...loaded.rpg,
+              currentWave: resolvedCurrentWave,
+              highestWave: Math.max(loaded.rpg.highestWave, resolvedBestWave),
+            };
+            setRpg(mergedRpgState);
             setBestScore((cur) => Math.max(cur, loaded.bestScore));
-            setBestWave((cur) => Math.max(cur, loaded.bestWave));
-            setAccessibility(loaded.accessibility);
+            setBestWave(resolvedBestWave);
+            setCurrentWave(resolvedCurrentWave);
+            engineRef.current?.setSavedWave(resolvedCurrentWave);
+            if (loaded.selectedServantClass) setServantClass(loaded.selectedServantClass);
+            if (loaded.selectedElement) setElement(loaded.selectedElement);
+            setAccessibility((prev) => ({
+              ...loaded.accessibility,
+              safeZoneThirdPerson: prev.safeZoneThirdPerson ?? true,
+            }));
           }
           setPvpRating(loaded.pvpRating);
           setPvpWins(loaded.pvpWins);
@@ -369,7 +396,114 @@ function GameViewport() {
       }
     });
     return unsub;
-  }, [bestWave]);
+  }, []);
+
+  const latestCloudInputsRef = useRef({
+    rpg,
+    bestScore,
+    bestWave,
+    currentWave,
+    accessibility,
+    pvpRating,
+    pvpWins,
+    pvpLosses,
+    savedFriendUids,
+    servantClass,
+    element,
+  });
+  latestCloudInputsRef.current = {
+    rpg,
+    bestScore,
+    bestWave,
+    currentWave,
+    accessibility,
+    pvpRating,
+    pvpWins,
+    pvpLosses,
+    savedFriendUids,
+    servantClass,
+    element,
+  };
+
+  const flushCloudSaveNow = useCallback((overrideState?: OfflineSaveState) => {
+    const user = authUserRef.current;
+    if (!user) return;
+    const cur = latestCloudInputsRef.current;
+    const targetRpg = overrideState?.rpg ?? cur.rpg;
+    const targetBestScore = overrideState?.bestScore ?? cur.bestScore;
+    const targetBestWave = overrideState?.bestWave ?? cur.bestWave;
+    const targetCurrentWave = overrideState?.currentWave ?? cur.currentWave;
+    const targetAcc = overrideState
+      ? {
+          shakeStrength: overrideState.graphicsSettings.shakeStrength,
+          reducedMotion: overrideState.graphicsSettings.reducedMotion,
+          bloomStrength: overrideState.graphicsSettings.bloomStrength,
+          bloomRadius: overrideState.graphicsSettings.bloomRadius,
+          safeZoneThirdPerson: overrideState.graphicsSettings.safeZoneThirdPerson ?? true,
+        }
+      : cur.accessibility;
+    const targetClass = overrideState?.selectedServantClass ?? cur.servantClass;
+    const targetElement = overrideState?.selectedElement ?? cur.element;
+
+    const fingerprint = JSON.stringify({
+      rpg: targetRpg,
+      bestScore: targetBestScore,
+      bestWave: targetBestWave,
+      currentWave: targetCurrentWave,
+      accessibility: targetAcc,
+      pvpRating: cur.pvpRating,
+      pvpWins: cur.pvpWins,
+      pvpLosses: cur.pvpLosses,
+      savedFriendUids: cur.savedFriendUids,
+      servantClass: targetClass,
+      element: targetElement,
+    });
+    if (fingerprint === lastCloudFingerprintRef.current) return;
+
+    if (cloudSyncTimerRef.current !== null) {
+      clearTimeout(cloudSyncTimerRef.current);
+      cloudSyncTimerRef.current = null;
+    }
+
+    setCloudSyncStatus('syncing');
+    void saveCloudUserProfile(
+      user,
+      targetRpg,
+      targetBestScore,
+      targetBestWave,
+      targetAcc,
+      cloudDocExistsRef.current,
+      {
+        pvpRating: cur.pvpRating,
+        pvpWins: cur.pvpWins,
+        pvpLosses: cur.pvpLosses,
+        friendUids: cur.savedFriendUids,
+        currentWave: targetCurrentWave,
+        servantClass: targetClass,
+        element: targetElement,
+      }
+    )
+      .then((ok) => {
+        if (!ok) {
+          setCloudSyncStatus('error');
+          return;
+        }
+        cloudDocExistsRef.current = true;
+        lastCloudFingerprintRef.current = fingerprint;
+        setCloudSyncStatus('synced');
+        void upsertPublicProfile(user, {
+          servantClass: targetClass,
+          element: targetElement,
+          masteryRank: targetRpg.masteryRank,
+          pvpRating: cur.pvpRating,
+          pvpWins: cur.pvpWins,
+          pvpLosses: cur.pvpLosses,
+        });
+      })
+      .catch(() => {
+        setCloudSyncStatus('error');
+      });
+  }, []);
 
   // Debounced Firestore sync when signed in (skipped on rapid frames / zero-change writes)
   useEffect(() => {
@@ -378,44 +512,32 @@ function GameViewport() {
       rpg,
       bestScore,
       bestWave,
+      currentWave,
       accessibility,
       pvpRating,
       pvpWins,
       pvpLosses,
       savedFriendUids,
+      servantClass,
+      element,
     });
     if (fingerprint === lastCloudFingerprintRef.current) return;
 
-    const timer = window.setTimeout(async () => {
-      setCloudSyncStatus('syncing');
-      try {
-        await saveCloudUserProfile(
-          authUser,
-          rpg,
-          bestScore,
-          bestWave,
-          accessibility,
-          cloudDocExistsRef.current,
-          { pvpRating, pvpWins, pvpLosses, friendUids: savedFriendUids }
-        );
-        void upsertPublicProfile(authUser, {
-          servantClass,
-          element,
-          masteryRank: rpg.masteryRank,
-          pvpRating,
-          pvpWins,
-          pvpLosses,
-        });
-        cloudDocExistsRef.current = true;
-        lastCloudFingerprintRef.current = fingerprint;
-        setCloudSyncStatus('synced');
-      } catch {
-        setCloudSyncStatus('error');
-      }
-    }, 1800);
+    if (cloudSyncTimerRef.current !== null) {
+      clearTimeout(cloudSyncTimerRef.current);
+    }
+    cloudSyncTimerRef.current = window.setTimeout(() => {
+      cloudSyncTimerRef.current = null;
+      flushCloudSaveNow();
+    }, 1500);
 
-    return () => clearTimeout(timer);
-  }, [authUser, rpg, bestScore, bestWave, accessibility, pvpRating, pvpWins, pvpLosses, savedFriendUids, servantClass, element]);
+    return () => {
+      if (cloudSyncTimerRef.current !== null) {
+        clearTimeout(cloudSyncTimerRef.current);
+        cloudSyncTimerRef.current = null;
+      }
+    };
+  }, [authUser, rpg, bestScore, bestWave, currentWave, accessibility, pvpRating, pvpWins, pvpLosses, savedFriendUids, servantClass, element, flushCloudSaveNow]);
 
   const handleSignInGoogle = useCallback(async () => {
     try {
@@ -821,12 +943,13 @@ function GameViewport() {
       saveVersion: SAVE_VERSION,
       lastUpdated: new Date(rpg.updatedAtMs || Date.now()).toISOString(),
       deviceId: offlineDeviceId,
-      rpg,
+      rpg: rpg.currentWave === currentWave ? rpg : { ...rpg, currentWave },
       unlockedServants,
       selectedServantClass: servantClass,
       selectedElement: element,
       bestScore,
       bestWave,
+      currentWave,
       defeatedBosses,
       audioSettings: {
         sfxVolume: hud.sfxVolume,
@@ -840,11 +963,13 @@ function GameViewport() {
         reducedMotion: accessibility.reducedMotion,
         bloomStrength: accessibility.bloomStrength,
         bloomRadius: accessibility.bloomRadius,
+        safeZoneThirdPerson: accessibility.safeZoneThirdPerson ?? true,
       },
       shakeStrength: accessibility.shakeStrength,
       reducedMotion: accessibility.reducedMotion,
       bloomStrength: accessibility.bloomStrength,
       bloomRadius: accessibility.bloomRadius,
+      safeZoneThirdPerson: accessibility.safeZoneThirdPerson ?? true,
     }),
     [
       offlineDeviceId,
@@ -854,6 +979,7 @@ function GameViewport() {
       element,
       bestScore,
       bestWave,
+      currentWave,
       defeatedBosses,
       hud.sfxVolume,
       hud.musicVolume,
@@ -867,21 +993,44 @@ function GameViewport() {
   const offlineSaveStateRef = useRef<OfflineSaveState>(currentOfflineSaveState);
   offlineSaveStateRef.current = currentOfflineSaveState;
 
-  // Hydrate from dual-write localStorage + IndexedDB on boot and attach background/pause flush listeners
+  const captureLiveSaveSnapshot = useCallback((): OfflineSaveState | null => {
+    if (!offlineHydratedRef.current) return null;
+    const base = offlineSaveStateRef.current;
+    const liveWave = engineRef.current ? engineRef.current.getResumeWave() : currentWaveRef.current;
+    const liveBestScore = Math.max(base.bestScore, hudScoreRef.current);
+    return {
+      ...base,
+      currentWave: liveWave,
+      bestScore: liveBestScore,
+      rpg: {
+        ...base.rpg,
+        currentWave: liveWave,
+      },
+    };
+  }, []);
+
+  // Hydrate from dual-write localStorage + IndexedDB on boot and attach background/pause/power-off flush listeners
   useEffect(() => {
     let cancelled = false;
-    const detachLifecycle = offlineSaveManager.attachLifecycleListeners(() => offlineSaveStateRef.current);
+    const detachLifecycle = offlineSaveManager.attachLifecycleListeners(
+      captureLiveSaveSnapshot,
+      (_reason, flushedState) => {
+        flushCloudSaveNow(flushedState);
+      }
+    );
 
     void offlineSaveManager.initialize(offlineSaveStateRef.current).then(({ state, deviceId, loadedFromStorage }) => {
       if (cancelled) return;
       setOfflineDeviceId(deviceId);
       if (loadedFromStorage) {
-        setRpg(state.rpg);
+        const resolvedWave = Math.max(1, state.currentWave ?? state.rpg.currentWave ?? 1);
+        setRpg({ ...state.rpg, currentWave: resolvedWave });
         setUnlockedServants(state.unlockedServants);
         setServantClass(state.selectedServantClass);
         setElement(state.selectedElement);
         setBestScore(state.bestScore);
         setBestWave(state.bestWave);
+        setCurrentWave(resolvedWave);
         setDefeatedBosses(state.defeatedBosses);
         setQualityTier(state.graphicsSettings.qualityTier);
         setAccessibility({
@@ -889,10 +1038,14 @@ function GameViewport() {
           reducedMotion: state.graphicsSettings.reducedMotion,
           bloomStrength: state.graphicsSettings.bloomStrength,
           bloomRadius: state.graphicsSettings.bloomRadius,
+          safeZoneThirdPerson: state.graphicsSettings.safeZoneThirdPerson ?? true,
         });
+        engineRef.current?.setSavedWave(resolvedWave);
         engineRef.current?.setQualityTier(state.graphicsSettings.qualityTier);
         engineRef.current?.setSfxVolume(state.audioSettings.isMuted ? 0 : state.audioSettings.sfxVolume);
         engineRef.current?.setMusicVolume(state.audioSettings.isMusicMuted ? 0 : state.audioSettings.musicVolume);
+      } else {
+        engineRef.current?.setSavedWave(currentWaveRef.current);
       }
       offlineHydratedRef.current = true;
     });
@@ -901,13 +1054,25 @@ function GameViewport() {
       cancelled = true;
       detachLifecycle();
     };
-  }, []);
+  }, [captureLiveSaveSnapshot, flushCloudSaveNow]);
 
   // Auto-save offline (localStorage + IndexedDB + live APO1 recovery string) on player state or settings updates
   useEffect(() => {
     if (!offlineHydratedRef.current) return;
     offlineSaveManager.scheduleAutoSave(currentOfflineSaveState);
   }, [currentOfflineSaveState]);
+
+  // Periodic background safety auto-save while playing so sudden battery loss never drops wave/level progress
+  useEffect(() => {
+    if (phase !== 'playing') return;
+    const id = window.setInterval(() => {
+      const snap = captureLiveSaveSnapshot();
+      if (snap) {
+        offlineSaveManager.scheduleAutoSave(snap);
+      }
+    }, 5000);
+    return () => clearInterval(id);
+  }, [phase, captureLiveSaveSnapshot]);
 
   useEffect(() => {
     if (hud.score > bestScore) setBestScore(hud.score);
@@ -951,6 +1116,7 @@ function GameViewport() {
             if (!reward.granted) return;
             setWaveClearNotice(reward);
             setBestWave((cur) => Math.max(cur, reward.wave));
+            setCurrentWave((cur) => Math.max(cur, reward.wave + 1));
             if (!activeBountyRef.current?.completed) {
               setCommissionStreak(0);
             }
@@ -960,6 +1126,7 @@ function GameViewport() {
                 bankedExp: prev.bankedExp + reward.bonusExp,
                 apoShards: prev.apoShards + reward.apoShards,
                 radiantShards: prev.radiantShards + reward.radiantShards,
+                currentWave: Math.max(prev.currentWave, reward.wave + 1),
                 highestWave: Math.max(prev.highestWave, reward.wave),
                 materials: {
                   ...prev.materials,
@@ -973,6 +1140,15 @@ function GameViewport() {
               next = updateAchievementProgress(next, 'highestWave', reward.wave, true);
               return next;
             });
+          },
+          onWaveProgress: (resumeWave) => {
+            const safeWave = Math.max(1, Math.floor(resumeWave));
+            setCurrentWave(safeWave);
+            setRpg((prev) =>
+              prev.currentWave === safeWave
+                ? prev
+                : { ...prev, currentWave: safeWave, updatedAtMs: Date.now() }
+            );
           },
           onPerfectDodge: () => {
             setRpg((prev) => {
@@ -1132,6 +1308,7 @@ function GameViewport() {
         },
         { safeMode: engineConfig.safeMode }
       );
+      engine.setSavedWave(currentWaveRef.current);
       engineRef.current = engine;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -1180,7 +1357,7 @@ function GameViewport() {
   }, [titleViewMode]);
 
   useEffect(() => {
-    engineRef.current?.setCharacterFocus(Boolean(menu));
+    engineRef.current?.setCharacterFocus(Boolean(menu), menu);
   }, [menu]);
 
   useEffect(() => {
@@ -1206,6 +1383,7 @@ function GameViewport() {
     engineRef.current?.setFountainRanks(rpg.fountainRanks, false, rpg.fountainStatueLevel);
     engineRef.current?.setEquippedRunes(rpg.equippedRunes);
     engineRef.current?.setSavedResources(rpg.bankedExp, rpg.apoShards, rpg.radiantShards);
+    engineRef.current?.setSavedWave(currentWave);
     engineRef.current?.setAccessibility(accessibility);
     engineRef.current?.startGame({ servantClass, element });
   };
@@ -1240,7 +1418,8 @@ function GameViewport() {
     if (targetBounty.claimed) return;
     const def = targetBounty.def;
     const nextStreak = commissionStreakRef.current + 1;
-    const streakBonusApo = nextStreak >= 2 ? Math.min(3, nextStreak - 1) : 0;
+    const streakBonusApo =
+      nextStreak >= 2 ? Math.min(2, Math.max(1, Math.round((nextStreak - 1) * 0.6))) : 0;
     const streakMxpMult = nextStreak >= 2 ? 1 + Math.min(0.75, (nextStreak - 1) * 0.25) : 1;
     setCommissionStreak(nextStreak);
 
@@ -1314,6 +1493,7 @@ function GameViewport() {
     setElement('pyro');
     setBestScore(fresh.bestScore);
     setBestWave(fresh.bestWave);
+    setCurrentWave(fresh.currentWave ?? 1);
     setDefeatedBosses({});
     setQualityTier('high');
     setAccessibility({
@@ -1321,7 +1501,9 @@ function GameViewport() {
       reducedMotion: fresh.reducedMotion,
       bloomStrength: fresh.bloomStrength,
       bloomRadius: fresh.bloomRadius,
+      safeZoneThirdPerson: fresh.safeZoneThirdPerson ?? true,
     });
+    engineRef.current?.setSavedWave(fresh.currentWave ?? 1);
     engineRef.current?.setQualityTier('high');
     engineRef.current?.setSfxVolume(1);
     engineRef.current?.setMusicVolume(1);
@@ -1329,12 +1511,14 @@ function GameViewport() {
 
   const handleOfflineStateRestored = useCallback((summary: RestoredSummary) => {
     const restored = summary.state;
-    setRpg(restored.rpg);
+    const resolvedWave = Math.max(1, restored.currentWave ?? restored.rpg.currentWave ?? 1);
+    setRpg({ ...restored.rpg, currentWave: resolvedWave });
     setUnlockedServants(restored.unlockedServants);
     setServantClass(restored.selectedServantClass);
     setElement(restored.selectedElement);
     setBestScore(restored.bestScore);
     setBestWave(restored.bestWave);
+    setCurrentWave(resolvedWave);
     setDefeatedBosses(restored.defeatedBosses);
     setQualityTier(restored.graphicsSettings.qualityTier);
     setAccessibility({
@@ -1342,9 +1526,11 @@ function GameViewport() {
       reducedMotion: restored.graphicsSettings.reducedMotion,
       bloomStrength: restored.graphicsSettings.bloomStrength,
       bloomRadius: restored.graphicsSettings.bloomRadius,
+      safeZoneThirdPerson: restored.graphicsSettings.safeZoneThirdPerson ?? true,
     });
 
     // Sync Three.js engine immediately without requiring a full page reload
+    engineRef.current?.setSavedWave(resolvedWave);
     engineRef.current?.setQualityTier(restored.graphicsSettings.qualityTier);
     engineRef.current?.setSfxVolume(
       restored.audioSettings.isMuted ? 0 : restored.audioSettings.sfxVolume
@@ -1431,7 +1617,7 @@ function GameViewport() {
         }
       }
       if (e.code === 'KeyC' || e.code === 'KeyB') {
-        const tab: MenuTab = e.code === 'KeyC' ? 'character' : 'bag';
+        const tab: MenuTab = e.code === 'KeyC' ? 'character' : 'items';
         if (menuRef.current === tab) closeRef.current();
         else openRef.current(tab);
       }
@@ -1521,10 +1707,10 @@ function GameViewport() {
 
       {/* Fatal WebGL Error Box */}
       {fatalError && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center modal-safe-inset">
-          <div className="max-w-lg rounded-xl border-2 border-red-500 bg-stone-950/96 p-6 text-red-200 shadow-2xl">
-            <h2 className="font-display text-lg font-bold text-red-400">WebGL / Engine Error</h2>
-            <p className="mt-2 font-mono-num text-xs leading-relaxed whitespace-pre-wrap">{fatalError}</p>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#241d15]/60 backdrop-blur-[2px] modal-safe-inset">
+          <div className="max-w-lg rounded-xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 p-6 text-[#3a3126] shadow-2xl backdrop-blur-md">
+            <h2 className="font-display text-lg font-bold text-rose-700">WebGL / Engine Error</h2>
+            <p className="mt-2 font-mono-num text-xs leading-relaxed whitespace-pre-wrap text-[#4a3e30]">{fatalError}</p>
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <button
                 type="button"
@@ -1532,14 +1718,14 @@ function GameViewport() {
                   setFatalError(null);
                   setEngineConfig((prev) => ({ attempt: prev.attempt + 1, safeMode: true }));
                 }}
-                className="rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-stone-950 transition-transform active:scale-95"
+                className="rounded-lg border border-[#b49d76] bg-[#faf6ee] px-4 py-2 text-sm font-semibold text-[#3a3126] transition-transform hover:bg-white active:scale-95"
               >
                 Retry (Low-Power Mode)
               </button>
               <button
                 type="button"
                 onClick={() => window.location.reload()}
-                className="rounded-lg bg-sky-500 px-4 py-2 text-sm font-semibold text-stone-950 transition-transform active:scale-95"
+                className="rounded-lg border border-[#0e7490] bg-[#0891b2] px-4 py-2 text-sm font-semibold text-white transition-transform hover:bg-[#0e7490] active:scale-95"
               >
                 Reload Preview
               </button>
@@ -1584,8 +1770,8 @@ function GameViewport() {
               key={t.id}
               className={`flex w-full items-center gap-[clamp(6px,1vw,10px)] rounded-xl border px-[clamp(8px,1.1vw,14px)] py-[clamp(5px,1.2dvh,8px)] shadow-xl ${
                 t.rarity >= 5
-                  ? 'border-amber-400/90 bg-stone-950/96 text-amber-200 shadow-[0_0_20px_rgba(251,191,36,0.3)]'
-                  : 'border-purple-400/80 bg-stone-950/96 text-purple-200 shadow-[0_0_16px_rgba(192,132,252,0.25)]'
+                  ? 'border-amber-400/90 bg-stone-950/50 text-amber-200 shadow-[0_0_20px_rgba(251,191,36,0.3)]'
+                  : 'border-purple-400/80 bg-stone-950/50 text-purple-200 shadow-[0_0_16px_rgba(192,132,252,0.25)]'
               }`}
             >
               <ItemArtwork
@@ -1614,7 +1800,7 @@ function GameViewport() {
           }}
         >
           <div
-            className="animate-banner-slam rounded-2xl border bg-stone-950/94 px-[clamp(12px,2vw,24px)] py-[clamp(6px,1.6dvh,10px)] text-center shadow-2xl"
+            className="animate-banner-slam rounded-2xl border bg-stone-950/50 px-[clamp(12px,2vw,24px)] py-[clamp(6px,1.6dvh,10px)] text-center shadow-2xl"
             style={{
               borderColor: `${accent}99`,
               boxShadow: `0 0 28px ${accent}44`,
@@ -1643,7 +1829,7 @@ function GameViewport() {
           }}
         >
           <div
-            className="animate-banner-slam rounded-xl border bg-stone-950/92 px-[clamp(12px,1.8vw,20px)] py-[clamp(4px,1.2dvh,6px)] text-center shadow-2xl"
+            className="animate-banner-slam rounded-xl border bg-stone-950/50 px-[clamp(12px,1.8vw,20px)] py-[clamp(4px,1.2dvh,6px)] text-center shadow-2xl"
             style={{
               borderColor: `${streakCallout.color}aa`,
               boxShadow: `0 0 24px ${streakCallout.color}44`,
@@ -1662,25 +1848,25 @@ function GameViewport() {
       {/* Wave Completed Notification + Extraction / Next Wave Choice */}
       {phase === 'playing' && !inLobby && hud.waveCleared && !anyModalOpen && (
         <div
-          className="pointer-events-auto fixed left-1/2 z-30 w-[min(54vw,420px)] max-w-[90vw] max-h-[82dvh] overflow-y-auto -translate-x-1/2 rounded-2xl border-2 border-cyan-400/75 bg-stone-950/95 p-[clamp(10px,2.4dvh,16px)] text-center shadow-[0_0_32px_rgba(56,189,248,0.28)]"
+          className="pointer-events-auto fixed left-1/2 z-30 w-[min(54vw,420px)] max-w-[90vw] max-h-[82dvh] overflow-y-auto -translate-x-1/2 rounded-2xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 p-[clamp(10px,2.4dvh,16px)] text-center text-[#3a3126] shadow-2xl backdrop-blur-md"
           style={{ top: 'max(48px, calc(env(safe-area-inset-top, 0px) + 12dvh))' }}
         >
-          <div className="text-[clamp(10px,2.4dvh,12px)] font-bold tracking-[0.2em] text-cyan-300 uppercase">
+          <div className="text-[clamp(10px,2.4dvh,12px)] font-bold tracking-[0.2em] text-[#0369a1] uppercase">
             Wave {hud.wave} Cleared
           </div>
           {waveClearNotice && (
             <div className="mt-[clamp(6px,1.5dvh,10px)] flex flex-wrap items-center justify-center gap-[clamp(4px,1vw,8px)] font-mono-num text-[clamp(10px,1.35vw,12px)] font-bold">
-              <span className="inline-flex items-center gap-1.5 rounded bg-cyan-950/70 px-2 py-0.5 text-cyan-200 border border-cyan-500/40">
-                <ItemArtwork kind="shard" itemId="apo" alt="Apo Shard" sizeClass="h-[clamp(14px,4dvh,20px)] w-[clamp(14px,4dvh,20px)]" accentColor="#22d3ee" />
+              <span className="inline-flex items-center gap-1.5 rounded border border-[#0891b2]/40 bg-[#e0f2fe] px-2 py-0.5 text-[#0c4a6e]">
+                <ItemArtwork kind="shard" itemId="apo" alt="Apo Shard" sizeClass="h-[clamp(14px,4dvh,20px)] w-[clamp(14px,4dvh,20px)]" accentColor="#0891b2" />
                 <span>+{waveClearNotice.apoShards} Apo Shards</span>
               </span>
               {waveClearNotice.radiantShards > 0 && (
-                <span className="inline-flex items-center gap-1.5 rounded bg-amber-950/70 px-2 py-0.5 text-amber-200 border border-amber-500/40">
-                  <ItemArtwork kind="shard" itemId="radiant" alt="Radiant Shard" sizeClass="h-[clamp(14px,4dvh,20px)] w-[clamp(14px,4dvh,20px)]" accentColor="#fbbf24" />
+                <span className="inline-flex items-center gap-1.5 rounded border border-amber-600/40 bg-amber-50 px-2 py-0.5 text-amber-800">
+                  <ItemArtwork kind="shard" itemId="radiant" alt="Radiant Shard" sizeClass="h-[clamp(14px,4dvh,20px)] w-[clamp(14px,4dvh,20px)]" accentColor="#d97706" />
                   <span>+{waveClearNotice.radiantShards} Radiant</span>
                 </span>
               )}
-              <span className="rounded bg-sky-950/70 px-2 py-0.5 text-sky-200 border border-sky-500/40">
+              <span className="rounded border border-[#cbbba0] bg-[#faf6ee] px-2 py-0.5 text-[#352c21]">
                 +{waveClearNotice.bonusExp} EXP
               </span>
             </div>
@@ -1689,17 +1875,17 @@ function GameViewport() {
             <button
               type="button"
               onClick={() => engineRef.current?.returnToParkLobby()}
-              className="flex min-h-[clamp(34px,9dvh,44px)] items-center justify-center gap-1.5 rounded-xl border border-sky-400/60 bg-sky-500/20 px-2.5 py-1.5 font-display text-[clamp(10px,1.35vw,12px)] font-extrabold text-sky-100 hover:bg-sky-500/30 active:scale-95"
+              className="flex min-h-[clamp(34px,9dvh,44px)] items-center justify-center gap-1.5 rounded-xl border border-[#b49d76] bg-[#faf6ee] px-2.5 py-1.5 font-display text-[clamp(10px,1.35vw,12px)] font-extrabold text-[#3a3126] hover:bg-white active:scale-95"
             >
-              <DoorOpen className="h-3.5 w-3.5 shrink-0 text-sky-300" />
+              <SanctuaryPortalIcon className="h-3.5 w-3.5 shrink-0 text-[#0891b2]" />
               <span className="truncate">Return to Park</span>
             </button>
             <button
               type="button"
               onClick={() => engineRef.current?.advanceNextWave()}
-              className="flex min-h-[clamp(34px,9dvh,44px)] items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-2.5 py-1.5 font-display text-[clamp(10px,1.35vw,12px)] font-extrabold text-stone-950 hover:bg-amber-300 active:scale-95"
+              className="flex min-h-[clamp(34px,9dvh,44px)] items-center justify-center gap-1.5 rounded-xl border border-[#0e7490] bg-[#0891b2] px-2.5 py-1.5 font-display text-[clamp(10px,1.35vw,12px)] font-extrabold text-white hover:bg-[#0e7490] active:scale-95"
             >
-              <Swords className="h-3.5 w-3.5 shrink-0" />
+              <CombatSwordsIcon className="h-3.5 w-3.5 shrink-0" />
               <span className="truncate">Wave {hud.wave + 1}</span>
             </button>
           </div>
@@ -1715,7 +1901,7 @@ function GameViewport() {
         >
           <div className="flex items-start justify-between gap-[1.5vw]">
             {/* Top-Left Compact Status Cluster (22% width band) */}
-            <div className="pointer-events-auto w-[clamp(142px,22vw,224px)] rounded-xl border border-stone-700/75 bg-stone-950/92 px-[clamp(8px,1.1vw,12px)] py-[clamp(5px,1.2dvh,8px)] text-stone-100 shadow-lg">
+            <div className="pointer-events-auto w-[clamp(142px,22vw,224px)] rounded-xl border border-stone-700/75 bg-stone-950/50 px-[clamp(8px,1.1vw,12px)] py-[clamp(5px,1.2dvh,8px)] text-stone-100 shadow-lg">
               {/* Row 1: Class, Wave, Remaining Count */}
               <div className="flex items-center justify-between gap-1">
                 <div className="flex min-w-0 items-center gap-1.5">
@@ -1746,7 +1932,7 @@ function GameViewport() {
                     <span className="shrink-0">Kills {hud.kills}</span>
                     {hud.lockedTargetName && (
                       <span className="inline-flex min-w-0 items-center gap-1 truncate text-cyan-200 capitalize">
-                        <Crosshair className="h-2.5 w-2.5 shrink-0" />
+                        <LockOnReticleIcon className="h-2.5 w-2.5 shrink-0" />
                         <span className="truncate">{hud.lockedTargetName}</span>
                       </span>
                     )}
@@ -1760,18 +1946,18 @@ function GameViewport() {
               <div
                 className={`hidden items-center gap-1.5 rounded-lg border px-[1.1vw] py-[0.6dvh] text-[clamp(10px,1.2vw,11px)] font-bold tracking-wide shadow-md lg:flex ${
                   inLobby
-                    ? 'border-emerald-400/60 bg-stone-950/88 text-emerald-200'
+                    ? 'border-emerald-400/60 bg-stone-950/50 text-emerald-200'
                     : 'border-red-400/55 bg-red-950/90 text-red-100'
                 }`}
               >
                 {inLobby ? (
                   <>
-                    <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+                    <SafeZoneCrestIcon className="h-3.5 w-3.5 text-emerald-400" />
                     <span>{hud.zoneLabel}</span>
                   </>
                 ) : (
                   <>
-                    <Skull className="h-3.5 w-3.5 text-red-400" />
+                    <DangerSkullIcon className="h-3.5 w-3.5 text-red-400" />
                     <span>{hud.zoneLabel}</span>
                   </>
                 )}
@@ -1786,9 +1972,9 @@ function GameViewport() {
                   type="button"
                   onClick={() => openMenu('character')}
                   aria-label="Gear & Inventory"
-                  className="relative flex min-h-[clamp(34px,9dvh,44px)] min-w-[clamp(34px,9dvh,44px)] items-center justify-center gap-1.5 rounded-xl border border-stone-700/85 bg-stone-950/92 px-[clamp(7px,1vw,12px)] text-[clamp(10px,1.3vw,12px)] font-bold text-stone-200 shadow-md hover:border-amber-400/60 hover:bg-stone-800 active:scale-95 whitespace-nowrap"
+                  className="relative flex min-h-[clamp(34px,9dvh,44px)] min-w-[clamp(34px,9dvh,44px)] items-center justify-center gap-1.5 rounded-xl border border-stone-700/85 bg-stone-950/50 px-[clamp(7px,1vw,12px)] text-[clamp(10px,1.3vw,12px)] font-bold text-stone-200 shadow-md hover:border-amber-400/60 hover:bg-stone-800 active:scale-95 whitespace-nowrap"
                 >
-                  <Backpack className="h-[clamp(14px,1.8vw,16px)] w-[clamp(14px,1.8vw,16px)] text-sky-300" />
+                  <GearPackIcon className="h-[clamp(14px,1.8vw,16px)] w-[clamp(14px,1.8vw,16px)] text-sky-300" />
                   <span className="hidden md:inline">Gear</span>
                 </button>
 
@@ -1801,9 +1987,9 @@ function GameViewport() {
                     setBountyOpen(true);
                   }}
                   aria-label="Bounties & Quests"
-                  className="relative flex min-h-[clamp(34px,9dvh,44px)] min-w-[clamp(34px,9dvh,44px)] items-center justify-center gap-1.5 rounded-xl border border-amber-400/45 bg-stone-950/92 px-[clamp(7px,1vw,12px)] text-[clamp(10px,1.3vw,12px)] font-bold text-amber-200 shadow-md hover:border-amber-400 hover:bg-stone-800 active:scale-95 whitespace-nowrap"
+                  className="relative flex min-h-[clamp(34px,9dvh,44px)] min-w-[clamp(34px,9dvh,44px)] items-center justify-center gap-1.5 rounded-xl border border-amber-400/45 bg-stone-950/50 px-[clamp(7px,1vw,12px)] text-[clamp(10px,1.3vw,12px)] font-bold text-amber-200 shadow-md hover:border-amber-400 hover:bg-stone-800 active:scale-95 whitespace-nowrap"
                 >
-                  <Compass className="h-[clamp(14px,1.8vw,16px)] w-[clamp(14px,1.8vw,16px)] text-amber-300" />
+                  <BountyCompassIcon className="h-[clamp(14px,1.8vw,16px)] w-[clamp(14px,1.8vw,16px)] text-amber-300" />
                   <span className="hidden md:inline">Bounties</span>
                   {claimableOpCount > 0 && (
                     <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-emerald-400 px-1 font-mono-num text-[9px] font-extrabold text-stone-950">
@@ -1819,9 +2005,9 @@ function GameViewport() {
                     phase === 'paused' ? engineRef.current?.resumeGame() : engineRef.current?.pauseGame()
                   }
                   aria-label={phase === 'paused' ? 'Resume Game' : 'Pause & Settings'}
-                  className="relative flex h-[clamp(34px,9dvh,44px)] w-[clamp(34px,9dvh,44px)] items-center justify-center rounded-xl border border-stone-700/85 bg-stone-950/92 text-stone-200 shadow-md hover:bg-stone-800 active:scale-95"
+                  className="relative flex h-[clamp(34px,9dvh,44px)] w-[clamp(34px,9dvh,44px)] items-center justify-center rounded-xl border border-stone-700/85 bg-stone-950/50 text-stone-200 shadow-md hover:bg-stone-800 active:scale-95"
                 >
-                  {phase === 'paused' ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
+                  {phase === 'paused' ? <ResumePlayIcon className="h-4 w-4" /> : <PauseSigilIcon className="h-4 w-4" />}
                 </button>
               </div>
 
@@ -1829,7 +2015,7 @@ function GameViewport() {
               {phase === 'playing' && !inLobby && hud.combo > 0 && !anyModalOpen && (
                 <div
                   key={hud.combo}
-                  className="animate-combo-pop w-[clamp(106px,15.5vw,156px)] rounded-xl border border-amber-400/50 bg-stone-950/88 px-[clamp(7px,1vw,10px)] py-[clamp(4px,1dvh,6px)] text-right shadow-lg"
+                  className="animate-combo-pop w-[clamp(106px,15.5vw,156px)] rounded-xl border border-amber-400/50 bg-stone-950/50 px-[clamp(7px,1vw,10px)] py-[clamp(4px,1dvh,6px)] text-right shadow-lg"
                 >
                   <div className="flex items-baseline justify-between gap-1.5">
                     <span
@@ -2007,6 +2193,14 @@ function GameViewport() {
           cloudSyncStatus={cloudSyncStatus}
           onSignInGoogle={handleSignInGoogle}
           onSignOut={handleSignOut}
+          onOpenFountain={
+            hud.activeZone === 'park_lobby'
+              ? () => {
+                  setMenu(null);
+                  setFountainOpen(true);
+                }
+              : undefined
+          }
           lockedItemIds={lockedItemIds}
           onPresetSaved={(preset: BuildPreset) => {
             if (authUser) {
@@ -2018,58 +2212,7 @@ function GameViewport() {
 
       {/* Multiplayer Plaza Social HUD (Safe Zone, strict 15-player single instance) */}
       {phase === 'playing' && hud.activeZone === 'park_lobby' && !menu && !fountainOpen && !bountyOpen && (
-        <>
-          <div className="pointer-events-auto fixed bottom-4 left-4 z-30 flex flex-col gap-1.5 rounded-xl border border-amber-400/25 bg-stone-950/80 px-3 py-2 text-xs text-slate-200 backdrop-blur-md max-w-xs">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-amber-200">{zoneMeta?.name ?? activeBiome}</span>
-              <span className="text-[10px] text-slate-400">
-                Lv.{zoneMeta?.enemyLevelRange.min ?? 1}-{zoneMeta?.enemyLevelRange.max ?? 1}
-              </span>
-            </div>
-            <div className="flex flex-wrap gap-1">
-              {(['plaza', 'verdant_ruins', 'ashfall_caldera', 'frostspire_ridge'] as BiomeKey[]).map((bk) => (
-                <button
-                  key={bk}
-                  type="button"
-                  onClick={() => setActiveBiome(bk)}
-                  className={`rounded px-1.5 py-0.5 text-[10px] border transition ${
-                    activeBiome === bk
-                      ? 'border-amber-400/70 bg-amber-500/25 text-amber-100'
-                      : 'border-white/10 bg-black/30 text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {getZoneMetadata(bk)?.name.split(' ')[0] ?? bk}
-                </button>
-              ))}
-            </div>
-            <div className="flex items-center gap-1.5 pt-1 border-t border-white/10">
-              <span className="text-[10px] text-slate-400">Totems:</span>
-              {plazaPuzzles.map((pz, idx) => (
-                <button
-                  key={`${pz.requiredElement}-${idx}`}
-                  type="button"
-                  onClick={() => {
-                    if (pz.tryHit(pz.requiredElement)) {
-                      setPuzzleTick((t) => t + 1);
-                    }
-                  }}
-                  className={`rounded px-1.5 py-0.5 text-[10px] uppercase border transition ${
-                    pz.isActivated
-                      ? 'border-emerald-400/70 bg-emerald-500/25 text-emerald-200'
-                      : 'border-white/15 bg-black/40 text-slate-300 hover:border-amber-400/50'
-                  }`}
-                >
-                  {pz.requiredElement} {pz.isActivated ? '✓' : '○'}
-                </button>
-              ))}
-            </div>
-            {partyCount > 1 && (
-              <div className="text-[10px] text-sky-300">
-                Co-op Boss Scale ({partyCount}P): {coopBossScale.hpScale.toFixed(2)}x HP · {coopBossScale.poiseScale.toFixed(2)}x Poise
-              </div>
-            )}
-          </div>
-          <PlazaOverlay
+        <PlazaOverlay
           isSignedIn={Boolean(authUser)}
           selfUid={mpSelfUid}
           status={mpStatus}
@@ -2138,7 +2281,6 @@ function GameViewport() {
             mpClientRef.current?.send({ type: 'report_player', targetUid, reason })
           }
         />
-        </>
       )}
 
       {/* 1v1 Invitation-Based Betting PvP Modals & Floating Sky Arena HUD */}
@@ -2228,24 +2370,24 @@ function GameViewport() {
 
       {/* Pause Modal with Viewport-Percentage Sizing & 2-Column Compact Audio Grid */}
       {phase === 'paused' && !anyModalOpen && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-stone-950/78 modal-safe-inset">
-          <div className="max-h-[88dvh] w-[min(68vw,460px)] max-w-[92vw] overflow-y-auto rounded-2xl border border-stone-700 bg-stone-950/96 p-[clamp(12px,2.8dvh,22px)] text-center shadow-2xl">
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#241d15]/60 backdrop-blur-[2px] modal-safe-inset">
+          <div className="max-h-[88dvh] w-[min(68vw,460px)] max-w-[92vw] overflow-y-auto rounded-2xl bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 p-[clamp(12px,2.8dvh,22px)] text-center text-[#3a3126] shadow-2xl backdrop-blur-md">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-[clamp(1rem,4dvh,1.5rem)] font-bold text-stone-50">Game Paused</h2>
-              <span className="rounded-md border border-stone-700 bg-stone-900 px-2 py-0.5 font-mono-num text-[clamp(9.5px,2.2dvh,11px)] font-bold text-emerald-300">
+              <h2 className="font-display text-[clamp(1rem,4dvh,1.5rem)] font-bold text-[#352c21]">Game Paused</h2>
+              <span className="rounded-md border border-[#cbbba0] bg-[#faf6ee] px-2 py-0.5 font-mono-num text-[clamp(9.5px,2.2dvh,11px)] font-bold text-emerald-700">
                 {hud.fps} FPS
               </span>
             </div>
-            <p className="mt-0.5 text-left font-mono-num text-[clamp(10px,2.3dvh,12px)] text-stone-400">
+            <p className="mt-0.5 text-left font-mono-num text-[clamp(10px,2.3dvh,12px)] text-[#5c4f3d]">
               Wave {hud.wave} · {hud.kills} Kills · {rpg.apoShards} Shards · {rpg.bankedExp.toLocaleString()} EXP
             </p>
 
-            {/* Fused Settings Bar inside Pause Banner (2 columns on landscape mobile for zero vertical crowding) */}
-            <div className="my-[clamp(8px,2dvh,14px)] rounded-xl border border-stone-800 bg-stone-900/90 p-[clamp(8px,2dvh,12px)] text-left">
-              <div className="mb-[clamp(4px,1.2dvh,8px)] flex items-center justify-between text-[clamp(9px,2dvh,10px)] font-bold tracking-wider text-stone-400 uppercase">
+            {/* Fused Settings Bar inside Pause Banner */}
+            <div className="my-[clamp(8px,2dvh,14px)] rounded-xl border border-[#d6c9b2] bg-[#f7f2e7]/90 p-[clamp(8px,2dvh,12px)] text-left">
+              <div className="mb-[clamp(4px,1.2dvh,8px)] flex items-center justify-between text-[clamp(9px,2dvh,10px)] font-bold tracking-wider text-[#6b5c48] uppercase">
                 <span>Quick Settings &amp; Audio</span>
                 <div className="flex items-center gap-1" role="group" aria-label="Graphics Quality">
-                  <span className="text-stone-500">Quality:</span>
+                  <span className="text-[#75654f]">Quality:</span>
                   {(['low', 'medium', 'high'] as const).map((tier) => (
                     <button
                       key={tier}
@@ -2256,8 +2398,8 @@ function GameViewport() {
                       }}
                       className={`rounded px-1.5 py-0.5 text-[clamp(9px,1.9dvh,10px)] font-bold uppercase transition ${
                         qualityTier === tier
-                          ? 'bg-sky-500 text-stone-950'
-                          : 'bg-stone-800 text-stone-300 hover:bg-stone-700'
+                          ? 'bg-[#0891b2] text-white'
+                          : 'border border-[#cbbba0] bg-[#ebe2cf] text-[#5c4f3d] hover:bg-[#faf6ee]'
                       }`}
                     >
                       {tier}
@@ -2270,18 +2412,18 @@ function GameViewport() {
                 {/* SFX Audio Slider */}
                 <div className="space-y-0.5">
                   <div className="flex items-center justify-between text-[clamp(10px,2.3dvh,12px)]">
-                    <span className="flex items-center gap-1 text-stone-300 font-semibold">
+                    <span className="flex items-center gap-1 text-[#352c21] font-semibold">
                       {hud.isMuted || hud.sfxVolume <= 0.01 ? (
-                        <VolumeX className="h-3.5 w-3.5 text-red-400" />
+                        <VolumeMutedIcon className="h-3.5 w-3.5 text-red-600" />
                       ) : (
-                        <Volume2 className="h-3.5 w-3.5 text-sky-400" />
+                        <VolumeOnIcon className="h-3.5 w-3.5 text-[#0891b2]" />
                       )}
                       <span>SFX</span>
                     </span>
                     <button
                       type="button"
                       onClick={() => engineRef.current?.toggleMute()}
-                      className="px-1 text-[clamp(9.5px,2.1dvh,11px)] font-bold text-sky-400 hover:underline"
+                      className="px-1 text-[clamp(9.5px,2.1dvh,11px)] font-bold text-[#0369a1] hover:underline"
                     >
                       {hud.isMuted ? 'Unmute' : 'Mute'}
                     </button>
@@ -2294,9 +2436,9 @@ function GameViewport() {
                       step="0.05"
                       value={hud.sfxVolume}
                       onChange={(e) => engineRef.current?.setSfxVolume(parseFloat(e.target.value))}
-                      className="h-2 w-full cursor-pointer accent-sky-400 rounded-lg bg-stone-800"
+                      className="h-2 w-full cursor-pointer accent-[#0891b2] rounded-lg bg-[#c9bda5]"
                     />
-                    <span className="font-mono-num w-8 text-right text-[clamp(9.5px,2.1dvh,11px)] text-stone-300">
+                    <span className="font-mono-num w-8 text-right text-[clamp(9.5px,2.1dvh,11px)] text-[#5c4f3d]">
                       {Math.round(hud.sfxVolume * 100)}%
                     </span>
                   </div>
@@ -2305,14 +2447,14 @@ function GameViewport() {
                 {/* Music Audio Slider */}
                 <div className="space-y-0.5">
                   <div className="flex items-center justify-between text-[clamp(10px,2.3dvh,12px)]">
-                    <span className="flex items-center gap-1 text-stone-300 font-semibold">
-                      <Music className="h-3.5 w-3.5 text-amber-400" />
+                    <span className="flex items-center gap-1 text-[#352c21] font-semibold">
+                      <MusicHarpIcon className="h-3.5 w-3.5 text-amber-700" />
                       <span>Music</span>
                     </span>
                     <button
                       type="button"
                       onClick={() => engineRef.current?.toggleMusicMute()}
-                      className="px-1 text-[clamp(9.5px,2.1dvh,11px)] font-bold text-amber-400 hover:underline"
+                      className="px-1 text-[clamp(9.5px,2.1dvh,11px)] font-bold text-[#0369a1] hover:underline"
                     >
                       {hud.isMusicMuted ? 'Unmute' : 'Mute'}
                     </button>
@@ -2325,9 +2467,9 @@ function GameViewport() {
                       step="0.05"
                       value={hud.musicVolume}
                       onChange={(e) => engineRef.current?.setMusicVolume(parseFloat(e.target.value))}
-                      className="h-2 w-full cursor-pointer accent-amber-400 rounded-lg bg-stone-800"
+                      className="h-2 w-full cursor-pointer accent-[#0891b2] rounded-lg bg-[#c9bda5]"
                     />
-                    <span className="font-mono-num w-8 text-right text-[clamp(9.5px,2.1dvh,11px)] text-stone-300">
+                    <span className="font-mono-num w-8 text-right text-[clamp(9.5px,2.1dvh,11px)] text-[#5c4f3d]">
                       {Math.round(hud.musicVolume * 100)}%
                     </span>
                   </div>
@@ -2336,14 +2478,14 @@ function GameViewport() {
                 {/* Camera Zoom Slider */}
                 <div className="space-y-0.5">
                   <div className="flex items-center justify-between text-[clamp(10px,2.3dvh,12px)]">
-                    <span className="flex items-center gap-1 text-stone-300 font-semibold">
-                      <ZoomIn className="h-3.5 w-3.5 text-amber-300" />
+                    <span className="flex items-center gap-1 text-[#352c21] font-semibold">
+                      <ZoomLensIcon className="h-3.5 w-3.5 text-[#0891b2]" />
                       <span>Camera Zoom</span>
                     </span>
                     <button
                       type="button"
                       onClick={() => engineRef.current?.resetZoom()}
-                      className="px-1 text-[clamp(9.5px,2.1dvh,11px)] font-bold text-amber-300 hover:underline"
+                      className="px-1 text-[clamp(9.5px,2.1dvh,11px)] font-bold text-[#0369a1] hover:underline"
                     >
                       Reset
                     </button>
@@ -2356,9 +2498,9 @@ function GameViewport() {
                       step="0.05"
                       value={hud.zoom}
                       onChange={(e) => engineRef.current?.setZoom(parseFloat(e.target.value))}
-                      className="h-2 w-full cursor-pointer accent-amber-400 rounded-lg bg-stone-800"
+                      className="h-2 w-full cursor-pointer accent-[#0891b2] rounded-lg bg-[#c9bda5]"
                     />
-                    <span className="font-mono-num w-9 text-right text-[clamp(9.5px,2.1dvh,11px)] text-stone-300">
+                    <span className="font-mono-num w-9 text-right text-[clamp(9.5px,2.1dvh,11px)] text-[#5c4f3d]">
                       {hud.zoom.toFixed(2)}x
                     </span>
                   </div>
@@ -2367,8 +2509,8 @@ function GameViewport() {
                 {/* Screen Shake Slider */}
                 <div className="space-y-0.5">
                   <div className="flex items-center justify-between text-[clamp(10px,2.3dvh,12px)]">
-                    <span className="text-stone-300 font-semibold">Screen Shake</span>
-                    <span className="font-mono-num text-[clamp(9.5px,2.1dvh,11px)] font-bold text-amber-300">
+                    <span className="text-[#352c21] font-semibold">Screen Shake</span>
+                    <span className="font-mono-num text-[clamp(9.5px,2.1dvh,11px)] font-bold text-[#0369a1]">
                       {Math.round(accessibility.shakeStrength * 100)}%
                     </span>
                   </div>
@@ -2384,15 +2526,15 @@ function GameViewport() {
                         shakeStrength: parseFloat(e.target.value),
                       }))
                     }
-                    className="h-2 w-full cursor-pointer accent-amber-400 rounded-lg bg-stone-800"
+                    className="h-2 w-full cursor-pointer accent-[#0891b2] rounded-lg bg-[#c9bda5]"
                   />
                 </div>
 
                 {/* Bloom Strength Slider */}
                 <div className="space-y-0.5">
                   <div className="flex items-center justify-between text-[clamp(10px,2.3dvh,12px)]">
-                    <span className="text-stone-300 font-semibold">Bloom Strength</span>
-                    <span className="font-mono-num text-[clamp(9.5px,2.1dvh,11px)] font-bold text-amber-300">
+                    <span className="text-[#352c21] font-semibold">Bloom Strength</span>
+                    <span className="font-mono-num text-[clamp(9.5px,2.1dvh,11px)] font-bold text-[#0369a1]">
                       {Math.round((accessibility.bloomStrength ?? 1.0) * 100)}%
                     </span>
                   </div>
@@ -2408,15 +2550,15 @@ function GameViewport() {
                         bloomStrength: parseFloat(e.target.value),
                       }))
                     }
-                    className="h-2 w-full cursor-pointer accent-amber-400 rounded-lg bg-stone-800"
+                    className="h-2 w-full cursor-pointer accent-[#0891b2] rounded-lg bg-[#c9bda5]"
                   />
                 </div>
 
                 {/* Bloom Radius Slider */}
                 <div className="space-y-0.5">
                   <div className="flex items-center justify-between text-[clamp(10px,2.3dvh,12px)]">
-                    <span className="text-stone-300 font-semibold">Bloom Radius</span>
-                    <span className="font-mono-num text-[clamp(9.5px,2.1dvh,11px)] font-bold text-amber-300">
+                    <span className="text-[#352c21] font-semibold">Bloom Radius</span>
+                    <span className="font-mono-num text-[clamp(9.5px,2.1dvh,11px)] font-bold text-[#0369a1]">
                       {Math.round((accessibility.bloomRadius ?? 1.0) * 100)}%
                     </span>
                   </div>
@@ -2432,7 +2574,7 @@ function GameViewport() {
                         bloomRadius: parseFloat(e.target.value),
                       }))
                     }
-                    className="h-2 w-full cursor-pointer accent-amber-400 rounded-lg bg-stone-800"
+                    className="h-2 w-full cursor-pointer accent-[#0891b2] rounded-lg bg-[#c9bda5]"
                   />
                 </div>
               </div>
@@ -2442,9 +2584,9 @@ function GameViewport() {
               <button
                 type="button"
                 onClick={() => engineRef.current?.resumeGame()}
-                className="flex min-h-[clamp(36px,9dvh,44px)] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-1.5 font-display text-[clamp(11px,2.6dvh,14px)] font-bold text-stone-950 active:scale-95 shadow-lg"
+                className="flex min-h-[clamp(36px,9dvh,44px)] w-full items-center justify-center gap-2 rounded-full border border-[#0e7490] bg-[#0891b2] px-4 py-1.5 font-display text-[clamp(11px,2.6dvh,14px)] font-bold text-white shadow-sm hover:bg-[#0e7490] active:scale-95"
               >
-                <Play className="h-4 w-4 fill-current" />
+                <ResumePlayIcon className="h-4 w-4" />
                 <span>Resume Game</span>
               </button>
               <div className="grid grid-cols-3 gap-[1.2vw]">
@@ -2454,25 +2596,42 @@ function GameViewport() {
                     engineRef.current?.resumeGame();
                     openMenu('settings');
                   }}
-                  className="flex min-h-[clamp(34px,8.5dvh,42px)] items-center justify-center gap-1 rounded-xl border border-stone-700 bg-stone-900 px-2 py-1 font-display text-[clamp(9.5px,2.2dvh,12px)] font-semibold text-stone-200 hover:bg-stone-800 active:scale-95"
+                  className="flex min-h-[clamp(34px,8.5dvh,42px)] items-center justify-center gap-1 rounded-full border border-[#b49d76] bg-[#faf6ee] px-2 py-1 font-display text-[clamp(9.5px,2.2dvh,12px)] font-bold text-[#3a3126] hover:bg-white active:scale-95"
                 >
-                  <Settings className="h-3.5 w-3.5 shrink-0" />
+                  <SettingsCogIcon className="h-3.5 w-3.5 shrink-0" />
                   <span className="truncate">Settings</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => engineRef.current?.restartGame()}
-                  className="flex min-h-[clamp(34px,8.5dvh,42px)] items-center justify-center gap-1 rounded-xl border border-stone-700 bg-stone-900 px-2 py-1 font-display text-[clamp(9.5px,2.2dvh,12px)] font-semibold text-stone-200 hover:bg-stone-800 active:scale-95"
-                >
-                  <RotateCcw className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">Restart W1</span>
-                </button>
+                {(() => {
+                  const isThirdPerson = accessibility.safeZoneThirdPerson ?? true;
+                  return (
+                    <button
+                      type="button"
+                      title="Toggle Safe Zone camera perspective between 3rd-Person Back and Isometric"
+                      onClick={() => {
+                        const next = !isThirdPerson;
+                        setAccessibility((prev) => ({
+                          ...prev,
+                          safeZoneThirdPerson: next,
+                        }));
+                        engineRef.current?.setSafeZoneThirdPerson(next);
+                      }}
+                      className="flex min-h-[clamp(34px,8.5dvh,42px)] items-center justify-center gap-1 rounded-full border border-[#b49d76] bg-[#faf6ee] px-2 py-1 font-display text-[clamp(9.5px,2.2dvh,12px)] font-bold text-[#3a3126] hover:bg-white active:scale-95"
+                    >
+                      {isThirdPerson ? (
+                        <CameraThirdPersonIcon className="h-3.5 w-3.5 shrink-0 text-[#0891b2]" />
+                      ) : (
+                        <CameraIsometricIcon className="h-3.5 w-3.5 shrink-0 text-[#0369a1]" />
+                      )}
+                      <span className="truncate">{isThirdPerson ? '3rd-Person' : 'Isometric'}</span>
+                    </button>
+                  );
+                })()}
                 <button
                   type="button"
                   onClick={() => engineRef.current?.returnToCharacterSelect()}
-                  className="flex min-h-[clamp(34px,8.5dvh,42px)] items-center justify-center gap-1 rounded-xl border border-stone-700 bg-stone-900 px-2 py-1 font-display text-[clamp(9.5px,2.2dvh,12px)] font-semibold text-amber-300 hover:bg-stone-800 active:scale-95"
+                  className="flex min-h-[clamp(34px,8.5dvh,42px)] items-center justify-center gap-1 rounded-full border border-[#b49d76] bg-[#faf6ee] px-2 py-1 font-display text-[clamp(9.5px,2.2dvh,12px)] font-bold text-[#0369a1] hover:bg-white active:scale-95"
                 >
-                  <Users className="h-3.5 w-3.5 shrink-0" />
+                  <HeroesBannerIcon className="h-3.5 w-3.5 shrink-0" />
                   <span className="truncate">Heroes</span>
                 </button>
               </div>
@@ -2481,29 +2640,29 @@ function GameViewport() {
         </div>
       )}
 
-      {/* Game Over Modal — Viewport-percentage sizing so all stats & actions fit cleanly inside mobile landscape */}
+      {/* Game Over Modal */}
       {phase === 'gameover' && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-stone-950/84 modal-safe-inset">
-          <div className="max-h-[88dvh] w-[min(90vw,380px)] overflow-y-auto rounded-2xl border border-red-500/40 bg-stone-950/96 p-[clamp(12px,3dvh,24px)] text-center shadow-2xl">
-            <h2 className="font-display text-balance text-[clamp(1.15rem,4.8dvh,1.875rem)] leading-tight font-extrabold text-red-400">
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#241d15]/65 backdrop-blur-[2px] modal-safe-inset">
+          <div className="max-h-[88dvh] w-[min(90vw,380px)] overflow-y-auto rounded-2xl bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 p-[clamp(12px,3dvh,24px)] text-center text-[#3a3126] shadow-2xl backdrop-blur-md">
+            <h2 className="font-display text-balance text-[clamp(1.15rem,4.8dvh,1.875rem)] leading-tight font-extrabold text-red-700">
               Fallen in Combat
             </h2>
-            <p className="mt-[clamp(4px,1.2dvh,8px)] text-[clamp(10px,2.5dvh,12px)] leading-snug text-stone-300">
+            <p className="mt-[clamp(4px,1.2dvh,8px)] text-[clamp(10px,2.5dvh,12px)] leading-snug text-[#5c4f3d]">
               Your banked EXP ({rpg.bankedExp.toLocaleString()}) and Apo Shards ({rpg.apoShards}) are preserved. Empower at the Spring Water Sanctuary before your next deployment.
             </p>
 
-            <div className="mt-[clamp(8px,2.2dvh,18px)] grid grid-cols-3 gap-[1.5vw] rounded-xl border border-stone-800 bg-stone-900/90 p-[clamp(8px,2dvh,12px)]">
+            <div className="mt-[clamp(8px,2.2dvh,18px)] grid grid-cols-3 gap-[1.5vw] rounded-xl border border-[#d6c9b2] bg-[#f7f2e7]/90 p-[clamp(8px,2dvh,12px)]">
               <div>
-                <div className="text-[clamp(9px,2.2dvh,11px)] text-stone-400">Kills</div>
-                <div className="font-mono-num mt-0.5 text-[clamp(14px,3.8dvh,18px)] font-bold text-stone-50">{hud.kills}</div>
+                <div className="text-[clamp(9px,2.2dvh,11px)] font-semibold text-[#6b5c48]">Kills</div>
+                <div className="font-mono-num mt-0.5 text-[clamp(14px,3.8dvh,18px)] font-bold text-[#352c21]">{hud.kills}</div>
               </div>
               <div>
-                <div className="text-[clamp(9px,2.2dvh,11px)] text-stone-400">Wave</div>
-                <div className="font-mono-num mt-0.5 text-[clamp(14px,3.8dvh,18px)] font-bold text-amber-400">{hud.wave}</div>
+                <div className="text-[clamp(9px,2.2dvh,11px)] font-semibold text-[#6b5c48]">Wave</div>
+                <div className="font-mono-num mt-0.5 text-[clamp(14px,3.8dvh,18px)] font-bold text-amber-700">{hud.wave}</div>
               </div>
               <div>
-                <div className="text-[clamp(9px,2.2dvh,11px)] text-stone-400">Shards</div>
-                <div className="font-mono-num mt-0.5 text-[clamp(14px,3.8dvh,18px)] font-bold text-cyan-300">{rpg.apoShards}</div>
+                <div className="text-[clamp(9px,2.2dvh,11px)] font-semibold text-[#6b5c48]">Shards</div>
+                <div className="font-mono-num mt-0.5 text-[clamp(14px,3.8dvh,18px)] font-bold text-[#0369a1]">{rpg.apoShards}</div>
               </div>
             </div>
 
@@ -2511,26 +2670,26 @@ function GameViewport() {
               <button
                 type="button"
                 onClick={() => engineRef.current?.reviveAtParkLobby()}
-                className="flex min-h-[clamp(36px,9.5dvh,46px)] w-full items-center justify-center gap-2 rounded-xl bg-sky-400 px-4 py-[clamp(6px,1.6dvh,12px)] font-display text-[clamp(11px,2.6dvh,14px)] font-extrabold text-stone-950 shadow-lg transition hover:bg-sky-300 active:scale-95"
+                className="flex min-h-[clamp(36px,9.5dvh,46px)] w-full items-center justify-center gap-2 rounded-full border border-[#0e7490] bg-[#0891b2] px-4 py-[clamp(6px,1.6dvh,12px)] font-display text-[clamp(11px,2.6dvh,14px)] font-extrabold text-white shadow-sm transition hover:bg-[#0e7490] active:scale-95"
               >
-                <Droplets className="h-4 w-4 shrink-0" />
+                <FountainChaliceIcon className="h-4 w-4 shrink-0" />
                 <span>Retreat to Sanctuary</span>
               </button>
               <div className="grid grid-cols-2 gap-[1.5vw]">
                 <button
                   type="button"
                   onClick={() => engineRef.current?.restartGame()}
-                  className="flex min-h-[clamp(34px,8.5dvh,44px)] items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-2.5 py-[clamp(5px,1.4dvh,10px)] font-display text-[clamp(10px,2.3dvh,12px)] font-bold text-stone-950 hover:bg-amber-400 active:scale-95"
+                  className="flex min-h-[clamp(34px,8.5dvh,44px)] items-center justify-center gap-1.5 rounded-full border border-[#b49d76] bg-[#faf6ee] px-2.5 py-[clamp(5px,1.4dvh,10px)] font-display text-[clamp(10px,2.3dvh,12px)] font-bold text-[#3a3126] hover:bg-white active:scale-95"
                 >
-                  <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+                  <RefreshCycleIcon className="h-3.5 w-3.5 shrink-0" />
                   <span className="truncate">Fresh Wave 1</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => engineRef.current?.returnToCharacterSelect()}
-                  className="flex min-h-[clamp(34px,8.5dvh,44px)] items-center justify-center gap-1.5 rounded-xl border border-stone-700 bg-stone-900 px-2.5 py-[clamp(5px,1.4dvh,10px)] font-display text-[clamp(10px,2.3dvh,12px)] font-semibold text-stone-200 hover:bg-stone-800 active:scale-95"
+                  className="flex min-h-[clamp(34px,8.5dvh,44px)] items-center justify-center gap-1.5 rounded-full border border-[#b49d76] bg-[#faf6ee] px-2.5 py-[clamp(5px,1.4dvh,10px)] font-display text-[clamp(10px,2.3dvh,12px)] font-bold text-[#3a3126] hover:bg-white active:scale-95"
                 >
-                  <Users className="h-3.5 w-3.5 shrink-0" />
+                  <HeroesBannerIcon className="h-3.5 w-3.5 shrink-0" />
                   <span className="truncate">Characters</span>
                 </button>
               </div>

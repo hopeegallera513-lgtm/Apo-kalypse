@@ -24,7 +24,9 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 import { AccessibilitySettings } from './game/constants';
+import { ElementType, ServantClass } from './game/loadout';
 import { BuildPreset, RpgState, mergeRpgWithDefaults } from './game/rpg';
+import { ALL_ELEMENTS, ALL_SERVANT_CLASSES } from './save/saveTypes';
 
 export const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -134,6 +136,9 @@ export interface CloudLoadedData {
   rpg: RpgState;
   bestScore: number;
   bestWave: number;
+  currentWave: number;
+  selectedServantClass?: ServantClass;
+  selectedElement?: ElementType;
   accessibility: AccessibilitySettings;
   existsInCloud: boolean;
   updatedAtMs: number;
@@ -190,11 +195,15 @@ export async function loadCloudUserProfile(user: User): Promise<CloudLoadedData 
 
     const updatedTs = data.updatedAt instanceof Timestamp ? data.updatedAt.toMillis() : Date.now();
 
+    const currentWave = Math.max(1, Math.floor(Number(data.currentWave ?? data.highestWave ?? 1)));
     const mergedRpg = mergeRpgWithDefaults({
+      charLevel: Number(data.charLevel ?? 1),
       bankedExp: Number(data.bankedExp ?? 0),
       apoShards: Number(data.apoShards ?? 0),
       radiantShards: Number(data.radiantShards ?? 0),
+      currentWave,
       highestWave: Number(data.highestWave ?? 1),
+      totalKills: Number(data.totalKills ?? 0),
       bountiesCompleted: Number(data.bountiesCompleted ?? 0),
       masteryXp: Number(data.masteryXp ?? 0),
       masteryRank: Number(data.masteryRank ?? 1),
@@ -203,6 +212,7 @@ export async function loadCloudUserProfile(user: User): Promise<CloudLoadedData 
       equippedWeapon: data.equippedWeapon ? String(data.equippedWeapon) : null,
       equippedArtifacts: data.equippedArtifacts as RpgState['equippedArtifacts'],
       unlockedRunes: Array.isArray(data.unlockedRunes) ? (data.unlockedRunes as string[]) : undefined,
+      unlockedSkills: Array.isArray(data.unlockedSkills) ? (data.unlockedSkills as string[]) : undefined,
       equippedRunes: data.equippedRunes as RpgState['equippedRunes'],
       weapons: Array.isArray(data.weapons) ? (data.weapons as RpgState['weapons']) : undefined,
       artifacts: Array.isArray(data.artifacts) ? (data.artifacts as RpgState['artifacts']) : undefined,
@@ -216,10 +226,24 @@ export async function loadCloudUserProfile(user: User): Promise<CloudLoadedData 
       updatedAtMs: updatedTs,
     });
 
+    const selectedServantClass =
+      typeof data.selectedServantClass === 'string' &&
+      (ALL_SERVANT_CLASSES as readonly string[]).includes(data.selectedServantClass)
+        ? (data.selectedServantClass as ServantClass)
+        : undefined;
+    const selectedElement =
+      typeof data.selectedElement === 'string' &&
+      (ALL_ELEMENTS as readonly string[]).includes(data.selectedElement)
+        ? (data.selectedElement as ElementType)
+        : undefined;
+
     return {
       rpg: mergedRpg,
       bestScore: Number(data.bestScore ?? 0),
       bestWave: Number(data.highestWave ?? 1),
+      currentWave: mergedRpg.currentWave,
+      selectedServantClass,
+      selectedElement,
       accessibility: {
         shakeStrength:
           typeof data.shakeStrength === 'number' ? Math.max(0, Math.min(1, data.shakeStrength)) : 1,
@@ -250,7 +274,15 @@ function buildUserProfilePayload(
   bestScore: number,
   bestWave: number,
   accessibility: AccessibilitySettings,
-  pvpStats?: { pvpRating: number; pvpWins: number; pvpLosses: number; friendUids: string[] }
+  pvpStats?: {
+    pvpRating: number;
+    pvpWins: number;
+    pvpLosses: number;
+    friendUids: string[];
+    currentWave?: number;
+    servantClass?: ServantClass;
+    element?: ElementType;
+  }
 ) {
   const sortedArtifacts = [...rpg.artifacts]
     .sort((a, b) => b.rarity - a.rarity || b.level - a.level)
@@ -263,9 +295,12 @@ function buildUserProfilePayload(
     apoShards: Math.max(0, Math.floor(rpg.apoShards)),
     radiantShards: Math.max(0, Math.floor(rpg.radiantShards)),
     highestWave: Math.max(1, Math.floor(Math.max(rpg.highestWave, bestWave))),
+    currentWave: Math.max(1, Math.min(10000, Math.floor(pvpStats?.currentWave ?? rpg.currentWave ?? 1))),
     bestScore: Math.max(0, Math.floor(bestScore)),
+    charLevel: Math.max(1, Math.min(50, Math.floor(rpg.charLevel ?? 1))),
+    totalKills: Math.max(0, Math.floor(rpg.totalKills ?? 0)),
     masteryXp: Math.max(0, Math.floor(rpg.masteryXp)),
-    masteryRank: Math.max(1, Math.floor(rpg.masteryRank)),
+    masteryRank: Math.max(1, Math.min(50, Math.floor(rpg.masteryRank))),
     bountiesCompleted: Math.max(0, Math.floor(rpg.bountiesCompleted)),
     fountainRanks: {
       ...rpg.fountainRanks,
@@ -276,7 +311,10 @@ function buildUserProfilePayload(
     equippedWeapon: (rpg.equippedWeapon ?? '').slice(0, 64),
     equippedArtifacts: rpg.equippedArtifacts,
     unlockedRunes: rpg.unlockedRunes.slice(0, 42),
+    unlockedSkills: (rpg.unlockedSkills ?? []).slice(0, 24),
     equippedRunes: rpg.equippedRunes,
+    ...(pvpStats?.servantClass ? { selectedServantClass: pvpStats.servantClass.slice(0, 24) } : {}),
+    ...(pvpStats?.element ? { selectedElement: pvpStats.element.slice(0, 24) } : {}),
     weapons: rpg.weapons.slice(0, 32),
     artifacts: sortedArtifacts,
     dailyQuestDate: rpg.dailyQuestDate.slice(0, 20),
@@ -304,7 +342,15 @@ export async function saveCloudUserProfile(
   bestWave: number,
   accessibility: AccessibilitySettings,
   existsInCloud: boolean,
-  pvpStats?: { pvpRating: number; pvpWins: number; pvpLosses: number; friendUids: string[] }
+  pvpStats?: {
+    pvpRating: number;
+    pvpWins: number;
+    pvpLosses: number;
+    friendUids: string[];
+    currentWave?: number;
+    servantClass?: ServantClass;
+    element?: ElementType;
+  }
 ): Promise<boolean> {
   const userPath = `users/${user.uid}`;
   const payload = buildUserProfilePayload(user, rpg, bestScore, bestWave, accessibility, pvpStats);

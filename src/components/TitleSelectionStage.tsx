@@ -1,13 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import { Cloud, LogIn, LogOut, Play, Shuffle, Volume2, VolumeX } from 'lucide-react';
 import {
+  ELEMENTS,
   CLASS_ORDER,
   CLASSES,
   ELEMENT_ORDER,
-  ELEMENTS,
   ElementType,
   ServantClass,
 } from '../game/loadout';
+import {
+  CloudSaveIcon,
+  ResumePlayIcon,
+  ShuffleDiceIcon,
+  SignInGateIcon,
+  SignOutGateIcon,
+  VolumeMutedIcon,
+  VolumeOnIcon,
+} from './FantasyIcons';
 import { ClassEmblem, ElementEmblem } from './GameEmblems';
 
 interface TitleSelectionStageProps {
@@ -31,79 +39,59 @@ interface TitleSelectionStageProps {
 const CLASS_STYLE: Record<
   ServantClass,
   {
-    bgGradient: string;
+    spotlightBg: string;
     borderAccent: string;
-    crestStroke: string;
-    plaqueLabel: string;
+    crestTint: string;
+    statTag: string;
   }
 > = {
   saber: {
-    bgGradient: 'linear-gradient(180deg, #1e3a8a 0%, #0f172a 85%)',
+    spotlightBg: 'radial-gradient(ellipse 85% 65% at 50% 34%, rgba(37, 99, 235, 0.52) 0%, rgba(15, 23, 42, 0.92) 72%, #0c0a09 100%)',
     borderAccent: '#60a5fa',
-    crestStroke: '#93c5fd',
-    plaqueLabel: 'ARMOR: Knight',
+    crestTint: '#93c5fd',
+    statTag: '+10% HP · Kill Heal',
   },
   archer: {
-    bgGradient: 'linear-gradient(180deg, #14532d 0%, #052e16 85%)',
+    spotlightBg: 'radial-gradient(ellipse 85% 65% at 50% 34%, rgba(22, 163, 74, 0.48) 0%, rgba(5, 46, 22, 0.92) 72%, #0c0a09 100%)',
     borderAccent: '#4ade80',
-    crestStroke: '#86efac',
-    plaqueLabel: 'WEAPON: Bow',
+    crestTint: '#86efac',
+    statTag: '+55% Range · Pierce',
   },
   lancer: {
-    bgGradient: 'linear-gradient(180deg, #5c0f24 0%, #1c1917 85%)',
+    spotlightBg: 'radial-gradient(ellipse 85% 65% at 50% 34%, rgba(190, 18, 60, 0.5) 0%, rgba(42, 12, 22, 0.92) 72%, #0c0a09 100%)',
     borderAccent: '#fb7185',
-    crestStroke: '#fda4af',
-    plaqueLabel: 'WEAPON: Lance',
+    crestTint: '#fda4af',
+    statTag: '+25% DMG · Line Thrust',
   },
   rider: {
-    bgGradient: 'linear-gradient(180deg, #78350f 0%, #1c1917 85%)',
+    spotlightBg: 'radial-gradient(ellipse 85% 65% at 50% 34%, rgba(217, 119, 6, 0.5) 0%, rgba(45, 24, 9, 0.92) 72%, #0c0a09 100%)',
     borderAccent: '#fbbf24',
-    crestStroke: '#fde68a',
-    plaqueLabel: 'SPEED: Charger',
+    crestTint: '#fde68a',
+    statTag: '+25% Spd · Swift Dash',
   },
   caster: {
-    bgGradient: 'linear-gradient(180deg, #581c87 0%, #1e1b4b 85%)',
+    spotlightBg: 'radial-gradient(ellipse 85% 65% at 50% 34%, rgba(147, 51, 234, 0.52) 0%, rgba(30, 27, 75, 0.92) 72%, #0c0a09 100%)',
     borderAccent: '#c084fc',
-    crestStroke: '#e9d5ff',
-    plaqueLabel: 'ARCANE: Mage',
+    crestTint: '#e9d5ff',
+    statTag: 'Auto-Target · +60% Elem',
   },
   assassin: {
-    bgGradient: 'linear-gradient(180deg, #27272a 0%, #09090b 85%)',
+    spotlightBg: 'radial-gradient(ellipse 85% 65% at 50% 34%, rgba(113, 113, 122, 0.44) 0%, rgba(24, 24, 27, 0.94) 72%, #09090b 100%)',
     borderAccent: '#a1a1aa',
-    crestStroke: '#d4d4d8',
-    plaqueLabel: 'CRIT: Dual Blade',
+    crestTint: '#e4e4e7',
+    statTag: '28% Crit · Rapid Strikes',
   },
   berserker: {
-    bgGradient: 'linear-gradient(180deg, #5c2208 0%, #1c1917 85%)',
+    spotlightBg: 'radial-gradient(ellipse 85% 65% at 50% 34%, rgba(234, 88, 12, 0.52) 0%, rgba(46, 18, 8, 0.92) 72%, #0c0a09 100%)',
     borderAccent: '#f97316',
-    crestStroke: '#fdba74',
-    plaqueLabel: 'STRENGTH: High',
+    crestTint: '#fdba74',
+    statTag: '+40% HP · Seismic Slam',
   },
 };
 
 const LEFT_CLASSES: ServantClass[] = ['saber', 'archer', 'lancer', 'rider'];
 const RIGHT_CLASSES: ServantClass[] = ['caster', 'assassin', 'berserker'];
 const ORB_ANGLES_DEG = [194, 159, 125, 90, 55, 21, -14];
-
-function ClassCrestWatermark({ servantClass, stroke }: { servantClass: ServantClass; stroke: string }) {
-  return (
-    <svg
-      viewBox="0 0 120 180"
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-0 h-full w-full opacity-25"
-    >
-      <circle cx="60" cy="76" r="42" fill="none" stroke={stroke} strokeWidth="1.2" strokeDasharray="4 4" />
-      <polygon points="60,22 96,76 60,130 24,76" fill="none" stroke={stroke} strokeWidth="1.2" />
-      {servantClass === 'caster' && (
-        <circle cx="60" cy="76" r="24" fill="none" stroke={stroke} strokeWidth="1.4" />
-      )}
-      {servantClass === 'saber' && <path d="M60 18 V138 M44 46 H76" stroke={stroke} strokeWidth="1.6" />}
-      {servantClass === 'rider' && (
-        <path d="M22 150 L48 36 M98 150 L72 36 M60 22 V150" stroke={stroke} strokeWidth="1.2" />
-      )}
-    </svg>
-  );
-}
 
 export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
   servantClass,
@@ -165,51 +153,73 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
         onClick={() => handleClassCardClick(id)}
         aria-pressed={isSel}
         aria-label={`Select ${c.name} (${c.role})`}
-        className={`pointer-events-auto group flex h-full min-h-0 flex-col items-center transition-all duration-300 focus-visible:outline-2 focus-visible:outline-amber-300 ${
+        style={{
+          background: st.spotlightBg,
+          borderColor: isSel ? accent : `${st.borderAccent}55`,
+          boxShadow: isSel
+            ? `0 0 24px ${accent}4d, inset 0 1px 0 rgba(255,255,255,0.22)`
+            : '0 12px 28px rgba(0,0,0,0.58), inset 0 1px 0 rgba(255,255,255,0.08)',
+        }}
+        className={`pointer-events-auto group relative flex h-full min-h-0 w-full flex-col overflow-hidden rounded-xl border text-left transition-[transform,opacity,box-shadow,border-color] duration-200 ease-out focus-visible:outline-2 focus-visible:outline-amber-300 ${
           isSel
-            ? 'scale-[1.03]'
+            ? 'scale-[1.03] z-10'
             : dimmedInPhase2
-            ? 'opacity-80 hover:-translate-y-0.5 hover:opacity-100'
-            : 'opacity-95 hover:-translate-y-0.5'
+            ? 'opacity-75 hover:-translate-y-0.5 hover:opacity-100'
+            : 'opacity-95 hover:-translate-y-0.5 hover:opacity-100'
         }`}
       >
-        <div
-          className="relative flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-t-xl border shadow-2xl"
-          style={{
-            background: st.bgGradient,
-            borderColor: isSel ? accent : `${st.borderAccent}66`,
-            boxShadow: isSel
-              ? `0 0 22px ${accent}55, inset 0 0 18px ${st.borderAccent}33`
-              : '0 10px 25px rgba(0,0,0,0.65)',
-          }}
+        {/* Top-right class crest emblem */}
+        <span
+          aria-hidden="true"
+          style={{ color: isSel ? accent : st.crestTint }}
+          className="pointer-events-none absolute top-[6%] right-[7%] z-20 flex h-[clamp(20px,3.6dvh,28px)] w-[clamp(20px,3.6dvh,28px)] items-center justify-center rounded-lg bg-black/35 backdrop-blur-xs transition-transform duration-200 group-hover:scale-105"
         >
-          <ClassCrestWatermark servantClass={id} stroke={st.crestStroke} />
-          <div className="relative z-10 flex items-center justify-between px-[6%] pt-[4%]">
-            <span className={`font-display truncate text-[clamp(10px,2.3dvh,14px)] font-bold tracking-wide drop-shadow ${isSel ? 'text-white' : 'text-stone-100'}`}>
-              {c.name}
-            </span>
-            <span className="shrink-0" style={{ color: isSel ? accent : st.crestStroke }}>
-              <ClassEmblem servantClass={id} className="h-[clamp(11px,2.4dvh,15px)] w-[clamp(11px,2.4dvh,15px)]" />
-            </span>
-          </div>
-          <div className="relative z-10 flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden">
-            <img
-              src={`/portraits/${id}.png`}
-              alt={c.name}
-              draggable={false}
-              className="max-h-full max-w-full object-contain object-bottom drop-shadow-[0_6px_12px_rgba(0,0,0,0.85)] transition-transform duration-300 group-hover:scale-[1.05]"
-            />
-          </div>
+          <ClassEmblem servantClass={id} className="h-[64%] w-[64%]" />
+        </span>
+
+        {/* Full-body portrait framed cleanly above bottom nameplate */}
+        <div className="relative z-10 flex min-h-0 w-full flex-1 items-end justify-center overflow-hidden px-[6%] pt-[8%] pb-[22%]">
+          <img
+            src={`/portraits/${id}.png`}
+            alt={c.name}
+            draggable={false}
+            className="max-h-full max-w-full object-contain object-bottom drop-shadow-[0_4px_10px_rgba(0,0,0,0.45)] transition-transform duration-200 ease-out group-hover:scale-[1.05]"
+          />
         </div>
 
+        {/* Measured bottom gradient scrim + clean typographic nameplate */}
         <div
-          className="w-full shrink-0 rounded-b-xl border border-t-stone-300/45 bg-gradient-to-b from-stone-600/95 via-stone-800 to-stone-950 px-1 py-[3%] text-center shadow-lg"
-          style={{ borderColor: isSel ? accent : '#57534e' }}
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col justify-end px-[8%] pt-[18%] pb-[7%]"
+          style={{
+            background:
+              'linear-gradient(180deg, rgba(12,10,9,0) 0%, rgba(12,10,9,0.72) 48%, rgba(12,10,9,0.96) 100%)',
+          }}
         >
-          <div className="truncate font-mono-num text-[clamp(8px,1.9dvh,10px)] font-bold tracking-wider text-stone-200">
-            {st.plaqueLabel}
+          <div className="flex items-baseline justify-between gap-1">
+            <span
+              className={`font-display truncate text-[clamp(11px,2.3dvh,15px)] font-bold tracking-wide ${
+                isSel ? 'text-white' : 'text-stone-100'
+              }`}
+            >
+              {c.name}
+            </span>
           </div>
+          <p className="truncate text-[clamp(8.5px,1.7dvh,11px)] font-medium text-stone-300/95">
+            {c.role}
+          </p>
+          <p className="hidden truncate text-[clamp(8px,1.4dvh,9.5px)] text-stone-400 lg:block">
+            {st.statTag}
+          </p>
         </div>
+
+        {/* Selected elemental bottom accent bar */}
+        {isSel && (
+          <span
+            aria-hidden="true"
+            style={{ backgroundColor: accent }}
+            className="pointer-events-none absolute inset-x-0 bottom-0 z-30 h-[3px]"
+          />
+        )}
       </button>
     );
   };
@@ -220,10 +230,10 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
       <div className="relative z-40 flex items-center justify-between gap-[1.5vw]">
         <div className="pointer-events-auto flex items-center gap-[1vw]">
           {userDisplayName ? (
-            <div className="flex min-h-[clamp(34px,9dvh,44px)] items-center gap-2 rounded-xl border border-sky-500/40 bg-stone-950/92 px-[clamp(8px,1.2vw,12px)] text-[clamp(10px,1.3vw,12px)] text-stone-200 shadow-lg">
-              <Cloud className="h-4 w-4 shrink-0 text-sky-300" />
-              <span className="max-w-[20vw] truncate font-semibold">{userDisplayName}</span>
-              <span className="hidden font-mono-num text-[10px] text-amber-300 sm:inline">
+            <div className="flex min-h-[clamp(34px,9dvh,44px)] items-center gap-2 rounded-xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 px-[clamp(8px,1.2vw,12px)] text-[clamp(10px,1.3vw,12px)] text-[#3a3126] shadow-lg backdrop-blur-md">
+              <CloudSaveIcon className="h-4 w-4 shrink-0 text-[#0891b2]" />
+              <span className="max-w-[20vw] truncate font-semibold text-[#352c21]">{userDisplayName}</span>
+              <span className="hidden font-mono-num text-[10px] font-bold text-amber-700 sm:inline">
                 W{bestWave} · {bestScore.toLocaleString()}
               </span>
               {onSignOut && (
@@ -231,9 +241,9 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
                   type="button"
                   onClick={onSignOut}
                   aria-label="Sign Out"
-                  className="ml-1 rounded-lg border border-stone-700 bg-stone-900 p-1.5 text-stone-300 hover:bg-stone-800"
+                  className="ml-1 rounded-lg border border-[#bfb095] bg-[#faf6ee] p-1.5 text-[#5c4f3d] hover:bg-white hover:text-[#2e261c]"
                 >
-                  <LogOut className="h-3.5 w-3.5" />
+                  <SignOutGateIcon className="h-3.5 w-3.5" />
                 </button>
               )}
             </div>
@@ -242,9 +252,9 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
               <button
                 type="button"
                 onClick={onSignInGoogle}
-                className="flex min-h-[clamp(34px,9dvh,44px)] items-center gap-1.5 rounded-xl border border-sky-400/50 bg-stone-950/92 px-[clamp(8px,1.2vw,12px)] text-[clamp(10px,1.3vw,12px)] font-bold text-sky-200 shadow-lg transition hover:bg-stone-900 active:scale-95"
+                className="flex min-h-[clamp(34px,9dvh,44px)] items-center gap-1.5 rounded-xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 px-[clamp(8px,1.2vw,12px)] text-[clamp(10px,1.3vw,12px)] font-bold text-[#0369a1] shadow-lg backdrop-blur-md transition hover:brightness-105 active:scale-95"
               >
-                <LogIn className="h-4 w-4 shrink-0 text-sky-300" />
+                <SignInGateIcon className="h-4 w-4 shrink-0 text-[#0891b2]" />
                 <span>Sign in with Google</span>
               </button>
             )
@@ -256,9 +266,9 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
             type="button"
             onClick={onToggleMute}
             aria-label={isMuted ? 'Unmute Audio' : 'Mute Audio'}
-            className="flex h-[clamp(34px,9dvh,44px)] w-[clamp(34px,9dvh,44px)] shrink-0 items-center justify-center rounded-xl border border-stone-600/80 bg-stone-950/92 text-stone-200 shadow-xl transition-colors hover:bg-stone-800 focus-visible:outline-2 focus-visible:outline-amber-300"
+            className="flex h-[clamp(34px,9dvh,44px)] w-[clamp(34px,9dvh,44px)] shrink-0 items-center justify-center rounded-xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 text-[#3a3126] shadow-xl backdrop-blur-md transition-colors hover:brightness-105 focus-visible:outline-2 focus-visible:outline-[#0891b2]"
           >
-            {isMuted ? <VolumeX className="h-4 w-4 text-red-400" /> : <Volume2 className="h-4 w-4" />}
+            {isMuted ? <VolumeMutedIcon className="h-4 w-4 text-rose-600" /> : <VolumeOnIcon className="h-4 w-4" />}
           </button>
         </div>
       </div>
@@ -267,8 +277,8 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
       {titleViewMode === 'hero' ? (
         <>
           <div className="pointer-events-none flex min-h-0 flex-1 items-center justify-between gap-[1.5vw]">
-            {/* Left Flanking Wing (26% width band) */}
-            <div className="grid h-[min(74dvh,540px)] w-[26vw] max-w-[360px] grid-cols-2 grid-rows-2 gap-[clamp(4px,1.2dvh,10px)]">
+            {/* Left Flanking Wing (26–27% width band) */}
+            <div className="grid h-[min(78dvh,580px)] w-[clamp(210px,27vw,376px)] grid-cols-2 grid-rows-2 gap-[clamp(6px,1.2dvh,12px)]">
               {LEFT_CLASSES.map((id) => renderPedestalCard(id))}
             </div>
 
@@ -321,29 +331,29 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
               )}
             </div>
 
-            {/* Right Flanking Wing (26% width band) */}
-            <div className="grid h-[min(74dvh,540px)] w-[26vw] max-w-[360px] grid-cols-2 grid-rows-2 gap-[clamp(4px,1.2dvh,10px)]">
+            {/* Right Flanking Wing (26–27% width band) */}
+            <div className="grid h-[min(78dvh,580px)] w-[clamp(210px,27vw,376px)] grid-cols-2 grid-rows-2 gap-[clamp(6px,1.2dvh,12px)]">
               {RIGHT_CLASSES.map((id) => renderPedestalCard(id))}
 
               <button
                 type="button"
                 onClick={handleRandomLoadout}
                 aria-label="Randomize Servant Class and Element"
-                className="pointer-events-auto group flex h-full min-h-0 flex-col items-center opacity-90 transition-all duration-300 hover:-translate-y-0.5 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-amber-300"
+                style={{
+                  background:
+                    'radial-gradient(ellipse 85% 65% at 50% 38%, rgba(217, 119, 6, 0.28) 0%, rgba(28, 25, 23, 0.94) 72%, #0c0a09 100%)',
+                }}
+                className="pointer-events-auto group relative flex h-full min-h-0 w-full flex-col items-center justify-center overflow-hidden rounded-xl border border-amber-400/40 p-[8%] text-center shadow-[0_12px_28px_rgba(0,0,0,0.58)] transition-[transform,opacity,border-color] duration-200 ease-out hover:-translate-y-0.5 hover:border-amber-300/75 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-amber-300"
               >
-                <div className="relative flex min-h-0 w-full flex-1 flex-col items-center justify-center overflow-hidden rounded-t-xl border border-amber-400/35 bg-gradient-to-b from-stone-800/90 via-stone-900/95 to-stone-950 p-[6%] text-center shadow-2xl">
-                  <span className="flex h-[clamp(28px,8dvh,46px)] w-[clamp(28px,8dvh,46px)] items-center justify-center rounded-full border border-amber-400/50 bg-amber-400/15 text-amber-300 transition-transform duration-300 group-hover:rotate-180">
-                    <Shuffle className="h-[52%] w-[52%]" />
-                  </span>
-                  <div className="mt-1 font-display text-[clamp(10px,2.3dvh,14px)] font-bold tracking-wide text-amber-200">
-                    Fate Roll
-                  </div>
+                <span className="flex h-[clamp(34px,8.2dvh,50px)] w-[clamp(34px,8.2dvh,50px)] items-center justify-center rounded-full border border-amber-400/50 bg-amber-400/15 text-amber-300 transition-transform duration-200 group-hover:rotate-180">
+                  <ShuffleDiceIcon className="h-[52%] w-[52%]" />
+                </span>
+                <div className="mt-2 font-display text-[clamp(11px,2.3dvh,15px)] font-bold tracking-wide text-amber-100">
+                  Fate Roll
                 </div>
-                <div className="w-full shrink-0 rounded-b-xl border border-stone-600/80 border-t-stone-400/40 bg-gradient-to-b from-stone-600/95 via-stone-800 to-stone-950 px-1 py-[3%] text-center shadow-lg">
-                  <div className="truncate font-mono-num text-[clamp(8px,1.9dvh,10px)] font-bold tracking-wider text-amber-200/90">
-                    RANDOMIZE
-                  </div>
-                </div>
+                <p className="mt-0.5 truncate text-[clamp(8.5px,1.7dvh,11px)] font-medium text-amber-200/75">
+                  Random Servant
+                </p>
               </button>
             </div>
           </div>
@@ -359,8 +369,8 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
           </div>
         </>
       ) : (
-        <div className="pointer-events-auto mx-auto mb-1 flex flex-wrap items-center justify-center gap-3 rounded-2xl border border-stone-700/80 bg-stone-950/94 px-4 py-2.5 shadow-2xl">
-          <span className="text-xs text-stone-300">
+        <div className="pointer-events-auto mx-auto mb-1 flex flex-wrap items-center justify-center gap-3 rounded-2xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 px-4 py-2.5 text-[#3a3126] shadow-2xl backdrop-blur-md">
+          <span className="text-xs text-[#5c4f3d]">
             Drag to pan Kidapawan Plaza · Scroll to zoom
           </span>
           <button
@@ -369,7 +379,7 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
             style={{ backgroundColor: accent }}
             className="inline-flex min-h-[44px] items-center gap-2 rounded-xl px-5 py-2 font-display text-xs font-extrabold text-stone-950 shadow-lg transition hover:brightness-110 active:scale-95 focus-visible:outline-2 focus-visible:outline-white"
           >
-            <Play className="h-4 w-4 fill-current" />
+            <ResumePlayIcon className="h-4 w-4" />
             <span>Enter Park Lobby</span>
           </button>
         </div>

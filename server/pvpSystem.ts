@@ -397,7 +397,7 @@ export class AuthoritativePvpSystem {
     c.lastMoveAt = now;
 
     // Server-authoritative speed cap validation (prevents speedhacks / teleportation)
-    const maxAllowedStep = (isDashing || c.dashTimer > 0 ? 32 : 17.5) * dt + 1.1;
+    const maxAllowedStep = (isDashing || c.dashTimer > 0 ? 38 : 17.5) * dt + 1.1;
     const dx = x - c.x;
     const dz = z - c.z;
     const dist = Math.hypot(dx, dz);

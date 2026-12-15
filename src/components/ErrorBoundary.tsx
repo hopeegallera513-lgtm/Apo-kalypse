@@ -30,16 +30,16 @@ export class ErrorBoundary extends Component<Props, State> {
   public render(): ReactNode {
     if (this.state.errorMessage) {
       return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950 p-6 text-stone-100">
-          <div className="w-full max-w-md rounded-xl border border-red-500/40 bg-stone-900 p-6 shadow-2xl">
-            <h2 className="font-display text-xl font-bold text-red-400">3D Viewport Interrupted</h2>
-            <p className="mt-2 text-sm leading-relaxed text-stone-300">{this.state.errorMessage}</p>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#241d15]/75 p-6 text-[#3a3126] backdrop-blur-[2px]">
+          <div className="w-full max-w-md rounded-xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 p-6 shadow-2xl backdrop-blur-md">
+            <h2 className="font-display text-xl font-bold text-rose-700">3D Viewport Interrupted</h2>
+            <p className="mt-2 text-sm leading-relaxed text-[#4a3e30]">{this.state.errorMessage}</p>
             <div className="mt-5 flex flex-wrap items-center gap-2.5">
               {this.state.recoveryAttempts < 3 && (
                 <button
                   type="button"
                   onClick={this.handleRecover}
-                  className="rounded-lg border border-stone-600 bg-stone-800 px-4 py-2.5 text-sm font-semibold text-stone-100 transition-transform hover:bg-stone-700 active:scale-95"
+                  className="rounded-lg border border-[#b49d76] bg-[#faf6ee] px-4 py-2.5 text-sm font-semibold text-[#3a3126] transition-transform hover:bg-white active:scale-95"
                 >
                   Try Recovery
                 </button>
@@ -47,7 +47,7 @@ export class ErrorBoundary extends Component<Props, State> {
               <button
                 type="button"
                 onClick={() => window.location.reload()}
-                className="rounded-lg bg-sky-500 px-5 py-2.5 text-sm font-semibold text-stone-950 transition-transform active:scale-95"
+                className="rounded-lg border border-[#0e7490] bg-[#0891b2] px-5 py-2.5 text-sm font-semibold text-white transition-transform hover:bg-[#0e7490] active:scale-95"
               >
                 Reload Application
               </button>

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { LayerBloomPass, QualityTier } from './layerBloomPass';
 import { DynamicResolutionScaler } from './dynamicResolution';
@@ -90,7 +91,7 @@ import {
   ZombieTemplateSet,
   ZombieThreatIndicators,
 } from './entities';
-import { CombatEntityPools, FxKind, FxPool, FxSpawnOptions } from './fxPool';
+import { CLASS_FX_PALETTE, CombatEntityPools, FxKind, FxPool, FxSpawnOptions } from './fxPool';
 import {
   colorizeGeometry,
   createMaterialPalette,
@@ -98,7 +99,11 @@ import {
   MaterialPalette,
   ResourceRegistry,
 } from './materials';
-import { createEnergySphereShaderMaterial, createStaminaCurveShaderMaterial } from './shaders';
+import {
+  createEnergySphereShaderMaterial,
+  createRollingMistOverlayShader,
+  createStaminaCurveShaderMaterial,
+} from './shaders';
 import { fastDistSq2D, SpatialHashGrid, StaticColliderGrid } from './spatialGrid';
 import { EngineDiagnosticsSnapshot, EngineTelemetry } from './telemetry';
 import {
@@ -164,13 +169,13 @@ function createParkSkyTexture(): THREE.CanvasTexture {
   canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
   const grad = ctx.createLinearGradient(0, 0, 0, 512);
-  // Bright storybook afternoon sky: airy cerulean zenith -> pastel sky-aqua -> soft sunlit cream-mint horizon
-  grad.addColorStop(0.0, '#6bb8e2');
-  grad.addColorStop(0.28, '#8ecceb');
-  grad.addColorStop(0.56, '#b7e2f2');
-  grad.addColorStop(0.80, '#d8f0f1');
-  grad.addColorStop(0.92, '#e6f4ea');
-  grad.addColorStop(1.0, '#edf5e4');
+  // Bright storybook afternoon sky (+5 saturation, -2 exposure trim)
+  grad.addColorStop(0.0, '#5eb2df');
+  grad.addColorStop(0.28, '#81c6e9');
+  grad.addColorStop(0.56, '#adddee');
+  grad.addColorStop(0.80, '#d0edef');
+  grad.addColorStop(0.92, '#def0e3');
+  grad.addColorStop(1.0, '#e6efd9');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 128, 512);
   const tex = new THREE.CanvasTexture(canvas);
@@ -302,6 +307,7 @@ const _shadowTexelSize =
 
 // Pre-allocated Zone Atmosphere Color Presets (Mystical Magical Plaza vs. Apocalyptic Monster-Overrun Combat Zone)
 const _parkFogColor = new THREE.Color(0xdbeafe);
+const _parkPerspFogColor = new THREE.Color(0xd9eff1);
 const _battleFogColor = new THREE.Color(0x1e1518);
 const _parkHemiSky = new THREE.Color(REALISTIC_VISUAL_CONFIG.hemiSkyColor);
 const _battleHemiSky = new THREE.Color(0x4a2f34);
@@ -311,6 +317,15 @@ const _parkKeyColor = new THREE.Color(REALISTIC_VISUAL_CONFIG.sunColor);
 const _battleKeyColor = new THREE.Color(0xdc8856);
 const _parkRimColor = new THREE.Color(0xc084fc);
 const _battleRimColor = new THREE.Color(0xf97316);
+const _parkMistColor = new THREE.Color(0xdcf0f4);
+const _parkMistShadow = new THREE.Color(0x9bc4cf);
+const _parkMistHigh = new THREE.Color(0xf8fdff);
+const _battleMistColor = new THREE.Color(0x3a3238);
+const _battleMistShadow = new THREE.Color(0x1b1519);
+const _battleMistHigh = new THREE.Color(0x6d585e);
+const _pvpMistColor = new THREE.Color(0xe4f3fc);
+const _pvpMistShadow = new THREE.Color(0xa6cfe8);
+const _pvpMistHigh = new THREE.Color(0xffffff);
 
 import {
   advanceComboChain,
@@ -385,6 +400,7 @@ export interface EngineCallbacks {
   onKill?: (info: { isBoss: boolean; isElite: boolean; x: number; z: number }) => void;
   onGainExp?: (amount: number) => void;
   onWaveClear?: (reward: WaveRewardGrant) => void;
+  onWaveProgress?: (resumeWave: number) => void;
   onPerfectDodge?: () => void;
   onOpenFountain?: () => void;
   onZoneChange?: (zone: PlayZone) => void;
@@ -441,12 +457,17 @@ export class KidapawanGameEngine {
   private renderPass!: RenderPass;
   private charBloomPass!: LayerBloomPass;
   private fxBloomPass!: LayerBloomPass;
+  private mistOverlayPass: ShaderPass | null = null;
   private bloomSharedTarget!: THREE.WebGLRenderTarget;
   private outputPass!: OutputPass;
+  private lastChunkFocusX = PLAZA_SPAWN_X;
+  private lastChunkFocusZ = PLAZA_SPAWN_Z;
+  private currentMistStrength = 0;
   private envRenderTarget: THREE.WebGLRenderTarget | null = null;
   private scene!: THREE.Scene;
   private cameraController!: CameraController;
   private camera!: THREE.OrthographicCamera;
+  private lobbyCamera!: THREE.PerspectiveCamera;
   private fountainCamera!: THREE.PerspectiveCamera;
   private keyLight!: THREE.DirectionalLight;
   private heroKeyLight!: THREE.DirectionalLight;
@@ -461,6 +482,8 @@ export class KidapawanGameEngine {
   private pvpSkyTex!: THREE.CanvasTexture;
   private battleAtmosphereMix = 0;
   private lastAppliedAtmoMix = -1;
+  private lobbyPerspFogBlend = 0;
+  private lastAppliedPerspFogBlend = -1;
   private palette!: MaterialPalette;
   private playerRig!: PlayerRig;
   private targetReticle!: TargetReticle;
@@ -491,6 +514,7 @@ export class KidapawanGameEngine {
   private zombieQueryScratch: ZombieEntity[] = [];
   private zombieSnapshotScratch: ZombieEntity[] = [];
   private lockOnScratch: ZombieEntity[] = [];
+  private readonly livingZombieIdxScratch: number[] = [];
   private lods: THREE.LOD[] = [];
   private updateWorldFn: (elapsed: number, dt?: number) => void = () => {};
   private realisticVisuals: RealisticVisualsController | null = null;
@@ -518,6 +542,7 @@ export class KidapawanGameEngine {
   private waveReinforcementsSpawned = false;
   private waveTotalCount = 6;
   private waveInitialHpTotal = 0;
+  private waveSpawnDelayTimer = 0;
   private waveBreatherTimer = 0;
 
   // Fountain, Runes, Bounties & World Events (synced from React RPG state)
@@ -534,6 +559,7 @@ export class KidapawanGameEngine {
   private savedBankedExp = 0;
   private savedApoShards = 0;
   private savedRadiantShards = 0;
+  private savedWave = 1;
 
   private phase: GamePhase = 'title';
   private isSoftwareGl = false;
@@ -603,7 +629,17 @@ export class KidapawanGameEngine {
 
   private titleViewMode: 'hero' | 'map' = 'hero';
   private characterFocus = false;
+  private characterMenuTab: string | null = null;
   private fountainFocus = false;
+  private safeZoneThirdPerson = true;
+  private lobbyOrbitYaw = Math.atan2(-PLAZA_SPAWN_X, -PLAZA_SPAWN_Z);
+  private lobbyOrbitPitch = 0.34;
+  private lobbyOrbitDist = 7.4;
+  private lobbyCamPos = new THREE.Vector3(PLAZA_SPAWN_X - 5.2, 4.2, PLAZA_SPAWN_Z + 5.2);
+  private lobbyCamLook = new THREE.Vector3(0, 1.5, 0);
+  private lobbyTargetScratch = new THREE.Vector3();
+  private lobbyDesiredScratch = new THREE.Vector3();
+  private lobbyCamNeedsSnap = true;
   private fountainCamPos = new THREE.Vector3(9.2, 6.8, 22.0);
   private fountainCamLook = new THREE.Vector3(3.6, 2.5, 1.5);
   private preFountainPos = new THREE.Vector3();
@@ -1013,6 +1049,12 @@ export class KidapawanGameEngine {
       );
       this.camera = this.cameraController.camera;
 
+      // Safe Zone 3rd-Person Back Perspective Camera
+      this.lobbyCamera = new THREE.PerspectiveCamera(52, aspect, 0.15, 460);
+      this.lobbyCamera.position.copy(this.lobbyCamPos);
+      this.lobbyCamera.lookAt(this.lobbyCamLook);
+      this.lobbyCamera.updateProjectionMatrix();
+
       // Cinematic Low-Angle Perspective Camera for Statue / Fountain Worship View
       this.fountainCamera = new THREE.PerspectiveCamera(42, aspect, 0.1, 460);
       this.fountainCamera.position.set(5.8, 2.75, 16.8);
@@ -1063,6 +1105,10 @@ export class KidapawanGameEngine {
         this.bloomSharedTarget
       );
       this.composer.addPass(this.fxBloomPass);
+
+      // Rolling mist cloud ring masking unloaded areas outside the 0.7x streamed window
+      this.mistOverlayPass = new ShaderPass(createRollingMistOverlayShader());
+      this.composer.addPass(this.mistOverlayPass);
 
       // OutputPass handles sRGB output and ACES tone mapping
       this.outputPass = new OutputPass();
@@ -1270,13 +1316,15 @@ export class KidapawanGameEngine {
 
       this.applyAtmosphereVisuals(0);
       if (useShadows) {
-        this.worldCtrl.setActiveZone('combat_zone');
+        this.worldCtrl.setActiveZone('combat_zone', COMBAT_SPAWN_POS.x, COMBAT_SPAWN_POS.z, aspect);
         this.renderer.compile(this.scene, this.camera);
-        this.worldCtrl.setActiveZone('park_lobby');
+        this.worldCtrl.setActiveZone('park_lobby', PLAZA_SPAWN_X, PLAZA_SPAWN_Z, aspect);
         this.renderer.compile(this.scene, this.camera);
       } else {
-        this.worldCtrl.setActiveZone('park_lobby');
+        this.worldCtrl.setActiveZone('park_lobby', PLAZA_SPAWN_X, PLAZA_SPAWN_Z, aspect);
       }
+      this.lastChunkFocusX = PLAZA_SPAWN_X;
+      this.lastChunkFocusZ = PLAZA_SPAWN_Z;
       this.scene.updateMatrixWorld();
 
       this.attachEvents();
@@ -1334,6 +1382,10 @@ export class KidapawanGameEngine {
     const aspect = width / height;
     this.drs.setBaseResolution(width, height);
     this.cameraController.resize(width, height);
+    if (this.lobbyCamera) {
+      this.lobbyCamera.aspect = aspect;
+      this.lobbyCamera.updateProjectionMatrix();
+    }
     if (this.fountainCamera) {
       this.fountainCamera.aspect = aspect;
       this.fountainCamera.updateProjectionMatrix();
@@ -1350,10 +1402,11 @@ export class KidapawanGameEngine {
       );
     }
     this.worldCtrl?.setPixelRatio(this.renderer.getPixelRatio());
+    this.worldCtrl?.updateStreaming(this.lastChunkFocusX, this.lastChunkFocusZ, aspect);
     if (this.scene && this.camera && !this.contextLost) {
       const gl = this.renderer.getContext();
       if (!gl.isContextLost()) {
-        const activeCam = this.fountainFocus && this.fountainCamera ? this.fountainCamera : this.camera;
+        const activeCam = this.getActiveRenderCamera();
         if (this.composer) {
           this.renderPass.camera = activeCam;
           this.charBloomPass.targetCamera = activeCam;
@@ -1433,7 +1486,50 @@ export class KidapawanGameEngine {
     }
   }
 
+  private isLobbyPerspectiveMode(): boolean {
+    return (
+      this.safeZoneThirdPerson &&
+      this.activeZone === 'park_lobby' &&
+      this.phase !== 'title' &&
+      !this.characterFocus &&
+      !this.fountainFocus
+    );
+  }
+
+  private getActiveRenderCamera(): THREE.Camera {
+    if (this.fountainFocus && this.phase === 'playing' && this.fountainCamera) {
+      return this.fountainCamera;
+    }
+    if (this.isLobbyPerspectiveMode() && this.lobbyCamera) {
+      return this.lobbyCamera;
+    }
+    return this.camera;
+  }
+
+  public setSafeZoneThirdPerson(enabled: boolean): void {
+    const next = Boolean(enabled);
+    if (this.safeZoneThirdPerson === next) return;
+    this.safeZoneThirdPerson = next;
+    if (next) {
+      if (this.playerRig) {
+        const pp = this.playerRig.group.position;
+        this.lobbyOrbitYaw =
+          Math.hypot(pp.x, pp.z) > 2.5
+            ? Math.atan2(-pp.x, -pp.z)
+            : this.playerRig.group.rotation.y;
+      } else {
+        this.lobbyOrbitYaw = Math.atan2(-PLAZA_SPAWN_X, -PLAZA_SPAWN_Z);
+      }
+      this.lobbyOrbitPitch = THREE.MathUtils.clamp(this.lobbyOrbitPitch, 0.14, 1.0);
+      this.lobbyCamNeedsSnap = true;
+    }
+  }
+
   private handleWheel(e: WheelEvent): void {
+    if (this.isLobbyPerspectiveMode()) {
+      this.lobbyOrbitDist = THREE.MathUtils.clamp(this.lobbyOrbitDist + e.deltaY * 0.007, 4.5, 15.0);
+      return;
+    }
     const nextZoom = THREE.MathUtils.clamp(this.baseZoom - e.deltaY * 0.001, MIN_ZOOM, MAX_ZOOM);
     if (nextZoom !== this.baseZoom) {
       this.baseZoom = nextZoom;
@@ -1468,20 +1564,25 @@ export class KidapawanGameEngine {
       }
     }
 
-    if (this.activePointers.size === 1 && this.phase === 'title') {
-      if (this.titleViewMode === 'hero') {
-        this.titleHeroYawOffset += dx * 0.012;
-      } else {
-        this.titleMapPan.x = THREE.MathUtils.clamp(
-          this.titleMapPan.x - (dx - dy) * 0.14,
-          WORLD_BOUNDS.minX + 20,
-          WORLD_BOUNDS.maxX - 20
-        );
-        this.titleMapPan.z = THREE.MathUtils.clamp(
-          this.titleMapPan.z - (dx + dy) * 0.14,
-          WORLD_BOUNDS.minZ + 20,
-          WORLD_BOUNDS.maxZ - 20
-        );
+    if (this.activePointers.size === 1) {
+      if (this.phase === 'title') {
+        if (this.titleViewMode === 'hero') {
+          this.titleHeroYawOffset += dx * 0.012;
+        } else {
+          this.titleMapPan.x = THREE.MathUtils.clamp(
+            this.titleMapPan.x - (dx - dy) * 0.14,
+            WORLD_BOUNDS.minX + 20,
+            WORLD_BOUNDS.maxX - 20
+          );
+          this.titleMapPan.z = THREE.MathUtils.clamp(
+            this.titleMapPan.z - (dx + dy) * 0.14,
+            WORLD_BOUNDS.minZ + 20,
+            WORLD_BOUNDS.maxZ - 20
+          );
+        }
+      } else if (this.phase === 'playing' && this.isLobbyPerspectiveMode()) {
+        this.lobbyOrbitYaw -= dx * 0.0062;
+        this.lobbyOrbitPitch = THREE.MathUtils.clamp(this.lobbyOrbitPitch + dy * 0.0052, 0.12, 1.05);
       }
     }
 
@@ -1490,23 +1591,41 @@ export class KidapawanGameEngine {
       const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
       if (this.lastPinchDist !== null && this.lastPinchDist > 0) {
         const ratio = dist / this.lastPinchDist;
-        this.baseZoom = THREE.MathUtils.clamp(this.baseZoom * ratio, MIN_ZOOM, MAX_ZOOM);
-        if (this.phase !== 'title' || this.titleViewMode === 'map') {
-          this.camera.zoom = this.baseZoom;
-          this.camera.updateProjectionMatrix();
+        if (this.isLobbyPerspectiveMode()) {
+          this.lobbyOrbitDist = THREE.MathUtils.clamp(this.lobbyOrbitDist / ratio, 4.5, 15.0);
+        } else {
+          this.baseZoom = THREE.MathUtils.clamp(this.baseZoom * ratio, MIN_ZOOM, MAX_ZOOM);
+          if (this.phase !== 'title' || this.titleViewMode === 'map') {
+            this.camera.zoom = this.baseZoom;
+            this.camera.updateProjectionMatrix();
+          }
         }
       }
       this.lastPinchDist = dist;
     }
   }
 
-  public setCharacterFocus(focused: boolean): void {
-    if (this.characterFocus === focused) return;
+  public setCharacterFocus(focused: boolean, tab?: string | null): void {
+    const resolvedTab = focused ? (tab ?? this.characterMenuTab ?? 'character') : null;
+    if (this.characterFocus === focused && this.characterMenuTab === resolvedTab) return;
     this.characterFocus = focused;
-    if (focused) {
-      // Face the character toward the front camera angle when opening the menu
-      this.menuOrbitAngle = 0;
+    this.characterMenuTab = resolvedTab;
+    this.menuOrbitAngle = 0;
+    if (this.playerRig) {
+      if (!focused) {
+        this.playerRig.setShowcasePose(null);
+      } else if (resolvedTab === 'bag' || resolvedTab === 'weapon') {
+        this.playerRig.setShowcasePose('weapon');
+      } else if (resolvedTab === 'artifacts' || resolvedTab === 'runes') {
+        this.playerRig.setShowcasePose('runes');
+      } else {
+        this.playerRig.setShowcasePose('idle');
+      }
     }
+  }
+
+  public setCharacterMenuTab(tab: string | null): void {
+    this.setCharacterFocus(tab !== null, tab);
   }
 
   public setFountainFocus(focused: boolean): void {
@@ -1533,6 +1652,13 @@ export class KidapawanGameEngine {
       this.playerRig.group.rotation.y = faceYaw;
       this.playerState.facing.set(-px, 0, -pz).normalize();
 
+      if (this.worldCtrl && this.camera) {
+        const viewAspect = this.camera.right / Math.max(0.01, this.camera.top);
+        this.lastChunkFocusX = 0;
+        this.lastChunkFocusZ = 0;
+        this.worldCtrl.updateStreaming(0, 0, viewAspect);
+      }
+
       if (this.reducedMotion) {
         this.fountainCamPos.set(5.8, 2.75, 16.8);
         this.fountainCamLook.set(5.2, 3.2, 0.0);
@@ -1545,12 +1671,18 @@ export class KidapawanGameEngine {
       this.playerRig.group.position.copy(this.preFountainPos);
       this.playerRig.group.rotation.y = this.preFountainYaw;
       this.hasPreFountainPose = false;
+      if (this.worldCtrl && this.camera) {
+        const viewAspect = this.camera.right / Math.max(0.01, this.camera.top);
+        this.lastChunkFocusX = this.preFountainPos.x;
+        this.lastChunkFocusZ = this.preFountainPos.z;
+        this.worldCtrl.updateStreaming(this.preFountainPos.x, this.preFountainPos.z, viewAspect);
+      }
     }
   }
 
-  public rotateCharacterMenu(dx: number): void {
-    if (!this.characterFocus) return;
-    this.menuOrbitAngle -= dx * 0.008;
+  public rotateCharacterMenu(_dx: number): void {
+    // Camera keeps a static front-facing portrait angle while the Character Menu is open.
+    this.menuOrbitAngle = 0;
   }
 
   public getDiagnostics(): EngineDiagnosticsSnapshot {
@@ -1567,6 +1699,7 @@ export class KidapawanGameEngine {
       wasmKernelsActive: wasmKernels.isWasmActive,
       characterTriangles: this.playerRig?.triangleCount,
       classTriangleCounts: this.playerRig?.classTriangleCounts,
+      loadedChunks: this.worldCtrl?.getLoadedChunkCount() ?? 0,
     });
   }
 
@@ -1605,7 +1738,7 @@ export class KidapawanGameEngine {
           ((e.clientX - rect.left) / rect.width) * 2 - 1,
           -((e.clientY - rect.top) / rect.height) * 2 + 1
         );
-        this.pickRaycaster.setFromCamera(this.pickNdc, this.camera);
+        this.pickRaycaster.setFromCamera(this.pickNdc, this.getActiveRenderCamera());
         const pickedUid = this.remotePlayers?.pickRemotePlayer(this.pickRaycaster);
         if (pickedUid) {
           this.callbacks.onSelectRemotePlayer?.(pickedUid);
@@ -1665,6 +1798,23 @@ export class KidapawanGameEngine {
     this.savedApoShards = apoShards;
     this.savedRadiantShards = radiantShards;
     this.syncHud(true);
+  }
+
+  public setSavedWave(wave: number): void {
+    const normalized = Math.max(1, Math.floor(Number.isFinite(wave) ? wave : 1));
+    this.savedWave = normalized;
+    if (
+      this.phase === 'title' ||
+      (this.activeZone === 'park_lobby' && !this.waveSpawnedForCurrentDeployment && !this.waveCleared)
+    ) {
+      this.playerState.wave = normalized;
+      this.syncHud(true);
+    }
+  }
+
+  public getResumeWave(): number {
+    if (this.phase === 'title') return Math.max(1, this.savedWave);
+    return Math.max(1, this.waveCleared ? this.playerState.wave + 1 : this.playerState.wave);
   }
 
   public setBountyAndEvent(bounty: ActiveBountyState | null, evt: ActiveWorldEventState | null): void {
@@ -1776,6 +1926,8 @@ export class KidapawanGameEngine {
         this.playerState.wave++;
         this.waveCleared = false;
       }
+      this.savedWave = this.playerState.wave;
+      this.callbacks.onWaveProgress?.(this.savedWave);
       this.waveSpawnedForCurrentDeployment = true;
       this.worldCtrl.setReturnPortalActive(false);
       this.spawnWave(this.playerState.wave);
@@ -1805,6 +1957,8 @@ export class KidapawanGameEngine {
     if (this.activeZone !== 'combat_zone' || !this.waveCleared) return;
     this.playerState.wave++;
     this.waveCleared = false;
+    this.savedWave = this.playerState.wave;
+    this.callbacks.onWaveProgress?.(this.savedWave);
     this.worldCtrl.setReturnPortalActive(false);
     this.playerState.hp = Math.min(this.playerState.maxHp, this.playerState.hp + Math.round(this.playerState.maxHp * 0.25 * this.stats.healingMult));
     this.skillCd = 0;
@@ -1838,8 +1992,15 @@ export class KidapawanGameEngine {
 
   private applyAtmosphereVisuals(mix: number): void {
     const m = THREE.MathUtils.clamp(mix, 0, 1);
-    if (Math.abs(m - this.lastAppliedAtmoMix) < 0.0004) return;
+    const p = THREE.MathUtils.clamp(this.lobbyPerspFogBlend, 0, 1);
+    if (
+      Math.abs(m - this.lastAppliedAtmoMix) < 0.0004 &&
+      Math.abs(p - this.lastAppliedPerspFogBlend) < 0.0004
+    ) {
+      return;
+    }
     this.lastAppliedAtmoMix = m;
+    this.lastAppliedPerspFogBlend = p;
 
     this.palette.atmosphereUniforms.uBattleMix.value = m;
     if (this.renderer) {
@@ -1850,9 +2011,28 @@ export class KidapawanGameEngine {
       );
     }
 
+    const perspWeight = p * (1 - m);
     this.sceneFog.color.lerpColors(_parkFogColor, _battleFogColor, m);
-    this.sceneFog.near = THREE.MathUtils.lerp(96, 38, m);
-    this.sceneFog.far = THREE.MathUtils.lerp(295, 165, m);
+    if (perspWeight > 0.0004) {
+      this.sceneFog.color.lerp(_parkPerspFogColor, perspWeight);
+    }
+    const baseNear = THREE.MathUtils.lerp(260, 34, m);
+    const baseFar = THREE.MathUtils.lerp(420, 132, m);
+    this.sceneFog.near = THREE.MathUtils.lerp(baseNear, 44, perspWeight);
+    this.sceneFog.far = THREE.MathUtils.lerp(baseFar, 108, perspWeight);
+
+    if (this.mistOverlayPass) {
+      const mu = this.mistOverlayPass.uniforms;
+      if (this.activeZone === 'pvp_arena') {
+        (mu.uMistColor.value as THREE.Color).copy(_pvpMistColor);
+        (mu.uMistShadowColor.value as THREE.Color).copy(_pvpMistShadow);
+        (mu.uMistHighlightColor.value as THREE.Color).copy(_pvpMistHigh);
+      } else {
+        (mu.uMistColor.value as THREE.Color).lerpColors(_parkMistColor, _battleMistColor, m);
+        (mu.uMistShadowColor.value as THREE.Color).lerpColors(_parkMistShadow, _battleMistShadow, m);
+        (mu.uMistHighlightColor.value as THREE.Color).lerpColors(_parkMistHigh, _battleMistHigh, m);
+      }
+    }
 
     this.hemiLight.color.lerpColors(_parkHemiSky, _battleHemiSky, m);
     this.hemiLight.groundColor.lerpColors(_parkHemiGround, _battleHemiGround, m);
@@ -1927,6 +2107,10 @@ export class KidapawanGameEngine {
       this.stamina = me.stamina;
       this.energy = me.energy;
       this.cameraController.setTarget(me.x, 0, me.z);
+      this.lastChunkFocusX = me.x;
+      this.lastChunkFocusZ = me.z;
+      const viewAspect = this.camera ? this.camera.right / Math.max(0.01, this.camera.top) : 16 / 9;
+      this.worldCtrl.updateStreaming(me.x, me.z, viewAspect);
     }
     if (opp) {
       this.remotePlayers?.clearAll();
@@ -2034,7 +2218,13 @@ export class KidapawanGameEngine {
     if (inPlaza) {
       this.playerLanternLight.intensity = 0;
     }
-    this.worldCtrl.setActiveZone(zone);
+    const spawnX = zone === 'pvp_arena' ? -9.5 : zone === 'park_lobby' ? PLAZA_SPAWN_X : COMBAT_SPAWN_POS.x;
+    const spawnZ = zone === 'pvp_arena' ? 0 : zone === 'park_lobby' ? PLAZA_SPAWN_Z : COMBAT_SPAWN_POS.z;
+    const spawnY = zone === 'pvp_arena' ? 0 : getGroundElevation(spawnX, spawnZ);
+    const viewAspect = this.camera ? this.camera.right / Math.max(0.01, this.camera.top) : 16 / 9;
+    this.lastChunkFocusX = spawnX;
+    this.lastChunkFocusZ = spawnZ;
+    this.worldCtrl.setActiveZone(zone, spawnX, spawnZ, viewAspect);
     this.scene.background =
       zone === 'pvp_arena'
         ? this.pvpSkyTex
@@ -2042,19 +2232,27 @@ export class KidapawanGameEngine {
         ? this.parkSkyTex
         : this.battleSkyTex;
     this.battleAtmosphereMix = zone === 'combat_zone' ? 1 : 0;
+    this.lastAppliedAtmoMix = -1;
     this.applyAtmosphereVisuals(this.battleAtmosphereMix);
     this.activeColliderGrid = zone === 'park_lobby' ? this.lobbyColliderGrid : this.combatColliderGrid;
     this.activeColliderGrid.uploadToWasm();
     if (zone === 'combat_zone') {
       wasmKernels.buildNavGrid(1);
     }
-    const spawnX = zone === 'pvp_arena' ? -9.5 : zone === 'park_lobby' ? PLAZA_SPAWN_X : COMBAT_SPAWN_POS.x;
-    const spawnZ = zone === 'pvp_arena' ? 0 : zone === 'park_lobby' ? PLAZA_SPAWN_Z : COMBAT_SPAWN_POS.z;
-    const spawnY = zone === 'pvp_arena' ? 0 : getGroundElevation(spawnX, spawnZ);
     this.playerRig.group.position.set(spawnX, spawnY, spawnZ);
     this.playerRig.group.rotation.y =
-      zone === 'pvp_arena' ? Math.PI * 0.5 : zone === 'park_lobby' ? -Math.PI * 0.25 : -Math.PI * 0.5;
+      zone === 'pvp_arena'
+        ? Math.PI * 0.5
+        : zone === 'park_lobby'
+        ? Math.atan2(-spawnX, -spawnZ)
+        : -Math.PI * 0.5;
     this.playerState.facing.set(Math.sin(this.playerRig.group.rotation.y), 0, Math.cos(this.playerRig.group.rotation.y));
+    if (zone === 'park_lobby') {
+      this.lobbyOrbitYaw = this.playerRig.group.rotation.y;
+      this.lobbyOrbitPitch = 0.34;
+      this.lobbyOrbitDist = 7.4;
+      this.lobbyCamNeedsSnap = true;
+    }
     this.cameraController.setTarget(spawnX, spawnY, spawnZ);
     _lookAheadCur.set(0, 0, 0);
     this.portalAutoCooldown = 1.6;
@@ -2073,7 +2271,7 @@ export class KidapawanGameEngine {
   public startGame(loadout?: Loadout): void {
     if (loadout) this.setLoadout(loadout);
     this.sound.unlock();
-    this.resetRun();
+    this.resetRun(true);
     this.playerState.invulnTimer = 2.2;
 
     if (this.reducedMotion) {
@@ -2102,6 +2300,19 @@ export class KidapawanGameEngine {
     this.particles.burst(PLAZA_SPAWN_X, spawnY + 1.1, PLAZA_SPAWN_Z, 0xe0f2fe, 20, 7.0);
     this.spawnFx('ring', PLAZA_SPAWN_X, PLAZA_SPAWN_Z, 0, 1.3, 9.5, elemHex, 0.58);
 
+    this.lobbyOrbitYaw = Math.atan2(-PLAZA_SPAWN_X, -PLAZA_SPAWN_Z);
+    this.lobbyOrbitPitch = 0.34;
+    this.lobbyOrbitDist = 7.4;
+    if (this.reducedMotion) {
+      this.lobbyCamNeedsSnap = true;
+    } else {
+      const fSin = Math.sin(this.lobbyOrbitYaw);
+      const fCos = Math.cos(this.lobbyOrbitYaw);
+      this.lobbyCamPos.set(PLAZA_SPAWN_X - fSin * 3.8, spawnY + 2.6, PLAZA_SPAWN_Z - fCos * 3.8);
+      this.lobbyCamLook.set(PLAZA_SPAWN_X, spawnY + 1.5, PLAZA_SPAWN_Z);
+      this.lobbyCamNeedsSnap = false;
+    }
+
     this.setPhase('playing');
   }
 
@@ -2121,7 +2332,8 @@ export class KidapawanGameEngine {
 
   public restartGame(): void {
     this.sound.unlock();
-    this.resetRun();
+    this.resetRun(false);
+    this.callbacks.onWaveProgress?.(1);
     this.playerState.invulnTimer = 1.8;
     this.startBurstTimer = 0;
     this.startCameraPullTimer = 0;
@@ -2133,9 +2345,11 @@ export class KidapawanGameEngine {
 
   public returnToCharacterSelect(): void {
     this.sound.unlock();
-    this.resetRun();
+    this.resetRun(true);
     this.titleViewMode = 'hero';
     this.characterFocus = false;
+    this.characterMenuTab = null;
+    this.playerRig?.setShowcasePose(null);
     this.titleHeroCamBlend = 1;
     this.startBurstTimer = 0;
     this.startCameraPullTimer = 0;
@@ -2229,6 +2443,9 @@ export class KidapawanGameEngine {
   public setAccessibility(settings: AccessibilitySettings): void {
     this.shakeStrength = Math.max(0, Math.min(1, settings.shakeStrength));
     this.reducedMotion = Boolean(settings.reducedMotion);
+    if (typeof settings.safeZoneThirdPerson === 'boolean') {
+      this.setSafeZoneThirdPerson(settings.safeZoneThirdPerson);
+    }
     const bStr = typeof settings.bloomStrength === 'number' ? Math.max(0, Math.min(2, settings.bloomStrength)) : 0;
     const bRad = typeof settings.bloomRadius === 'number' ? Math.max(0.1, Math.min(2, settings.bloomRadius)) : 2.0;
     if (this.charBloomPass) {
@@ -2326,13 +2543,14 @@ export class KidapawanGameEngine {
     this.statuses.clear();
     this.waveReinforcements = [];
     this.waveReinforcementsSpawned = false;
+    this.waveSpawnDelayTimer = 0;
     this.lockedTargetId = null;
     this.hardLockedTargetId = null;
     if (this.targetReticle) this.targetReticle.group.visible = false;
     if (this.threatIndicators) this.threatIndicators.clear();
   }
 
-  private resetRun(): void {
+  private resetRun(preserveSavedWave = true): void {
     this.clearFx();
     this.clearCombatEntities();
     this.runId++;
@@ -2373,7 +2591,10 @@ export class KidapawanGameEngine {
     this.playerState.score = 0;
     this.playerState.combo = 0;
     this.playerState.comboTimer = 0;
-    this.playerState.wave = 1;
+    if (!preserveSavedWave) {
+      this.savedWave = 1;
+    }
+    this.playerState.wave = Math.max(1, this.savedWave);
     this.playerState.attackCd = 0;
     this.playerState.slashTimer = 0;
     this.playerState.dashTimer = 0;
@@ -2466,6 +2687,36 @@ export class KidapawanGameEngine {
     return { x: wasmKernels.wgWaveMult[8], z: wasmKernels.wgWaveMult[9] };
   }
 
+  private isSpawnClear(x: number, z: number, minEnemySq: number, minPlayerSq = 0): boolean {
+    if (minPlayerSq > 0 && this.playerRig) {
+      const pp = this.playerRig.group.position;
+      const pdx = x - pp.x;
+      const pdz = z - pp.z;
+      if (pdx * pdx + pdz * pdz < minPlayerSq) return false;
+    }
+    for (let i = 0; i < this.zombies.length; i++) {
+      const zom = this.zombies[i];
+      if (zom.hp <= 0) continue;
+      const dx = x - zom.group.position.x;
+      const dz = z - zom.group.position.z;
+      if (dx * dx + dz * dz < minEnemySq) return false;
+    }
+    return true;
+  }
+
+  private getNearestEnemySq(x: number, z: number): number {
+    let minSq = Infinity;
+    for (let i = 0; i < this.zombies.length; i++) {
+      const zom = this.zombies[i];
+      if (zom.hp <= 0) continue;
+      const dx = x - zom.group.position.x;
+      const dz = z - zom.group.position.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < minSq) minSq = dSq;
+    }
+    return minSq;
+  }
+
   private spawnEnemySpec(spec: WaveEnemySpec, wave: number): ZombieEntity {
     const isBoss = spec.kind === 'boss';
     const profile = getWaveDifficultyProfile(wave);
@@ -2480,11 +2731,23 @@ export class KidapawanGameEngine {
       ];
       const pp = this.playerRig.group.position;
       spawnCandidates.sort((a, b) => Math.hypot(a.x - pp.x, a.z - pp.z) - Math.hypot(b.x - pp.x, b.z - pp.z));
-      const chosen = spawnCandidates[0];
-      _projVec.set(chosen.x, 0, chosen.z);
-      this.resolveCollisions(_projVec, 2.0, true);
-      spawnX = _projVec.x;
-      spawnZ = _projVec.z;
+      let chosenX = spawnCandidates[0].x;
+      let chosenZ = spawnCandidates[0].z;
+      for (let c = 0; c < spawnCandidates.length; c++) {
+        _projVec.set(spawnCandidates[c].x, 0, spawnCandidates[c].z);
+        this.resolveCollisions(_projVec, 2.0, true);
+        if (this.isSpawnClear(_projVec.x, _projVec.z, 4.84)) {
+          chosenX = _projVec.x;
+          chosenZ = _projVec.z;
+          break;
+        }
+        if (c === 0) {
+          chosenX = _projVec.x;
+          chosenZ = _projVec.z;
+        }
+      }
+      spawnX = chosenX;
+      spawnZ = chosenZ;
     } else {
       let anomalyX = 0;
       let anomalyZ = 0;
@@ -2499,19 +2762,62 @@ export class KidapawanGameEngine {
         hasAnomaly = true;
       }
 
-      if (hasAnomaly) {
-        const ang = Math.random() * Math.PI * 2;
-        const rad = 6 + Math.random() * 22;
-        spawnX = anomalyX + Math.cos(ang) * rad;
-        spawnZ = anomalyZ + Math.sin(ang) * rad;
-        _projVec.set(spawnX, 0, spawnZ);
-        this.resolveCollisions(_projVec, 1.2, true);
-        spawnX = _projVec.x;
-        spawnZ = _projVec.z;
-      } else {
-        const pos = this.pickPlazaPerimeterStreetPos(18);
-        spawnX = pos.x;
-        spawnZ = pos.z;
+      const preferredSq = 6.25; // 2.5m preferred spacing
+      const floorSq = 4.2025; // >= 2.05m hard floor spacing (> 2.0m requirement)
+      let bestX = 0;
+      let bestZ = 0;
+      let bestNearestSq = -1;
+      let foundPreferred = false;
+      const baseAngle = Math.random() * Math.PI * 2;
+      const goldenAngle = 2.39996323;
+
+      for (let attempt = 0; attempt < 24; attempt++) {
+        let candX = 0;
+        let candZ = 0;
+        if (hasAnomaly) {
+          const ang = baseAngle + attempt * goldenAngle;
+          const rad = 7 + ((attempt * 5.5 + Math.random() * 6) % 24);
+          candX = anomalyX + Math.cos(ang) * rad;
+          candZ = anomalyZ + Math.sin(ang) * rad;
+          _projVec.set(candX, 0, candZ);
+          this.resolveCollisions(_projVec, 1.2, true);
+          candX = _projVec.x;
+          candZ = _projVec.z;
+        } else {
+          const pos = this.pickPlazaPerimeterStreetPos(18);
+          candX = pos.x;
+          candZ = pos.z;
+          if (attempt > 0) {
+            const jAng = baseAngle + attempt * goldenAngle;
+            const jDist = 2.2 + (attempt % 4) * 1.4;
+            _projVec.set(candX + Math.cos(jAng) * jDist, 0, candZ + Math.sin(jAng) * jDist);
+            this.resolveCollisions(_projVec, 1.2, true);
+            candX = _projVec.x;
+            candZ = _projVec.z;
+          }
+        }
+
+        if (this.isSpawnClear(candX, candZ, preferredSq, 64)) {
+          spawnX = candX;
+          spawnZ = candZ;
+          foundPreferred = true;
+          break;
+        }
+        const nearestSq = this.getNearestEnemySq(candX, candZ);
+        if (nearestSq >= floorSq && nearestSq > bestNearestSq) {
+          bestNearestSq = nearestSq;
+          bestX = candX;
+          bestZ = candZ;
+        } else if (bestNearestSq < 0 || nearestSq > bestNearestSq) {
+          bestNearestSq = nearestSq;
+          bestX = candX;
+          bestZ = candZ;
+        }
+      }
+
+      if (!foundPreferred) {
+        spawnX = bestX;
+        spawnZ = bestZ;
       }
     }
 
@@ -2574,12 +2880,16 @@ export class KidapawanGameEngine {
     this.waveCleared = false;
     this.waveDurationSec = 90 + Math.min(90, waveNum * 5);
     this.waveTimeRemainingSec = this.waveDurationSec;
-    this.waveReinforcements = [...def.reinforcements];
-    this.waveReinforcementsSpawned = false;
     this.waveTotalCount = def.initial.length + def.reinforcements.length;
     this.waveInitialHpTotal = 0;
 
-    for (let i = 0; i < def.initial.length; i++) {
+    // Cap active monsters at 10; if total wave monsters >= 20, delay spawning overflow & reinforcements
+    const initialCount = Math.min(10, def.initial.length);
+    this.waveReinforcements = [...def.initial.slice(initialCount), ...def.reinforcements];
+    this.waveReinforcementsSpawned = false;
+    this.waveSpawnDelayTimer = this.waveTotalCount >= 20 ? 2.5 : 0;
+
+    for (let i = 0; i < initialCount; i++) {
       const z = this.spawnEnemySpec(def.initial[i], waveNum);
       this.waveInitialHpTotal += z.maxHp;
     }
@@ -2592,34 +2902,72 @@ export class KidapawanGameEngine {
       this.waveTimeRemainingSec = Math.max(0, this.waveTimeRemainingSec - dt);
     }
 
-    if (!this.waveReinforcementsSpawned && this.waveReinforcements.length > 0) {
-      let activeHp = 0;
-      for (let i = 0; i < this.zombies.length; i++) {
-        activeHp += Math.max(0, this.zombies[i].hp);
-      }
-      if (
-        this.zombies.length <= 2 ||
-        (this.waveInitialHpTotal > 0 && activeHp < this.waveInitialHpTotal * 0.35)
-      ) {
-        this.waveReinforcementsSpawned = true;
-        const batch = this.waveReinforcements.splice(0, this.waveReinforcements.length);
+    if (this.waveReinforcements.length > 0) {
+      if (this.waveTotalCount >= 20) {
+        this.waveSpawnDelayTimer = Math.max(0, this.waveSpawnDelayTimer - dt);
+        if (this.zombies.length === 0) {
+          this.waveSpawnDelayTimer = Math.min(this.waveSpawnDelayTimer, 0.35);
+        }
+        if (this.waveSpawnDelayTimer <= 0 && this.zombies.length < 10) {
+          const slots = 10 - this.zombies.length;
+          const spawnCount = Math.min(slots, 3, this.waveReinforcements.length);
+          const batch = this.waveReinforcements.splice(0, spawnCount);
+          for (let i = 0; i < batch.length; i++) {
+            this.spawnEnemySpec(batch[i], ps.wave);
+          }
+          this.waveSpawnDelayTimer = this.waveReinforcements.length > 0 ? 1.2 : 0;
+          if (!this.waveReinforcementsSpawned) {
+            this.waveReinforcementsSpawned = true;
+            this.emitFloatText(
+              this.playerRig.group.position.x,
+              4.4,
+              this.playerRig.group.position.z,
+              'REINFORCEMENTS INCOMING!',
+              '#f97316',
+              1.2
+            );
+          }
+          this.syncHud(true);
+        }
+      } else if (!this.waveReinforcementsSpawned) {
+        let activeHp = 0;
+        for (let i = 0; i < this.zombies.length; i++) {
+          activeHp += Math.max(0, this.zombies[i].hp);
+        }
+        if (
+          this.zombies.length <= 2 ||
+          (this.waveInitialHpTotal > 0 && activeHp < this.waveInitialHpTotal * 0.35)
+        ) {
+          this.waveReinforcementsSpawned = true;
+          const slots = Math.max(0, 10 - this.zombies.length);
+          const batch = this.waveReinforcements.splice(0, slots);
+          for (let i = 0; i < batch.length; i++) {
+            this.spawnEnemySpec(batch[i], ps.wave);
+          }
+          this.emitFloatText(
+            this.playerRig.group.position.x,
+            4.4,
+            this.playerRig.group.position.z,
+            'REINFORCEMENTS INCOMING!',
+            '#f97316',
+            1.2
+          );
+          this.syncHud(true);
+        }
+      } else if (this.zombies.length < 10) {
+        const slots = 10 - this.zombies.length;
+        const batch = this.waveReinforcements.splice(0, slots);
         for (let i = 0; i < batch.length; i++) {
           this.spawnEnemySpec(batch[i], ps.wave);
         }
-        this.emitFloatText(
-          this.playerRig.group.position.x,
-          4.4,
-          this.playerRig.group.position.z,
-          'REINFORCEMENTS INCOMING!',
-          '#f97316',
-          1.2
-        );
         this.syncHud(true);
       }
     }
 
     if (!this.waveCleared && this.zombies.length === 0 && this.waveReinforcements.length === 0) {
       this.waveCleared = true;
+      this.savedWave = ps.wave + 1;
+      this.callbacks.onWaveProgress?.(this.savedWave);
       this.worldCtrl.setReturnPortalActive(true);
       ps.score += ps.wave * 500;
       const spireTier = getWaveSpireTier(this.waveTimeRemainingSec, this.waveDurationSec);
@@ -2627,10 +2975,9 @@ export class KidapawanGameEngine {
       if (reward.granted) {
         reward.spireTier = spireTier;
         if (spireTier === 'gold') {
-          reward.apoShards += 2;
+          reward.apoShards += 1;
           reward.bonusExp = Math.round(reward.bonusExp * 1.5);
         } else if (spireTier === 'silver') {
-          reward.apoShards += 1;
           reward.bonusExp = Math.round(reward.bonusExp * 1.25);
         }
       }
@@ -2737,6 +3084,39 @@ export class KidapawanGameEngine {
       this.playerRig.group.rotation.y = Math.atan2(this.playerState.facing.x, this.playerState.facing.z);
     }
     return target;
+  }
+
+  private findLivingZombieById(zombieId: number): ZombieEntity | null {
+    if (zombieId < 0) return null;
+    for (let i = 0; i < this.zombies.length; i++) {
+      const z = this.zombies[i];
+      if (z.id === zombieId && z.hp > 0 && z.group.visible) {
+        return z;
+      }
+    }
+    return null;
+  }
+
+  private pickRandomLivingZombie(excludeId = -1): ZombieEntity | null {
+    const scratch = this.livingZombieIdxScratch;
+    scratch.length = 0;
+    for (let i = 0; i < this.zombies.length; i++) {
+      const z = this.zombies[i];
+      if (z.hp > 0 && z.group.visible && z.id !== excludeId) {
+        scratch.push(i);
+      }
+    }
+    if (scratch.length === 0 && excludeId >= 0) {
+      for (let i = 0; i < this.zombies.length; i++) {
+        const z = this.zombies[i];
+        if (z.hp > 0 && z.group.visible) {
+          scratch.push(i);
+        }
+      }
+    }
+    if (scratch.length === 0) return null;
+    const pickedIdx = scratch[(Math.random() * scratch.length) | 0];
+    return this.zombies[pickedIdx] ?? null;
   }
 
   private gainSigil(amount = 1): void {
@@ -2930,11 +3310,17 @@ export class KidapawanGameEngine {
       this.resolveCollisions(this.playerRig.group.position, PLAYER_RADIUS, false);
     }
     this.playerRig.playAttackClip(step.animClip, swingDur);
-    const slashHex = isCounterStrike ? 0x38bdf8 : ps.overdriveTimer > 0 ? 0xfbbf24 : ELEMENTS[this.loadout.element].hex;
+    const fxSwatch = CLASS_FX_PALETTE[this.loadout.servantClass];
+    const slashHex = isCounterStrike ? 0x38bdf8 : ps.overdriveTimer > 0 ? 0xfbbf24 : fxSwatch.primary;
+    const slashSecondaryHex = isCounterStrike ? 0xe0f2fe : ps.overdriveTimer > 0 ? 0xfef9c3 : fxSwatch.core;
     this.playerRig.slashMat.uniforms.uOpacity.value = step.slash.opacity;
     this.playerRig.slashMat.uniforms.uProgress.value = 0;
     this.playerRig.slashMat.uniforms.uTime.value = this.elapsed;
     this.playerRig.slashMat.uniforms.uColor.value.setHex(slashHex);
+    if (this.playerRig.slashMat.uniforms.uSecondaryColor) {
+      this.playerRig.slashMat.uniforms.uSecondaryColor.value.setHex(slashSecondaryHex);
+    }
+    this.playerRig.slashCoreMat.color.setHex(slashSecondaryHex);
     this.playerRig.slashCoreMat.opacity = step.slash.opacity;
     ps.attackCd = ATTACK_COOLDOWN * cdMult * step.cd;
     ps.slashTimer = swingDur;
@@ -2942,6 +3328,209 @@ export class KidapawanGameEngine {
     const slashTiltX = step.slash.tilt?.[0] ?? 0;
     const slashTiltZ = step.slash.tilt?.[1] ?? 0;
     this.playerRig.slashMesh.rotation.set(slashTiltX, -Math.PI * 0.5 + step.slash.rot[0], slashTiltZ, 'YXZ');
+
+    const atkYaw = Math.atan2(ps.facing.x, ps.facing.z);
+    const atkPos = this.playerRig.group.position;
+    const clip = step.animClip;
+    if (clip === 'Saber_Slash_L2R_Up') {
+      this.spawnFxExt({
+        kind: 'slashArc',
+        x: atkPos.x + ps.facing.x * 1.1,
+        y: atkPos.y + 1.25,
+        z: atkPos.z + ps.facing.z * 1.1,
+        rotY: atkYaw - Math.PI * 0.5,
+        tiltZ: -0.68,
+        s0: 1.5,
+        s1: 3.2,
+        hex: fxSwatch.accent,
+        secondaryHex: fxSwatch.core,
+        life: 0.22,
+        delaySec: 0.035,
+      });
+    } else if (clip === 'Saber_Gauntlet_Bash') {
+      this.spawnFx('ring', atkPos.x + ps.facing.x * 1.4, atkPos.z + ps.facing.z * 1.4, 0, 0.4, 2.3, fxSwatch.secondary, 0.24);
+    } else if (clip === 'Saber_Overhead_Slam') {
+      const impX = atkPos.x + ps.facing.x * 2.0;
+      const impZ = atkPos.z + ps.facing.z * 2.0;
+      this.spawnFx('ring', impX, impZ, 0, 0.6, 3.8, fxSwatch.secondary, 0.34);
+      this.spawnFxExt({
+        kind: 'lightPillar',
+        x: impX,
+        z: impZ,
+        s0: 1.2,
+        s1: 4.2,
+        width: 0.75,
+        hex: fxSwatch.secondary,
+        secondaryHex: fxSwatch.core,
+        life: 0.3,
+      });
+    } else if (clip === 'Archer_BackflipShot') {
+      this.spawnFx('ring', atkPos.x, atkPos.z, 0, 0.6, 2.6, fxSwatch.secondary, 0.28);
+      this.spawnFxExt({
+        kind: 'slashArc',
+        x: atkPos.x,
+        y: atkPos.y + 1.3,
+        z: atkPos.z,
+        rotY: atkYaw,
+        tiltZ: 0.24,
+        s0: 1.2,
+        s1: 2.5,
+        hex: fxSwatch.primary,
+        secondaryHex: fxSwatch.core,
+        life: 0.26,
+      });
+    } else if (clip === 'Lancer_TripleJab') {
+      const latX = -ps.facing.z;
+      const latZ = ps.facing.x;
+      for (let f = -1; f <= 1; f++) {
+        this.spawnFxExt({
+          kind: 'beam',
+          x: atkPos.x + latX * f * 0.45,
+          y: atkPos.y + 1.15 + Math.abs(f) * 0.14,
+          z: atkPos.z + latZ * f * 0.45,
+          rotY: atkYaw,
+          s0: 1.4,
+          s1: 4.6,
+          width: 0.42,
+          hex: fxSwatch.primary,
+          secondaryHex: fxSwatch.core,
+          life: 0.2,
+          delaySec: Math.abs(f) * 0.03,
+        });
+      }
+    } else if (clip === 'Lancer_SpiralPierce') {
+      this.spawnFxExt({
+        kind: 'beam',
+        x: atkPos.x,
+        y: atkPos.y + 1.2,
+        z: atkPos.z,
+        rotY: atkYaw,
+        s0: 1.8,
+        s1: 5.4,
+        width: 0.95,
+        hex: fxSwatch.primary,
+        secondaryHex: fxSwatch.core,
+        life: 0.28,
+      });
+      this.spawnFx('ring', atkPos.x + ps.facing.x * 2.2, atkPos.z + ps.facing.z * 2.2, 0, 0.4, 2.1, fxSwatch.secondary, 0.24);
+    } else if (clip === 'Lancer_HookPull') {
+      this.spawnFxExt({
+        kind: 'slashArc',
+        x: atkPos.x + ps.facing.x * 1.6,
+        y: atkPos.y + 1.18,
+        z: atkPos.z + ps.facing.z * 1.6,
+        rotY: atkYaw - Math.PI * 0.5,
+        tiltZ: -0.42,
+        s0: 1.8,
+        s1: 4.0,
+        hex: fxSwatch.primary,
+        secondaryHex: fxSwatch.core,
+        life: 0.24,
+      });
+    } else if (clip === 'Rider_CloakWhip') {
+      this.spawnFxExt({
+        kind: 'slashArc',
+        x: atkPos.x,
+        y: atkPos.y + 1.15,
+        z: atkPos.z,
+        rotY: atkYaw - Math.PI * 0.5,
+        tiltZ: 0.18,
+        s0: 1.8,
+        s1: 4.1,
+        hex: fxSwatch.secondary,
+        secondaryHex: fxSwatch.core,
+        life: 0.25,
+      });
+    } else if (clip === 'Rider_VaultKnee') {
+      this.spawnFx('ring', atkPos.x + ps.facing.x * 1.2, atkPos.z + ps.facing.z * 1.2, 0, 0.4, 2.4, fxSwatch.secondary, 0.22);
+    } else if (clip === 'Rider_LowSlide') {
+      this.spawnFxExt({
+        kind: 'beam',
+        x: atkPos.x,
+        y: atkPos.y + 0.35,
+        z: atkPos.z,
+        rotY: atkYaw,
+        s0: 1.5,
+        s1: 4.6,
+        width: 1.4,
+        hex: fxSwatch.primary,
+        secondaryHex: fxSwatch.core,
+        life: 0.26,
+      });
+    } else if (clip === 'Rider_PouchDetonate') {
+      const impX = atkPos.x + ps.facing.x * 1.8;
+      const impZ = atkPos.z + ps.facing.z * 1.8;
+      this.spawnFx('ring', impX, impZ, 0, 0.5, 3.2, fxSwatch.secondary, 0.32);
+      this.spawnFxExt({ kind: 'dome', x: impX, z: impZ, s0: 0.6, s1: 2.3, hex: fxSwatch.primary, life: 0.28 });
+    } else if (clip === 'Caster_StaffPulse') {
+      this.spawnFxExt({ kind: 'rune', x: atkPos.x, z: atkPos.z, s0: 0.8, s1: 3.1, hex: fxSwatch.secondary, life: 0.34, spinY: 2.8 });
+      this.spawnFx('ring', atkPos.x, atkPos.z, 0, 0.6, 3.4, fxSwatch.primary, 0.28);
+    } else if (clip === 'Caster_PillarDetonate') {
+      const cx = atkPos.x + ps.facing.x * 3.8;
+      const cz = atkPos.z + ps.facing.z * 3.8;
+      const latX = -ps.facing.z * 1.25;
+      const latZ = ps.facing.x * 1.25;
+      this.spawnFxExt({ kind: 'rune', x: cx, z: cz, s0: 1.0, s1: 3.4, hex: fxSwatch.secondary, life: 0.45, spinY: 2.4 });
+      this.spawnFxExt({ kind: 'crystalSpire', x: cx, z: cz, s0: 0.4, s1: 1.45, width: 1.15, hex: fxSwatch.secondary, secondaryHex: fxSwatch.core, life: 0.55 });
+      this.spawnFxExt({ kind: 'crystalSpire', x: cx + latX, z: cz + latZ, rotY: 0.8, s0: 0.3, s1: 1.05, width: 0.88, hex: fxSwatch.primary, secondaryHex: fxSwatch.core, life: 0.5, delaySec: 0.04 });
+      this.spawnFxExt({ kind: 'crystalSpire', x: cx - latX, z: cz - latZ, rotY: -0.7, s0: 0.3, s1: 1.05, width: 0.88, hex: fxSwatch.primary, secondaryHex: fxSwatch.core, life: 0.5, delaySec: 0.06 });
+    } else if (clip === 'Assassin_Dagger_Cross' || clip === 'Assassin_ScissorFlurry') {
+      for (let xDir = -1; xDir <= 1; xDir += 2) {
+        this.spawnFxExt({
+          kind: 'slashArc',
+          x: atkPos.x + ps.facing.x * 1.0,
+          y: atkPos.y + 1.22,
+          z: atkPos.z + ps.facing.z * 1.0,
+          rotY: atkYaw - Math.PI * 0.5,
+          tiltZ: xDir * 0.72,
+          s0: 1.4,
+          s1: 2.9,
+          hex: xDir > 0 ? fxSwatch.accent : fxSwatch.primary,
+          secondaryHex: fxSwatch.core,
+          life: 0.2,
+          delaySec: xDir > 0 ? 0.03 : 0,
+        });
+      }
+    } else if (clip === 'Assassin_Eviscerate') {
+      this.spawnFx('ring', atkPos.x + ps.facing.x * 1.3, atkPos.z + ps.facing.z * 1.3, 0, 0.5, 3.2, fxSwatch.accent, 0.28);
+      this.spawnFxExt({
+        kind: 'slashArc',
+        x: atkPos.x,
+        y: atkPos.y + 0.55,
+        z: atkPos.z,
+        rotY: atkYaw,
+        tiltZ: 0.08,
+        s0: 1.7,
+        s1: 3.7,
+        hex: fxSwatch.primary,
+        secondaryHex: fxSwatch.core,
+        life: 0.25,
+      });
+    } else if (clip === 'Berserker_Whirlwind') {
+      this.spawnFx('ring', atkPos.x, atkPos.z, 0, 0.8, 3.8, fxSwatch.secondary, 0.32);
+      this.spawnFxExt({
+        kind: 'slashArc',
+        x: atkPos.x,
+        y: atkPos.y + 1.25,
+        z: atkPos.z,
+        rotY: atkYaw + 1.2,
+        tiltZ: 0.14,
+        s0: 2.0,
+        s1: 4.3,
+        hex: fxSwatch.primary,
+        secondaryHex: fxSwatch.core,
+        life: 0.28,
+      });
+    } else if (clip === 'Berserker_Earthshatter') {
+      const impX = atkPos.x + ps.facing.x * 2.2;
+      const impZ = atkPos.z + ps.facing.z * 2.2;
+      const latX = -ps.facing.z * 1.2;
+      const latZ = ps.facing.x * 1.2;
+      this.spawnFx('ring', impX, impZ, 0, 0.7, 4.1, fxSwatch.secondary, 0.36);
+      this.spawnFxExt({ kind: 'magmaSpike', x: impX, z: impZ, s0: 0.4, s1: 1.35, width: 1.2, hex: fxSwatch.secondary, secondaryHex: fxSwatch.core, life: 0.52 });
+      this.spawnFxExt({ kind: 'magmaSpike', x: impX + latX, z: impZ + latZ, rotY: 1.1, s0: 0.3, s1: 0.95, width: 0.9, hex: fxSwatch.accent, secondaryHex: fxSwatch.core, life: 0.46, delaySec: 0.04 });
+      this.spawnFxExt({ kind: 'magmaSpike', x: impX - latX, z: impZ - latZ, rotY: -0.9, s0: 0.3, s1: 0.95, width: 0.9, hex: fxSwatch.accent, secondaryHex: fxSwatch.core, life: 0.46, delaySec: 0.05 });
+    }
 
     if (step.isFinisher || isCounterStrike) {
       this.sound.playFinisher();
@@ -2960,7 +3549,7 @@ export class KidapawanGameEngine {
         ps.facing.x,
         ps.facing.z,
         1.1,
-        slashHex,
+        fxSwatch.secondary,
         12,
         17,
         0.28,
@@ -2976,7 +3565,7 @@ export class KidapawanGameEngine {
         ps.facing.x,
         ps.facing.z,
         0.85,
-        slashHex,
+        fxSwatch.secondary,
         5,
         14,
         0.2,
@@ -3020,13 +3609,63 @@ export class KidapawanGameEngine {
           : step.spawnProjectile === 'pierce_wave' || step.spawnProjectile === 'earth_crack'
           ? 'wave'
           : 'arrow';
-      const projSpeed = pKind === 'arrow' ? 17 : pKind === 'wave' ? 12 : 14;
+      const projSpeed = pKind === 'arrow' ? 28 : pKind === 'wave' ? 12 : 14;
+      const projHex =
+        this.loadout.servantClass === 'archer' ||
+        this.loadout.servantClass === 'caster' ||
+        this.loadout.servantClass === 'saber' ||
+        this.loadout.servantClass === 'assassin'
+          ? fxSwatch.accent
+          : ELEMENTS[this.loadout.element].hex;
+
+      const isCasterProj = this.loadout.servantClass === 'caster';
+      if (isCasterProj) {
+        const scratch = this.livingZombieIdxScratch;
+        scratch.length = 0;
+        for (let j = 0; j < this.zombies.length; j++) {
+          const z = this.zombies[j];
+          if (z.hp > 0 && z.group.visible) {
+            scratch.push(j);
+          }
+        }
+      }
 
       for (let i = 0; i < count; i++) {
         const offset = count > 1 ? (i - (count - 1) / 2) * spread : 0;
         const angle = baseAngle + offset;
-        const dirX = Math.sin(angle);
-        const dirZ = Math.cos(angle);
+        let dirX = Math.sin(angle);
+        let dirZ = Math.cos(angle);
+        let targetZombieId = -1;
+
+        if (isCasterProj) {
+          const scratch = this.livingZombieIdxScratch;
+          if (scratch.length > 0) {
+            const randIdx = scratch[(Math.random() * scratch.length) | 0];
+            const randTarget = this.zombies[randIdx];
+            if (randTarget) {
+              targetZombieId = randTarget.id;
+              const tdx = randTarget.group.position.x - this.playerRig.group.position.x;
+              const tdz = randTarget.group.position.z - this.playerRig.group.position.z;
+              const tDist = Math.hypot(tdx, tdz);
+              if (tDist > 0.05) {
+                dirX = tdx / tDist;
+                dirZ = tdz / tDist;
+              }
+            }
+          } else if (this.activeZone === 'pvp_arena' && this.pvpOpponentUid) {
+            const oppPos = this.remotePlayers?.getAvatarPosition(this.pvpOpponentUid);
+            if (oppPos) {
+              const tdx = oppPos.x - this.playerRig.group.position.x;
+              const tdz = oppPos.z - this.playerRig.group.position.z;
+              const tDist = Math.hypot(tdx, tdz);
+              if (tDist > 0.05) {
+                dirX = tdx / tDist;
+                dirZ = tdz / tDist;
+              }
+            }
+          }
+        }
+
         const proj = this.entityPools.acquireProjectile(
           this.playerRig.group.position.x + dirX * 0.9,
           1.5,
@@ -3036,8 +3675,14 @@ export class KidapawanGameEngine {
           projSpeed,
           projDmg,
           pKind,
-          ELEMENTS[this.loadout.element].hex
+          projHex
         );
+        if (isCasterProj) {
+          proj.autoTarget = true;
+          proj.targetZombieId = targetZombieId;
+          proj.life = 2.0;
+          proj.maxLife = 2.0;
+        }
         this.projectiles.push(proj);
       }
     }
@@ -3382,12 +4027,12 @@ export class KidapawanGameEngine {
       this.cameraController.addZoomPunch(0.14);
       for (let k = 0; k < 4; k++) {
         const a = (k * Math.PI) / 2;
-        const orb = this.entityPools.acquireExpOrb(zx + Math.cos(a) * 1.4, zz + Math.sin(a) * 1.4, 45);
+        const orb = this.entityPools.acquireExpOrb(zx + Math.cos(a) * 1.4, zz + Math.sin(a) * 1.4, 36);
         this.expOrbs.push(orb);
       }
     } else {
       const expVal =
-        z.kind === 'husk' ? 42 : z.kind === 'bloat' || z.kind === 'shrieker' ? 30 : z.kind === 'stalker' ? 22 : 15;
+        z.kind === 'husk' ? 34 : z.kind === 'bloat' || z.kind === 'shrieker' ? 24 : z.kind === 'stalker' ? 18 : 12;
       const orb = this.entityPools.acquireExpOrb(zx, zz, Math.round(expVal * (isElite ? 1.5 : 1)));
       this.expOrbs.push(orb);
     }
@@ -3622,6 +4267,7 @@ export class KidapawanGameEngine {
     let hits = 0;
 
     const cls = this.loadout.servantClass;
+    const fxSwatch = CLASS_FX_PALETTE[cls];
     switch (def.kind) {
       case 'line': {
         const len = (def.len ?? 14) * runeRad;
@@ -3638,10 +4284,50 @@ export class KidapawanGameEngine {
           runePoise,
           true
         );
-        this.spawnFx('beam', pp.x, pp.z, yaw, len * 0.35, len, hex, 0.38, w * 1.9);
+        this.spawnFxExt({
+          kind: 'beam',
+          x: pp.x,
+          z: pp.z,
+          rotY: yaw,
+          s0: len * 0.35,
+          s1: len,
+          hex,
+          secondaryHex: fxSwatch.core,
+          life: 0.38,
+          width: w * 1.9,
+        });
         this.sparkStreaks.burstCone(pp.x, pp.y + 1.2, pp.z, fx, fz, 0.65, hex, 14, 22, 0.3, -4);
-        if (cls === 'caster') {
+        if (cls === 'saber') {
+          this.spawnFxExt({
+            kind: 'lightPillar',
+            x: pp.x + fx * len * 0.4,
+            z: pp.z + fz * len * 0.4,
+            s0: 1.5,
+            s1: 5.5,
+            width: 0.9,
+            hex: fxSwatch.secondary,
+            secondaryHex: fxSwatch.core,
+            life: 0.36,
+          });
+          this.spawnFxExt({
+            kind: 'slashArc',
+            x: pp.x + fx * 1.6,
+            y: pp.y + 1.2,
+            z: pp.z + fz * 1.6,
+            rotY: yaw - Math.PI * 0.5,
+            tiltX: 0.14,
+            tiltZ: 0.22,
+            s0: 1.8,
+            s1: 4.0,
+            hex,
+            secondaryHex: fxSwatch.core,
+            life: 0.28,
+          });
+        } else if (cls === 'archer') {
+          this.spawnFxExt({ kind: 'rune', x: pp.x + fx * 0.9, y: pp.y + 1.35, z: pp.z + fz * 0.9, rotY: yaw, tiltX: Math.PI * 0.5, s0: 0.4, s1: 1.8, hex: fxSwatch.accent, life: 0.32, spinY: 0 });
+        } else if (cls === 'caster') {
           this.spawnFxExt({ kind: 'rune', x: pp.x, z: pp.z, s0: 0.9, s1: 3.1, hex, life: 0.45, spinY: 2.6 });
+          this.spawnFxExt({ kind: 'crystalSpire', x: pp.x + fx * 3.5, z: pp.z + fz * 3.5, s0: 0.35, s1: 1.35, width: 1.0, hex: fxSwatch.secondary, secondaryHex: fxSwatch.core, life: 0.5 });
           this.sparkStreaks.burstImplode(pp.x, pp.y + 1.3, pp.z, 2.2, hex, 10, 0.25);
         } else if (cls === 'berserker') {
           this.spawnFxExt({
@@ -3655,8 +4341,10 @@ export class KidapawanGameEngine {
             s0: 2.2,
             s1: 4.8,
             hex,
+            secondaryHex: fxSwatch.core,
             life: 0.34,
           });
+          this.spawnFxExt({ kind: 'magmaSpike', x: pp.x + fx * 3.4, z: pp.z + fz * 3.4, s0: 0.4, s1: 1.5, width: 1.15, hex: fxSwatch.secondary, secondaryHex: fxSwatch.core, life: 0.52 });
           this.sparkStreaks.burstRadial(pp.x + fx * 3.2, pp.y + 0.8, pp.z + fz * 3.2, hex, 16, 15, 0.32, -12);
         } else {
           this.spawnFxExt({
@@ -3670,6 +4358,7 @@ export class KidapawanGameEngine {
             s0: 1.6,
             s1: 3.8,
             hex,
+            secondaryHex: fxSwatch.core,
             life: 0.28,
           });
         }
@@ -3690,7 +4379,18 @@ export class KidapawanGameEngine {
           runePoise,
           true
         );
-        this.spawnFx('beam', pp.x, pp.z, yaw, dist * 0.4, dist, hex, 0.35, w * 1.6);
+        this.spawnFxExt({
+          kind: 'beam',
+          x: pp.x,
+          z: pp.z,
+          rotY: yaw,
+          s0: dist * 0.4,
+          s1: dist,
+          hex,
+          secondaryHex: fxSwatch.core,
+          life: 0.35,
+          width: w * 1.6,
+        });
         this.sparkStreaks.burstCone(pp.x, pp.y + 1.1, pp.z, fx, fz, 0.75, hex, 16, 20, 0.32, -6);
         this.spawnFxExt({
           kind: 'slashArc',
@@ -3703,8 +4403,13 @@ export class KidapawanGameEngine {
           s0: 1.8,
           s1: 4.0,
           hex,
+          secondaryHex: fxSwatch.core,
           life: 0.3,
         });
+        if (cls === 'lancer') {
+          this.spawnFx('ring', pp.x + fx * dist * 0.35, pp.z + fz * dist * 0.35, 0, 0.4, 2.3, fxSwatch.primary, 0.26);
+          this.spawnFx('ring', pp.x + fx * dist * 0.75, pp.z + fz * dist * 0.75, 0, 0.5, 2.8, fxSwatch.secondary, 0.3);
+        }
         for (let i = 0; i < 5; i++) {
           pp.x += (fx * dist) / 5;
           pp.z += (fz * dist) / 5;
@@ -3723,6 +4428,7 @@ export class KidapawanGameEngine {
           true
         );
         this.spawnFx('ring', pp.x, pp.z, 0, r * 0.35, r, hex, 0.4);
+        this.spawnFxExt({ kind: 'shadowDome', x: pp.x, z: pp.z, s0: 0.9, s1: r * 0.72, hex: fxSwatch.accent, secondaryHex: fxSwatch.core, life: 0.42 });
         this.spawnFxExt({ kind: 'rune', x: pp.x, z: pp.z, s0: 1.0, s1: r * 0.9, hex, life: 0.42, spinY: -3.2 });
         this.spawnFxExt({
           kind: 'slashArc',
@@ -3734,6 +4440,7 @@ export class KidapawanGameEngine {
           s0: 1.8,
           s1: r * 0.95,
           hex,
+          secondaryHex: fxSwatch.core,
           life: 0.26,
         });
         this.spawnFxExt({
@@ -3745,7 +4452,8 @@ export class KidapawanGameEngine {
           tiltZ: -0.62,
           s0: 1.8,
           s1: r * 0.95,
-          hex: 0xffffff,
+          hex: fxSwatch.core,
+          secondaryHex: 0xffffff,
           life: 0.26,
           delaySec: 0.05,
         });
@@ -3810,14 +4518,15 @@ export class KidapawanGameEngine {
 
     const ps = this.playerState;
     const pp = this.playerRig.group.position;
-    const hex = ELEMENTS[this.loadout.element].hex;
+    const cls = this.loadout.servantClass;
+    const fxSwatch = CLASS_FX_PALETTE[cls];
+    const hex = fxSwatch.secondary;
     const fx = ps.facing.x;
     const fz = ps.facing.z;
     const yaw = Math.atan2(fx, fz);
     const potency = (CLASSES[this.loadout.servantClass].elementPotency ?? 1) + (this.mods.elementPotencyBonus ?? 0);
     let hits = 0;
 
-    const cls = this.loadout.servantClass;
     if (cls === 'saber') {
       this.parryActiveTimer = 0.35;
       this.parryElapsedSec = 0;
@@ -3838,7 +4547,18 @@ export class KidapawanGameEngine {
           runePoise,
           true
         );
-        this.spawnFx('beam', pp.x, pp.z, yaw, len * 0.3, len, hex, 0.4, w * 2);
+        this.spawnFxExt({
+          kind: 'beam',
+          x: pp.x,
+          z: pp.z,
+          rotY: yaw,
+          s0: len * 0.3,
+          s1: len,
+          hex: cls === 'rider' ? fxSwatch.secondary : hex,
+          secondaryHex: fxSwatch.core,
+          life: 0.4,
+          width: cls === 'rider' ? 0.65 : w * 2,
+        });
         this.sparkStreaks.burstCone(pp.x, pp.y + 1.25, pp.z, fx, fz, 0.8, hex, 16, 21, 0.3, -5);
         this.spawnFxExt({
           kind: 'slashArc',
@@ -3850,11 +4570,15 @@ export class KidapawanGameEngine {
           tiltZ: cls === 'rider' ? -0.32 : 0.22,
           s0: 1.8,
           s1: 4.5,
-          hex,
+          hex: cls === 'saber' ? fxSwatch.accent : hex,
+          secondaryHex: fxSwatch.core,
           life: 0.32,
         });
-        if (cls === 'rider') {
-          this.spawnFxExt({ kind: 'rune', x: pp.x, z: pp.z, s0: 0.9, s1: 2.8, hex: 0x38bdf8, life: 0.45, spinY: 3.4 });
+        if (cls === 'saber') {
+          this.spawnFxExt({ kind: 'rune', x: pp.x, z: pp.z, s0: 0.8, s1: 2.6, hex: fxSwatch.secondary, life: 0.4, spinY: 2.6 });
+        } else if (cls === 'rider') {
+          this.spawnFxExt({ kind: 'rune', x: pp.x, z: pp.z, s0: 0.9, s1: 2.8, hex: fxSwatch.accent, life: 0.45, spinY: 3.4 });
+          this.spawnFx('ring', pp.x + fx * len * 0.85, pp.z + fz * len * 0.85, 0, 0.4, 2.2, fxSwatch.secondary, 0.34);
         }
         break;
       }
@@ -3873,6 +4597,25 @@ export class KidapawanGameEngine {
         this.spawnFx('ring', cx, cz, 0, r * 0.3, r, hex, 0.55);
         this.spawnFxExt({ kind: 'rune', x: cx, z: cz, s0: r * 0.6, s1: r * 0.95, hex, life: 0.7, spinY: 2.2 });
         this.spawnFxExt({ kind: 'dome', x: cx, z: cz, s0: 1.0, s1: r * 0.6, hex, life: 0.44, delaySec: 0.12 });
+        for (let aIdx = 0; aIdx < 6; aIdx++) {
+          const ang = (aIdx * Math.PI * 2) / 6;
+          const radOff = r * (0.25 + (aIdx % 2) * 0.28);
+          this.spawnFxExt({
+            kind: 'beam',
+            x: cx + Math.cos(ang) * radOff,
+            y: getGroundElevation(cx, cz) + 7.5,
+            z: cz + Math.sin(ang) * radOff,
+            rotY: yaw,
+            tiltX: Math.PI * 0.46,
+            s0: 1.8,
+            s1: 7.4,
+            width: 0.36,
+            hex: fxSwatch.primary,
+            secondaryHex: fxSwatch.core,
+            life: 0.32,
+            delaySec: aIdx * 0.045,
+          });
+        }
         this.sparkStreaks.burstRain(cx, cz, r * 0.85, hex, 24, 15, 34, 0.44);
         this.particles.burst(cx, getGroundElevation(cx, cz) + 2.5, cz, hex, 24, 10);
         break;
@@ -3892,7 +4635,18 @@ export class KidapawanGameEngine {
           runePoise,
           true
         );
-        this.spawnFx('beam', pp.x, pp.z, yaw, dist * 0.4, dist, hex, 0.35, w * 1.6);
+        this.spawnFxExt({
+          kind: 'beam',
+          x: pp.x,
+          z: pp.z,
+          rotY: yaw,
+          s0: dist * 0.4,
+          s1: dist,
+          hex,
+          secondaryHex: fxSwatch.core,
+          life: 0.35,
+          width: w * 1.6,
+        });
         this.sparkStreaks.burstCone(pp.x, pp.y + 1.2, pp.z, fx, fz, 0.55, hex, 18, 24, 0.32, -4);
         for (let tIdx = 0; tIdx < 3; tIdx++) {
           const frac = 0.25 + tIdx * 0.3;
@@ -3907,6 +4661,7 @@ export class KidapawanGameEngine {
             s0: 1.4,
             s1: 3.4,
             hex,
+            secondaryHex: fxSwatch.core,
             life: 0.24,
             delaySec: tIdx * 0.055,
           });
@@ -3948,7 +4703,25 @@ export class KidapawanGameEngine {
         const radius = (def.radius ?? 4.5) * runeRad;
         hits = this.hurtZombies((_dx, _dz, dist) => dist < radius, def.mult * runeDmg, def.knock, potency, runePoise, true);
         this.spawnFx('ring', pp.x, pp.z, 0, 1, radius, hex, 0.4);
+        this.spawnFxExt({ kind: 'shadowDome', x: pp.x, z: pp.z, s0: 0.8, s1: radius * 0.65, hex: fxSwatch.accent, secondaryHex: fxSwatch.core, life: 0.38 });
         const blinkYaw = this.playerRig.group.rotation.y - Math.PI * 0.5;
+        const dirkYaw = this.playerRig.group.rotation.y;
+        for (let fan = -2; fan <= 2; fan++) {
+          this.spawnFxExt({
+            kind: 'beam',
+            x: pp.x,
+            y: pp.y + 1.25,
+            z: pp.z,
+            rotY: dirkYaw + fan * 0.24,
+            s0: 1.2,
+            s1: radius * 1.1,
+            width: 0.34,
+            hex: fxSwatch.primary,
+            secondaryHex: fxSwatch.core,
+            life: 0.26,
+            delaySec: Math.abs(fan) * 0.025,
+          });
+        }
         for (let fan = -1; fan <= 1; fan++) {
           this.spawnFxExt({
             kind: 'slashArc',
@@ -3959,7 +4732,8 @@ export class KidapawanGameEngine {
             tiltZ: fan * 0.42,
             s0: 1.8,
             s1: radius * 0.92,
-            hex: fan === 0 ? 0xffffff : hex,
+            hex: fan === 0 ? fxSwatch.core : hex,
+            secondaryHex: fxSwatch.core,
             life: 0.28,
             delaySec: Math.abs(fan) * 0.04,
           });
@@ -3974,9 +4748,37 @@ export class KidapawanGameEngine {
         this.spawnFxExt({ kind: 'dome', x: pp.x, z: pp.z, s0: 0.9, s1: r * 0.72, hex, life: 0.42 });
         if (cls === 'caster') {
           this.spawnFxExt({ kind: 'rune', x: pp.x, z: pp.z, s0: 1.5, s1: r * 0.95, hex, life: 0.78, spinY: 2.2 });
-          this.spawnFxExt({ kind: 'rune', x: pp.x, z: pp.z, s0: 1.0, s1: r * 0.65, hex: 0xffffff, life: 0.72, spinY: -3.2 });
+          this.spawnFxExt({ kind: 'rune', x: pp.x, z: pp.z, s0: 1.0, s1: r * 0.65, hex: fxSwatch.core, life: 0.72, spinY: -3.2 });
+          for (let c = 0; c < 5; c++) {
+            const ang = (c * Math.PI * 2) / 5 + 0.3;
+            this.spawnFxExt({
+              kind: 'crystalSpire',
+              x: pp.x + Math.cos(ang) * r * 0.62,
+              z: pp.z + Math.sin(ang) * r * 0.62,
+              rotY: ang,
+              s0: 0.3,
+              s1: 1.15,
+              width: 0.85,
+              hex: fxSwatch.secondary,
+              secondaryHex: fxSwatch.core,
+              life: 0.68,
+              delaySec: c * 0.04,
+            });
+          }
           this.sparkStreaks.burstImplode(pp.x, pp.y + 1.35, pp.z, r * 0.7, hex, 14, 0.34);
         } else {
+          for (let w = 0; w < 3; w++) {
+            this.spawnFxExt({
+              kind: 'ring',
+              x: pp.x,
+              z: pp.z,
+              s0: 0.9,
+              s1: r * (0.65 + w * 0.25),
+              hex: w === 1 ? 0xef4444 : fxSwatch.secondary,
+              life: 0.42,
+              delaySec: w * 0.075,
+            });
+          }
           this.sparkStreaks.burstRadial(pp.x, pp.y + 1.2, pp.z, hex, 22, 18, 0.36, -10);
         }
         this.particles.burst(pp.x, pp.y + 1.5, pp.z, hex, 20, 9);
@@ -4020,8 +4822,9 @@ export class KidapawanGameEngine {
 
     const ps = this.playerState;
     const cls = this.loadout.servantClass;
+    const fxSwatch = CLASS_FX_PALETTE[cls];
     const pp = this.playerRig.group.position;
-    const hex = ELEMENTS[this.loadout.element].hex;
+    const hex = fxSwatch.secondary;
     const yaw = Math.atan2(ps.facing.x, ps.facing.z);
     const potency =
       def.potency *
@@ -4031,13 +4834,15 @@ export class KidapawanGameEngine {
     const hits = this.hurtZombies((_dx, _dz, dist) => dist < radius, def.mult * runeDmg, def.knock, potency, runePoise, true);
 
     this.spawnFx('ring', pp.x, pp.z, 0, 1, radius, hex, 0.8);
-    this.spawnFx('ring', pp.x, pp.z, 0, 1, radius * 0.6, 0xffffff, 0.55);
+    this.spawnFx('ring', pp.x, pp.z, 0, 1, radius * 0.6, fxSwatch.core, 0.55);
     this.spawnFxExt({ kind: 'rune', x: pp.x, z: pp.z, s0: 2.0, s1: radius * 0.82, hex, life: 0.95, spinY: 2.0 });
-    this.spawnFxExt({ kind: 'dome', x: pp.x, z: pp.z, s0: 1.2, s1: radius * 0.62, hex, life: 0.58 });
+    if (cls !== 'assassin') {
+      this.spawnFxExt({ kind: 'dome', x: pp.x, z: pp.z, s0: 1.2, s1: radius * 0.62, hex, life: 0.58 });
+    }
     this.sparkStreaks.burstRadial(pp.x, pp.y + 1.5, pp.z, hex, 28, 22, 0.45, -10);
 
     if (cls === 'saber') {
-      this.spawnFx('beam', pp.x, pp.z, yaw, radius * 0.35, radius * 1.15, hex, 0.58, 5.2);
+      this.spawnFxExt({ kind: 'beam', x: pp.x, z: pp.z, rotY: yaw, s0: radius * 0.35, s1: radius * 1.15, hex, secondaryHex: fxSwatch.core, life: 0.58, width: 5.2 });
       this.spawnFxExt({
         kind: 'slashArc',
         x: pp.x,
@@ -4047,13 +4852,63 @@ export class KidapawanGameEngine {
         tiltZ: 0.14,
         s0: 3.0,
         s1: radius * 0.8,
-        hex: 0xfef08a,
+        hex: fxSwatch.secondary,
+        secondaryHex: fxSwatch.core,
         life: 0.42,
       });
+      for (let p = 0; p < 7; p++) {
+        const ang = yaw + (p - 3) * 0.36;
+        const d = 2.6 + (p % 2) * 3.0;
+        this.spawnFxExt({
+          kind: 'lightPillar',
+          x: pp.x + Math.sin(ang) * d,
+          z: pp.z + Math.cos(ang) * d,
+          s0: 2.0,
+          s1: 7.5 + (p % 2) * 2.2,
+          width: 0.82,
+          hex: fxSwatch.secondary,
+          secondaryHex: fxSwatch.core,
+          life: 0.64,
+          delaySec: p * 0.04,
+        });
+      }
     } else if (cls === 'archer') {
       this.spawnFxExt({ kind: 'rune', x: pp.x, y: pp.y + 6.5, z: pp.z, s0: 3.0, s1: radius * 0.65, hex, life: 0.85, spinY: -2.6 });
+      for (let a = 0; a < 8; a++) {
+        const ang = (a * Math.PI * 2) / 8 + yaw;
+        const dist = radius * (0.25 + (a % 3) * 0.22);
+        this.spawnFxExt({
+          kind: 'beam',
+          x: pp.x + Math.cos(ang) * dist,
+          y: pp.y + 8.5,
+          z: pp.z + Math.sin(ang) * dist,
+          rotY: yaw,
+          tiltX: Math.PI * 0.44,
+          s0: 2.0,
+          s1: 9.2,
+          width: 0.48,
+          hex: fxSwatch.primary,
+          secondaryHex: fxSwatch.core,
+          life: 0.42,
+          delaySec: a * 0.04,
+        });
+      }
       this.sparkStreaks.burstRain(pp.x, pp.z, radius * 0.85, hex, 34, 17, 38, 0.52);
     } else if (cls === 'lancer') {
+      this.spawnFxExt({
+        kind: 'beam',
+        x: pp.x - ps.facing.x * 3.0,
+        y: pp.y + 6.8,
+        z: pp.z - ps.facing.z * 3.0,
+        rotY: yaw,
+        tiltX: 0.62,
+        s0: 2.5,
+        s1: 11.0,
+        width: 1.8,
+        hex: fxSwatch.primary,
+        secondaryHex: fxSwatch.accent,
+        life: 0.46,
+      });
       for (let s = 0; s < 3; s++) {
         this.spawnFxExt({
           kind: 'slashArc',
@@ -4064,33 +4919,72 @@ export class KidapawanGameEngine {
           tiltZ: 0.42,
           s0: 2.4,
           s1: radius * 0.65,
-          hex,
+          hex: s === 1 ? fxSwatch.accent : hex,
+          secondaryHex: fxSwatch.core,
           life: 0.34,
           delaySec: s * 0.07,
         });
       }
     } else if (cls === 'rider') {
-      const latX = -ps.facing.z * 2.2;
-      const latZ = ps.facing.x * 2.2;
-      this.spawnFx('beam', pp.x + latX, pp.z + latZ, yaw, radius * 0.3, radius, hex, 0.5, 3.2);
-      this.spawnFx('beam', pp.x - latX, pp.z - latZ, yaw, radius * 0.3, radius, 0x38bdf8, 0.5, 3.2);
+      const latX = -ps.facing.z * 2.4;
+      const latZ = ps.facing.x * 2.4;
+      this.spawnFxExt({ kind: 'beam', x: pp.x + latX, z: pp.z + latZ, rotY: yaw, s0: radius * 0.3, s1: radius, hex, secondaryHex: fxSwatch.core, life: 0.52, width: 3.2 });
+      this.spawnFxExt({ kind: 'beam', x: pp.x - latX, z: pp.z - latZ, rotY: yaw, s0: radius * 0.3, s1: radius, hex: fxSwatch.accent, secondaryHex: fxSwatch.core, life: 0.52, width: 3.2 });
+      this.spawnFxExt({ kind: 'spectralSteed', x: pp.x, z: pp.z, rotY: yaw, s0: 1.35, s1: 1.5, hex: fxSwatch.secondary, secondaryHex: fxSwatch.core, life: 0.78, speed: 22 });
+      this.spawnFxExt({ kind: 'spectralSteed', x: pp.x + latX, z: pp.z + latZ, rotY: yaw, s0: 1.15, s1: 1.25, hex: fxSwatch.primary, secondaryHex: fxSwatch.core, life: 0.74, speed: 21, delaySec: 0.07 });
+      this.spawnFxExt({ kind: 'spectralSteed', x: pp.x - latX, z: pp.z - latZ, rotY: yaw, s0: 1.15, s1: 1.25, hex: fxSwatch.primary, secondaryHex: fxSwatch.core, life: 0.74, speed: 21, delaySec: 0.07 });
     } else if (cls === 'caster') {
-      this.spawnFxExt({ kind: 'rune', x: pp.x, z: pp.z, s0: 1.5, s1: radius * 0.56, hex: 0xffffff, life: 0.88, spinY: -3.4 });
+      this.spawnFxExt({ kind: 'rune', x: pp.x, z: pp.z, s0: 1.5, s1: radius * 0.56, hex: fxSwatch.core, life: 0.88, spinY: -3.4 });
+      for (let c = 0; c < 6; c++) {
+        const ang = (c * Math.PI * 2) / 6;
+        const dist = radius * 0.44;
+        this.spawnFxExt({
+          kind: 'crystalSpire',
+          x: pp.x + Math.cos(ang) * dist,
+          z: pp.z + Math.sin(ang) * dist,
+          rotY: ang,
+          s0: 0.4,
+          s1: 1.7,
+          width: 1.2,
+          hex: fxSwatch.secondary,
+          secondaryHex: fxSwatch.core,
+          life: 0.82,
+          delaySec: c * 0.04,
+        });
+      }
       this.sparkStreaks.burstImplode(pp.x, pp.y + 1.6, pp.z, radius * 0.75, hex, 18, 0.38);
     } else if (cls === 'assassin') {
-      for (let s = 0; s < 5; s++) {
+      this.spawnFxExt({ kind: 'shadowDome', x: pp.x, z: pp.z, s0: 1.4, s1: radius * 0.66, hex: fxSwatch.accent, secondaryHex: fxSwatch.core, life: 0.74 });
+      for (let s = 0; s < 6; s++) {
+        const offAng = yaw + s * 1.05;
         this.spawnFxExt({
           kind: 'slashArc',
-          x: pp.x + (Math.random() - 0.5) * 3.5,
-          y: pp.y + 1.25 + (s % 2) * 0.5,
-          z: pp.z + (Math.random() - 0.5) * 3.5,
-          rotY: yaw + s * 1.25,
-          tiltZ: (s % 2 === 0 ? 1 : -1) * (0.45 + s * 0.14),
+          x: pp.x + Math.cos(offAng) * 1.4,
+          y: pp.y + 1.25 + (s % 2) * 0.55,
+          z: pp.z + Math.sin(offAng) * 1.4,
+          rotY: offAng,
+          tiltZ: (s % 2 === 0 ? 1 : -1) * (0.48 + s * 0.12),
           s0: 2.5,
           s1: radius * 0.68,
-          hex: s % 2 === 0 ? hex : 0xffffff,
+          hex: s % 2 === 0 ? fxSwatch.accent : fxSwatch.core,
+          secondaryHex: fxSwatch.core,
           life: 0.28,
-          delaySec: s * 0.065,
+          delaySec: s * 0.055,
+        });
+        this.spawnFxExt({
+          kind: 'beam',
+          x: pp.x - Math.sin(offAng) * 3.0,
+          y: pp.y + 1.6 + (s % 3) * 0.4,
+          z: pp.z - Math.cos(offAng) * 3.0,
+          rotY: offAng,
+          tiltX: (s % 2 === 0 ? 0.26 : -0.22),
+          s0: 2.0,
+          s1: radius * 0.9,
+          width: 0.45,
+          hex: fxSwatch.primary,
+          secondaryHex: fxSwatch.core,
+          life: 0.24,
+          delaySec: s * 0.055,
         });
       }
     } else if (cls === 'berserker') {
@@ -4105,8 +4999,27 @@ export class KidapawanGameEngine {
         s0: 3.2,
         s1: radius * 0.72,
         hex: 0xef4444,
+        secondaryHex: fxSwatch.core,
         life: 0.38,
       });
+      for (let m = 0; m < 7; m++) {
+        const spread = (m - 3) * 0.34;
+        const ang = yaw + spread;
+        const dist = 2.6 + (m % 2) * 2.5;
+        this.spawnFxExt({
+          kind: 'magmaSpike',
+          x: pp.x + Math.sin(ang) * dist,
+          z: pp.z + Math.cos(ang) * dist,
+          rotY: ang,
+          s0: 0.45,
+          s1: 1.75 + (m === 3 ? 0.45 : 0),
+          width: 1.3,
+          hex: fxSwatch.secondary,
+          secondaryHex: fxSwatch.core,
+          life: 0.76,
+          delaySec: Math.abs(m - 3) * 0.04,
+        });
+      }
     }
 
     this.particles.burst(pp.x, pp.y + 2, pp.z, hex, 60, 16);
@@ -4367,6 +5280,54 @@ export class KidapawanGameEngine {
       }
       for (let i = 0; i < projCount; i++) {
         const p = this.projectiles[i];
+        if (p.autoTarget && !p.fromEnemy) {
+          let target = this.findLivingZombieById(p.targetZombieId);
+          if (!target || p.hitZombieIds.has(target.id)) {
+            target = this.pickRandomLivingZombie(target ? target.id : -1);
+            p.targetZombieId = target ? target.id : -1;
+          }
+          let tx = 0;
+          let ty = p.y;
+          let tz = 0;
+          let hasTargetPos = false;
+          if (target) {
+            tx = target.group.position.x;
+            ty = target.group.position.y + 1.25;
+            tz = target.group.position.z;
+            hasTargetPos = true;
+          } else if (this.activeZone === 'pvp_arena' && this.pvpOpponentUid) {
+            const oppPos = this.remotePlayers?.getAvatarPosition(this.pvpOpponentUid);
+            if (oppPos) {
+              tx = oppPos.x;
+              ty = oppPos.y + 1.25;
+              tz = oppPos.z;
+              hasTargetPos = true;
+            }
+          }
+          if (hasTargetPos) {
+            const dx = tx - p.x;
+            const dz = tz - p.z;
+            const dist = Math.hypot(dx, dz);
+            if (dist > 0.05) {
+              const spd = p.speed > 0 ? p.speed : 14;
+              const desiredVx = (dx / dist) * spd;
+              const desiredVz = (dz / dist) * spd;
+              const turnAlpha = dist < 4.0 ? 1 : Math.min(1, dt * 14);
+              const nvx = p.vx + (desiredVx - p.vx) * turnAlpha;
+              const nvz = p.vz + (desiredVz - p.vz) * turnAlpha;
+              const nSpd = Math.hypot(nvx, nvz);
+              if (nSpd > 0.001) {
+                p.vx = (nvx / nSpd) * spd;
+                p.vz = (nvz / nSpd) * spd;
+              } else {
+                p.vx = desiredVx;
+                p.vz = desiredVz;
+              }
+              p.group.rotation.y = Math.atan2(p.vx, p.vz);
+            }
+            p.y += (ty - p.y) * Math.min(1, dt * 10);
+          }
+        }
         prX[i] = p.x;
         prZ[i] = p.z;
         prVx[i] = p.vx;
@@ -4429,6 +5390,8 @@ export class KidapawanGameEngine {
         } else if (p.kind === 'orb') {
           const pulse = 0.92 + Math.sin(this.elapsed * 16 + p.id) * 0.14;
           p.coreMesh.scale.setScalar(0.58 * pulse);
+          p.haloMesh.rotation.z += dt * 6.0;
+          p.haloMesh.rotation.x += dt * 3.5;
         }
         if ((this.projWakeTick + i) % 3 === 0) {
           this.particles.spawnMote(
@@ -4517,7 +5480,7 @@ export class KidapawanGameEngine {
     // System 6: Rust/Wasm EXP Orbs simulation & magnet collection -> banked directly as Fountain EXP
     const px = this.playerRig.group.position.x;
     const pz = this.playerRig.group.position.z;
-    const magRadius = this.mods.magnetRadius ?? 6.5;
+    const magRadius = this.mods.magnetRadius ?? 19.5;
     const orbCount = Math.min(this.expOrbs.length, MAX_WASM_ORBS);
     if (orbCount > 0) {
       const { orbX, orbZ, orbY, orbPhase, orbCollected } = wasmKernels;
@@ -4564,10 +5527,21 @@ export class KidapawanGameEngine {
       moving = true;
       const nx = ix / Math.max(1, len);
       const ny = iy / Math.max(1, len);
-      const wx = nx - ny;
-      const wz = nx + ny;
-      const wLen = Math.hypot(wx, wz) || 1;
-      this.moveDir.set(wx / wLen, 0, wz / wLen);
+      if (this.isLobbyPerspectiveMode()) {
+        const fwdX = Math.sin(this.lobbyOrbitYaw);
+        const fwdZ = Math.cos(this.lobbyOrbitYaw);
+        const rightX = -fwdZ;
+        const rightZ = fwdX;
+        const wx = rightX * nx - fwdX * ny;
+        const wz = rightZ * nx - fwdZ * ny;
+        const wLen = Math.hypot(wx, wz) || 1;
+        this.moveDir.set(wx / wLen, 0, wz / wLen);
+      } else {
+        const wx = nx - ny;
+        const wz = nx + ny;
+        const wLen = Math.hypot(wx, wz) || 1;
+        this.moveDir.set(wx / wLen, 0, wz / wLen);
+      }
     }
 
     if (this.dashBuffered) {
@@ -5056,8 +6030,8 @@ export class KidapawanGameEngine {
               this.particles.burst(z.group.position.x, 2.2, z.group.position.z, pCfg.auraHex, 28, 12);
               this.addTrauma(0.65);
             } else if (ev.type === 'summon_adds') {
-              this.spawnEnemySpec({ kind: 'stalker', tier: 'runt' }, ps.wave);
-              this.spawnEnemySpec({ kind: 'shambler', tier: 'standard' }, ps.wave);
+              if (this.zombies.length < 10) this.spawnEnemySpec({ kind: 'stalker', tier: 'runt' }, ps.wave);
+              if (this.zombies.length < 10) this.spawnEnemySpec({ kind: 'shambler', tier: 'standard' }, ps.wave);
             } else if (ev.type === 'ground_slam') {
               const zx = z.group.position.x;
               const zz = z.group.position.z;
@@ -5167,8 +6141,8 @@ export class KidapawanGameEngine {
         }
 
         if ((act & ZACT_BIT_BOSS_SUMMON) !== 0) {
-          this.spawnEnemySpec({ kind: 'stalker', tier: 'runt' }, ps.wave);
-          this.spawnEnemySpec({ kind: 'shambler', tier: 'standard' }, ps.wave);
+          if (this.zombies.length < 10) this.spawnEnemySpec({ kind: 'stalker', tier: 'runt' }, ps.wave);
+          if (this.zombies.length < 10) this.spawnEnemySpec({ kind: 'shambler', tier: 'standard' }, ps.wave);
           this.emitFloatText(z.group.position.x, 5.4, z.group.position.z, 'ALPHA ENRAGED!', '#ff0055', 1.35);
           this.addTrauma(0.5);
         }
@@ -5657,6 +6631,7 @@ export class KidapawanGameEngine {
 
     const targetAtmoMix = this.activeZone === 'combat_zone' ? 1 : 0;
     this.battleAtmosphereMix = THREE.MathUtils.damp(this.battleAtmosphereMix, targetAtmoMix, 6.0, dt);
+    this.lobbyPerspFogBlend = this.isLobbyPerspectiveMode() ? 1 : 0;
     this.palette.atmosphereUniforms.uTime.value = this.elapsed;
     this.applyAtmosphereVisuals(this.battleAtmosphereMix);
 
@@ -5708,15 +6683,12 @@ export class KidapawanGameEngine {
       this.playerRig.updateAnimation(dt, 0, false);
       this.playerRig.elementalAuraGroup.rotation.y += dt * 1.6;
       this.playerRig.elementalAuraGroup.position.y = 1.42 + Math.sin(this.elapsed * 3.0) * 0.08;
-      if (this.characterFocus && !this.reducedMotion) {
-        this.menuOrbitAngle += dt * 0.22;
-      }
     }
 
     this.menuOrbitBlend = THREE.MathUtils.damp(
       this.menuOrbitBlend,
       this.characterFocus ? 1 : 0,
-      7.5,
+      this.reducedMotion ? 30 : 7.5,
       dt
     );
 
@@ -5817,6 +6789,7 @@ export class KidapawanGameEngine {
       },
       titleHeroCamBlend: this.titleHeroCamBlend,
       characterFocus: this.characterFocus,
+      menuTab: this.characterMenuTab,
       menuOrbitBlend: this.menuOrbitBlend,
       menuOrbitAngle: this.menuOrbitAngle,
       startCameraPullTimer: this.startCameraPullTimer,
@@ -5905,6 +6878,56 @@ export class KidapawanGameEngine {
         _shadowSnapVec.y + sunOff.y,
         _shadowSnapVec.z + sunOff.z
       );
+    } else if (this.isLobbyPerspectiveMode() && this.lobbyCamera && this.playerRig) {
+      const heroPos = this.playerRig.group.position;
+      this.lobbyTargetScratch.set(heroPos.x, heroPos.y + 1.55, heroPos.z);
+      const horiz = Math.cos(this.lobbyOrbitPitch) * this.lobbyOrbitDist;
+      const desiredX = this.lobbyTargetScratch.x - Math.sin(this.lobbyOrbitYaw) * horiz;
+      const desiredZ = this.lobbyTargetScratch.z - Math.cos(this.lobbyOrbitYaw) * horiz;
+      let desiredY = this.lobbyTargetScratch.y + Math.sin(this.lobbyOrbitPitch) * this.lobbyOrbitDist;
+      const camGroundY = getGroundElevation(desiredX, desiredZ);
+      if (desiredY < camGroundY + 0.65) {
+        desiredY = camGroundY + 0.65;
+      }
+      this.lobbyDesiredScratch.set(desiredX, desiredY, desiredZ);
+
+      if (this.lobbyCamNeedsSnap || this.reducedMotion) {
+        this.lobbyCamPos.copy(this.lobbyDesiredScratch);
+        this.lobbyCamLook.copy(this.lobbyTargetScratch);
+        this.lobbyCamNeedsSnap = false;
+      } else {
+        const camAlpha = 1 - Math.exp(-12.5 * dt);
+        this.lobbyCamPos.lerp(this.lobbyDesiredScratch, camAlpha);
+        this.lobbyCamLook.lerp(this.lobbyTargetScratch, camAlpha);
+        const curGroundY = getGroundElevation(this.lobbyCamPos.x, this.lobbyCamPos.z);
+        if (this.lobbyCamPos.y < curGroundY + 0.6) {
+          this.lobbyCamPos.y = curGroundY + 0.6;
+        }
+      }
+
+      this.lobbyCamera.position.copy(this.lobbyCamPos);
+      this.lobbyCamera.lookAt(this.lobbyCamLook);
+      this.lobbyCamera.updateMatrixWorld();
+      activeCam = this.lobbyCamera;
+
+      const sunOff = REALISTIC_VISUAL_CONFIG.sunOffset;
+      const uProj = heroPos.dot(_sunRightVec);
+      const vProj = heroPos.dot(_sunUpVec);
+      const wProj = heroPos.dot(_sunDirVec);
+      const uSnap = Math.round(uProj / _shadowTexelSize) * _shadowTexelSize;
+      const vSnap = Math.round(vProj / _shadowTexelSize) * _shadowTexelSize;
+      _shadowSnapVec
+        .copy(_sunRightVec)
+        .multiplyScalar(uSnap)
+        .addScaledVector(_sunUpVec, vSnap)
+        .addScaledVector(_sunDirVec, wProj);
+      this.keyLight.target.position.copy(_shadowSnapVec);
+      this.keyLight.target.updateMatrixWorld();
+      this.keyLight.position.set(
+        _shadowSnapVec.x + sunOff.x,
+        _shadowSnapVec.y + sunOff.y,
+        _shadowSnapVec.z + sunOff.z
+      );
     } else {
       this.camera.lookAt(_camTarget);
       this.camera.updateMatrixWorld();
@@ -5930,6 +6953,77 @@ export class KidapawanGameEngine {
 
     for (let i = 0; i < this.lods.length; i++) {
       this.lods[i].update(activeCam);
+    }
+
+    // Movement-gated 0.7x spatial chunk streaming (never rebuilds while stationary)
+    const viewAspect = this.camera.right / Math.max(0.01, this.camera.top);
+    if (this.worldCtrl) {
+      if (this.phase === 'title' && this.titleViewMode === 'map') {
+        const mx = _camTarget.x;
+        const mz = _camTarget.z;
+        const dx = mx - this.lastChunkFocusX;
+        const dz = mz - this.lastChunkFocusZ;
+        if (dx * dx + dz * dz >= 2.25) {
+          this.lastChunkFocusX = mx;
+          this.lastChunkFocusZ = mz;
+          this.worldCtrl.updateStreaming(mx, mz, viewAspect);
+        }
+      } else if (this.phase === 'playing' && !this.characterFocus && !this.fountainFocus && this.playerRig) {
+        const px = this.playerRig.group.position.x;
+        const pz = this.playerRig.group.position.z;
+        const dx = px - this.lastChunkFocusX;
+        const dz = pz - this.lastChunkFocusZ;
+        if (dx * dx + dz * dz >= 0.0625) {
+          this.lastChunkFocusX = px;
+          this.lastChunkFocusZ = pz;
+          this.worldCtrl.updateStreaming(px, pz, viewAspect);
+        }
+      }
+    }
+
+    if (this.mistOverlayPass) {
+      const isPerspCam = activeCam instanceof THREE.PerspectiveCamera;
+      const isClearView =
+        this.characterFocus ||
+        this.fountainFocus ||
+        (this.phase === 'title' && this.titleViewMode === 'hero');
+      const targetMistStrength = isClearView
+        ? 0.0
+        : this.activeZone === 'pvp_arena'
+        ? 0.55
+        : isPerspCam
+        ? 0.62
+        : 1.0;
+      this.currentMistStrength = THREE.MathUtils.damp(
+        this.currentMistStrength,
+        targetMistStrength,
+        this.reducedMotion ? 30 : 8.0,
+        dt
+      );
+      const mistEnabled = this.currentMistStrength > 0.002;
+      this.mistOverlayPass.enabled = mistEnabled;
+      if (mistEnabled) {
+        const mu = this.mistOverlayPass.uniforms;
+        const ce = activeCam.matrixWorld.elements;
+        mu.uTime.value = this.elapsed;
+        mu.uAspect.value = viewAspect;
+        mu.uZoom.value = this.camera.zoom;
+        mu.uOrthoSize.value = ORTHO_SIZE;
+        mu.uPlazaMode.value = this.activeZone === 'park_lobby' ? 1.0 : 0.0;
+        mu.uPerspTanHalfFov.value =
+          activeCam instanceof THREE.PerspectiveCamera
+            ? Math.tan(THREE.MathUtils.degToRad(activeCam.fov) * 0.5)
+            : 0.0;
+        mu.uMistStrength.value = this.currentMistStrength;
+        (mu.uCamRight.value as THREE.Vector3).set(ce[0], ce[1], ce[2]);
+        (mu.uCamUp.value as THREE.Vector3).set(ce[4], ce[5], ce[6]);
+        (mu.uCamFwd.value as THREE.Vector3).set(-ce[8], -ce[9], -ce[10]);
+        (mu.uCamPos.value as THREE.Vector3).set(ce[12], ce[13], ce[14]);
+        const uOff = (_camTarget.x + _camTarget.z) * 0.70710678;
+        const vOff =
+          (_camTarget.x - _camTarget.z) * 0.40824829 + _camTarget.y * 0.81649658;
+        (mu.uCamOffset.value as THREE.Vector2).set(uOff, vOff);
+      }
     }
 
     this.frames++;
@@ -6039,11 +7133,14 @@ export class KidapawanGameEngine {
     if (this.composer) {
       this.charBloomPass?.dispose();
       this.fxBloomPass?.dispose();
+      this.mistOverlayPass?.dispose();
+      this.mistOverlayPass = null;
       this.bloomSharedTarget?.dispose();
       this.outputPass?.dispose();
       this.composer.dispose();
       this.composer = null;
     }
+    this.worldCtrl?.dispose();
     this.sound.dispose();
     this.registry.disposeAll();
     if (typeof window !== 'undefined') {

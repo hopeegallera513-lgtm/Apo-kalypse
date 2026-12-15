@@ -1,19 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import {
-  ArrowUpRight,
-  Award,
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  Droplets,
-  Lock,
-  Shield,
-  Sparkles,
-  Swords,
-  Wind,
-  X,
-  Zap,
-} from 'lucide-react';
+  CheckSealIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CloseRuneIcon,
+  CombatSwordsIcon,
+  ExternalArrowIcon,
+  FountainChaliceIcon,
+  GaleWindIcon,
+  LightningSurgeIcon,
+  PadlockLockedIcon,
+  RelicAwardIcon,
+  ShieldCrestIcon,
+  SparkleStarIcon,
+} from './FantasyIcons';
 import {
   FOUNTAIN_CATEGORY_META,
   FOUNTAIN_TIER_LABELS,
@@ -46,7 +46,7 @@ interface FountainModalProps {
   onClose: () => void;
 }
 
-type FountainMainTab = 'worship' | 'blessings' | 'stats';
+type FountainMainTab = 'offerings' | 'blessings';
 type BlessingFilter = 'all' | FountainCategory;
 
 const BLESSING_FILTERS: { id: BlessingFilter; label: string }[] = [
@@ -59,7 +59,7 @@ const BLESSING_FILTERS: { id: BlessingFilter; label: string }[] = [
 
 export const FountainModal: React.FC<FountainModalProps> = ({
   rpg,
-  stats,
+  stats: _stats,
   activeZone,
   onRpgChange,
   onClose,
@@ -67,7 +67,7 @@ export const FountainModal: React.FC<FountainModalProps> = ({
   const statueLevel = Math.max(1, Math.min(MAX_STATUE_LEVEL, rpg.fountainStatueLevel ?? 1));
   const offeringProgress = Math.max(0, rpg.fountainOfferingProgress ?? 0);
 
-  const [mainTab, setMainTab] = useState<FountainMainTab>('worship');
+  const [mainTab, setMainTab] = useState<FountainMainTab>('offerings');
   const [blessingFilter, setBlessingFilter] = useState<BlessingFilter>('all');
   const [inspectLevel, setInspectLevel] = useState<number>(() =>
     Math.min(MAX_STATUE_LEVEL, statueLevel + 1)
@@ -159,71 +159,16 @@ export const FountainModal: React.FC<FountainModalProps> = ({
   const canOffer = inLobby && !isMaxLevel && rpg.apoShards > 0;
   const remainingForNext = isMaxLevel ? 0 : Math.max(0, shardsNeededForNext - offeringProgress);
 
-  const statRows: Array<{ label: string; value: string; fromFountain: string }> = [
-    { label: 'Max HP', value: `${stats.hp}`, fromFountain: `+${bonuses.hpFlat} HP` },
-    {
-      label: 'ATK',
-      value: stats.atk.toFixed(0),
-      fromFountain: `+${Math.round((bonuses.atkMult - 1) * 100)}% ATK`,
-    },
-    { label: 'DEF', value: `${stats.def}`, fromFountain: `+${bonuses.defFlat} DEF` },
-    {
-      label: 'CRIT Rate',
-      value: `${(stats.critRate * 100).toFixed(1)}%`,
-      fromFountain: `+${(bonuses.critRateBonus * 100).toFixed(1)}%`,
-    },
-    {
-      label: 'CRIT DMG',
-      value: `${((1 + stats.critDmg) * 100).toFixed(0)}%`,
-      fromFountain: `+${Math.round(bonuses.critDmgBonus * 100)}%`,
-    },
-    {
-      label: 'Max Stamina',
-      value: `${stats.maxStamina}`,
-      fromFountain: `+${bonuses.maxStaminaBonus} STM`,
-    },
-    {
-      label: 'Move Speed',
-      value: `${Math.round(stats.moveSpeedMult * 100)}%`,
-      fromFountain: `+${Math.round((bonuses.moveSpeedMult - 1) * 100)}%`,
-    },
-    {
-      label: 'Attack Speed',
-      value: `${Math.round((1 / stats.attackSpeedMult) * 100)}%`,
-      fromFountain: `${Math.round((1 / bonuses.attackSpeedMult - 1) * 100)}% faster`,
-    },
-    {
-      label: 'Damage Resist',
-      value: `${Math.round((1 - stats.damageTakenMult) * 100)}%`,
-      fromFountain: `-${Math.round((1 - bonuses.damageTakenMult) * 100)}% taken`,
-    },
-    {
-      label: 'Combat Regen',
-      value: `${stats.combatHpRegen.toFixed(1)}/s`,
-      fromFountain: `+${bonuses.combatHpRegen.toFixed(1)} HP/s`,
-    },
-    {
-      label: 'Healing Bonus',
-      value: `${Math.round(stats.healingMult * 100)}%`,
-      fromFountain: `+${Math.round((bonuses.healingMult - 1) * 100)}%`,
-    },
-    {
-      label: 'Skill Rune Tier',
-      value: `Tier ${bonuses.runeTierUnlocked}`,
-      fromFountain: `Max T${bonuses.runeTierUnlocked}`,
-    },
-  ];
-
   const getCategoryIcon = (cat: FountainCategory) => {
     switch (cat) {
       case 'offense':
-        return <Swords className="h-3.5 w-3.5" />;
+        return <CombatSwordsIcon className="h-3.5 w-3.5" />;
       case 'defense':
-        return <Shield className="h-3.5 w-3.5" />;
+        return <ShieldCrestIcon className="h-3.5 w-3.5" />;
       case 'survival':
-        return <Wind className="h-3.5 w-3.5" />;
+        return <GaleWindIcon className="h-3.5 w-3.5" />;
       case 'special':
-        return <Zap className="h-3.5 w-3.5" />;
+        return <LightningSurgeIcon className="h-3.5 w-3.5" />;
     }
   };
 
@@ -232,12 +177,12 @@ export const FountainModal: React.FC<FountainModalProps> = ({
       onPointerDown={(e) => e.stopPropagation()}
       role="dialog"
       aria-modal="true"
-      aria-label="Worship Spring Water Sanctuary"
+      aria-label="Offerings Spring Water Sanctuary"
       className="pointer-events-none fixed inset-0 z-50 flex justify-end"
     >
       {/* Right-Docked Sanctuary Parchment Drawer (46% width band so 3D Fountain & Hero stay clear on left) */}
       <aside
-        className="pointer-events-auto flex h-full w-[clamp(270px,46vw,440px)] max-w-[92vw] flex-col border-l border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/96 via-[#e9dfcc]/96 to-[#dfd3bc]/96 text-[#3a3126] shadow-[-16px_0_48px_rgba(0,0,0,0.45)] backdrop-blur-md"
+        className="pointer-events-auto flex h-full w-[clamp(270px,46vw,440px)] max-w-[92vw] flex-col border-l border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 text-[#3a3126] shadow-[-16px_0_48px_rgba(0,0,0,0.45)] backdrop-blur-md"
         style={{
           paddingTop: 'env(safe-area-inset-top, 0px)',
           paddingBottom: 'env(safe-area-inset-bottom, 0px)',
@@ -257,7 +202,7 @@ export const FountainModal: React.FC<FountainModalProps> = ({
               </span>
             </div>
 
-            {/* Title, Tier & Worship Progress Bar */}
+            {/* Title, Tier & Offerings Progress Bar */}
             <div className="min-w-0 flex-1">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -274,14 +219,14 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                   aria-label="Leave Fountain"
                   className="flex h-[clamp(28px,7.8dvh,38px)] w-[clamp(28px,7.8dvh,38px)] shrink-0 items-center justify-center rounded-full border border-[#bfb095] bg-[#f5efe2]/85 text-[#5c4f3d] transition-colors hover:bg-white active:scale-95"
                 >
-                  <X className="h-4 w-4" />
+                  <CloseRuneIcon className="h-4 w-4" />
                 </button>
               </div>
 
-              {/* Worship Progress Bar */}
+              {/* Offerings Progress Bar */}
               <div className="mt-[clamp(3px,0.9dvh,6px)]">
                 <div className="flex items-center justify-between gap-2 text-[clamp(9px,2.1dvh,11px)] font-semibold text-[#5a4d3c]">
-                  <span className="truncate">Worship Sanctuary</span>
+                  <span className="truncate">Sanctuary Offerings</span>
                   <span className="font-mono-num shrink-0">
                     {isMaxLevel
                       ? `Max (${MAX_STATUE_LEVEL}/${MAX_STATUE_LEVEL})`
@@ -298,16 +243,15 @@ export const FountainModal: React.FC<FountainModalProps> = ({
             </div>
           </div>
 
-          {/* Clean 3-Tab Switcher */}
+          {/* Clean 2-Tab Switcher */}
           <nav
             aria-label="Fountain Sections"
-            className="mt-[clamp(6px,1.6dvh,10px)] grid grid-cols-3 gap-1 rounded-lg bg-[#d5c8b0]/75 p-0.5"
+            className="mt-[clamp(6px,1.6dvh,10px)] grid grid-cols-2 gap-1 rounded-lg bg-[#d5c8b0]/75 p-0.5"
           >
             {(
               [
-                { id: 'worship', label: 'Worship' },
+                { id: 'offerings', label: 'Offerings' },
                 { id: 'blessings', label: 'Blessings' },
-                { id: 'stats', label: 'Stats' },
               ] as const
             ).map((t) => {
               const active = mainTab === t.id;
@@ -341,7 +285,7 @@ export const FountainModal: React.FC<FountainModalProps> = ({
 
         {/* Scrollable Content Area */}
         <div className="min-h-0 flex-1 overflow-y-auto px-[clamp(10px,2.5%,16px)] py-[clamp(6px,1.6dvh,10px)] [-webkit-overflow-scrolling:touch]">
-          {mainTab === 'worship' && (
+          {mainTab === 'offerings' && (
             <div className="space-y-[clamp(6px,1.5dvh,10px)]">
               {/* Centered Section Header + Level Inspector */}
               <div className="flex items-center justify-between border-b border-[#d4c7af] pb-1">
@@ -352,7 +296,7 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                   aria-label="Previous Statue Level"
                   className="flex h-[clamp(26px,7dvh,32px)] w-[clamp(26px,7dvh,32px)] items-center justify-center rounded-md text-[#5c4f3d] hover:bg-[#ded3bd] disabled:opacity-35"
                 >
-                  <ChevronLeft className="h-4 w-4" />
+                  <ChevronLeftIcon className="h-4 w-4" />
                 </button>
                 <div className="text-center">
                   <div className="font-display text-[clamp(10.5px,2.6dvh,13.5px)] font-bold text-[#3f3528]">
@@ -367,7 +311,7 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                   aria-label="Next Statue Level"
                   className="flex h-[clamp(26px,7dvh,32px)] w-[clamp(26px,7dvh,32px)] items-center justify-center rounded-md text-[#5c4f3d] hover:bg-[#ded3bd] disabled:opacity-35"
                 >
-                  <ChevronRight className="h-4 w-4" />
+                  <ChevronRightIcon className="h-4 w-4" />
                 </button>
               </div>
 
@@ -377,7 +321,7 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                 <div className="flex items-center justify-between gap-2 rounded-lg border border-[#d6c9b2] bg-[#f7f2e7]/90 px-[clamp(8px,2%,12px)] py-[clamp(5px,1.4dvh,8px)]">
                   <div className="flex min-w-0 items-center gap-2">
                     <div className="flex h-[clamp(28px,7.5dvh,36px)] w-[clamp(28px,7.5dvh,36px)] shrink-0 items-center justify-center rounded-md border border-[#cbbba0] bg-[#ebe2cf] text-[#0284c7]">
-                      <Droplets className="h-4 w-4" />
+                      <FountainChaliceIcon className="h-4 w-4" />
                     </div>
                     <div className="min-w-0">
                       <div className="truncate text-[clamp(10.5px,2.5dvh,12px)] font-bold text-[#352c21]">
@@ -389,9 +333,9 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                     </div>
                   </div>
                   {inspectUnlocked ? (
-                    <Check className="h-4 w-4 shrink-0 text-emerald-600" />
+                    <CheckSealIcon className="h-4 w-4 shrink-0 text-emerald-600" />
                   ) : (
-                    <Lock className="h-4 w-4 shrink-0 text-[#b4a68d]" />
+                    <PadlockLockedIcon className="h-4 w-4 shrink-0 text-[#b4a68d]" />
                   )}
                 </div>
 
@@ -400,7 +344,7 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                   <div className="flex items-center justify-between gap-2.5 rounded-lg border border-[#d6c9b2] bg-[#f7f2e7]/90 px-2.5 py-2">
                     <div className="flex min-w-0 items-center gap-2.5">
                       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-[#cbbba0] bg-[#ebe2cf] text-amber-600">
-                        <Sparkles className="h-4 w-4" />
+                        <SparkleStarIcon className="h-4 w-4" />
                       </div>
                       <div className="min-w-0">
                         <div className="font-mono-num text-xs font-bold text-[#352c21]">
@@ -412,9 +356,9 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                       </div>
                     </div>
                     {inspectUnlocked ? (
-                      <Check className="h-4 w-4 shrink-0 text-emerald-600" />
+                      <CheckSealIcon className="h-4 w-4 shrink-0 text-emerald-600" />
                     ) : (
-                      <Lock className="h-4 w-4 shrink-0 text-[#b4a68d]" />
+                      <PadlockLockedIcon className="h-4 w-4 shrink-0 text-[#b4a68d]" />
                     )}
                   </div>
                 )}
@@ -424,7 +368,7 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                   <div className="flex items-center justify-between gap-2.5 rounded-lg border border-[#d6c9b2] bg-[#f7f2e7]/90 px-2.5 py-2">
                     <div className="flex min-w-0 items-center gap-2.5">
                       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-[#cbbba0] bg-[#ebe2cf] text-amber-700">
-                        <Award className="h-4 w-4" />
+                        <RelicAwardIcon className="h-4 w-4" />
                       </div>
                       <div className="min-w-0">
                         <div className="font-mono-num text-xs font-bold text-[#352c21]">
@@ -436,9 +380,9 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                       </div>
                     </div>
                     {inspectUnlocked ? (
-                      <Check className="h-4 w-4 shrink-0 text-emerald-600" />
+                      <CheckSealIcon className="h-4 w-4 shrink-0 text-emerald-600" />
                     ) : (
-                      <Lock className="h-4 w-4 shrink-0 text-[#b4a68d]" />
+                      <PadlockLockedIcon className="h-4 w-4 shrink-0 text-[#b4a68d]" />
                     )}
                   </div>
                 )}
@@ -450,7 +394,7 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                   <div className="flex items-center justify-between gap-2.5 rounded-lg border border-[#d6c9b2] bg-[#f7f2e7]/90 px-2.5 py-2">
                     <div className="flex min-w-0 items-center gap-2.5">
                       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-[#cbbba0] bg-[#ebe2cf] text-violet-700">
-                        <Zap className="h-4 w-4" />
+                        <LightningSurgeIcon className="h-4 w-4" />
                       </div>
                       <div className="min-w-0">
                         <div className="font-mono-num text-xs font-bold text-[#352c21]">
@@ -474,9 +418,9 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                       </div>
                     </div>
                     {inspectUnlocked ? (
-                      <Check className="h-4 w-4 shrink-0 text-emerald-600" />
+                      <CheckSealIcon className="h-4 w-4 shrink-0 text-emerald-600" />
                     ) : (
-                      <Lock className="h-4 w-4 shrink-0 text-[#b4a68d]" />
+                      <PadlockLockedIcon className="h-4 w-4 shrink-0 text-[#b4a68d]" />
                     )}
                   </div>
                 )}
@@ -589,7 +533,7 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                           </span>
                         ) : cappedByStatue ? (
                           <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800">
-                            <Lock className="h-3 w-3" />
+                            <PadlockLockedIcon className="h-3 w-3" />
                             <span>Requires Statue Lv. {reqStatueLv}</span>
                           </span>
                         ) : (
@@ -631,7 +575,7 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                             <span>Maxed</span>
                           ) : cappedByStatue ? (
                             <>
-                              <Lock className="h-3.5 w-3.5" />
+                              <PadlockLockedIcon className="h-3.5 w-3.5" />
                               <span>Lv. {reqStatueLv}</span>
                             </>
                           ) : (
@@ -639,7 +583,7 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                               <span>
                                 {rank === 0 && def.category === 'special' ? 'Unlock' : 'Empower'}
                               </span>
-                              <ArrowUpRight className="h-3.5 w-3.5" />
+                              <ExternalArrowIcon className="h-3.5 w-3.5" />
                             </>
                           )}
                         </button>
@@ -650,42 +594,11 @@ export const FountainModal: React.FC<FountainModalProps> = ({
               </div>
             </div>
           )}
-
-          {mainTab === 'stats' && (
-            <div className="space-y-2.5">
-              <div className="border-b border-[#d4c7af] pb-1.5">
-                <div className="font-display text-xs font-bold text-[#352c21] sm:text-sm">
-                  Empowered Combat Stats
-                </div>
-                <div className="text-[11px] text-[#6b5c48]">
-                  Combined Statue Lv. {statueLevel} + {bonuses.totalRanks} Blessing Ranks (+
-                  {bonuses.harmonyPct}% Harmony)
-                </div>
-              </div>
-
-              <dl className="grid grid-cols-1 gap-1.5">
-                {statRows.map((row) => (
-                  <div
-                    key={row.label}
-                    className="flex items-center justify-between rounded-lg border border-[#d6c9b2] bg-[#f7f2e7]/90 px-3 py-1.5 text-xs"
-                  >
-                    <div>
-                      <dt className="font-semibold text-[#4a3e30]">{row.label}</dt>
-                      <div className="text-[10px] text-[#75654f]">Fountain: {row.fromFountain}</div>
-                    </div>
-                    <dd className="font-mono-num text-sm font-extrabold text-[#0369a1]">
-                      {row.value}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          )}
         </div>
 
         {/* Pinned Compact Bottom Offering & Action Bar */}
         <footer className="shrink-0 border-t border-[#cbbba0] bg-[#dfd3bc]/95 px-[clamp(10px,2.5%,16px)] py-[clamp(6px,1.6dvh,10px)]">
-          {mainTab === 'worship' ? (
+          {mainTab === 'offerings' ? (
             <>
               <div className="flex items-center justify-between gap-2 rounded-lg border border-[#cbbba0] bg-[#f5efe2]/90 px-[clamp(8px,2%,10px)] py-[clamp(4px,1.1dvh,6px)]">
                 <div className="flex items-center gap-2">

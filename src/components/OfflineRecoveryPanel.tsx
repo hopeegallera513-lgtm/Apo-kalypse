@@ -1,16 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  AlertTriangle,
-  CheckCircle2,
-  Copy,
-  Download,
-  FileText,
-  HardDrive,
-  RefreshCw,
-  ShieldCheck,
-  Smartphone,
-  Upload,
-} from 'lucide-react';
+  AlertTriangleIcon,
+  CheckMedallionIcon,
+  CopyTabletsIcon,
+  DeviceSlateIcon,
+  DownloadScrollIcon,
+  FileLedgerIcon,
+  HardDriveVaultIcon,
+  RefreshCycleIcon,
+  SafeZoneCrestIcon,
+  UploadScrollIcon,
+} from './FantasyIcons';
 import { RecoverySnapshot, offlineSaveManager } from '../save/saveManager';
 import { OfflineSaveState, RestoredSummary } from '../save/saveTypes';
 
@@ -135,112 +135,111 @@ export const OfflineRecoveryPanel: React.FC<OfflineRecoveryPanelProps> = ({
     : 'Not yet saved';
 
   return (
-    <div className="space-y-3.5 rounded-xl border border-emerald-500/35 bg-stone-900/95 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <HardDrive className="h-4 w-4 text-emerald-300" />
-          <h3 className="font-display text-sm font-bold text-stone-100">
-            Offline Save &amp; Reinstall Recovery
+    <div className="space-y-2.5 rounded-xl border border-[#cbbba0] bg-[#f7f2e7]/92 p-2.5 sm:p-3.5 text-[#3a3126]">
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <div className="flex items-center gap-1.5">
+          <HardDriveVaultIcon className="h-3.5 w-3.5 text-[#0891b2]" />
+          <h3 className="font-display text-xs sm:text-sm font-bold text-[#352c21]">
+            Offline Save &amp; Recovery
           </h3>
         </div>
-        <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-950/60 px-2 py-0.5 font-mono-num text-[10px] font-bold text-emerald-300">
-          <ShieldCheck className="h-3 w-3" />
-          100% Offline · v{snapshot.saveVersion}
+        <span className="inline-flex items-center gap-1 rounded-md border border-[#cbbba0] bg-[#ebe2cf] px-1.5 py-0.5 font-mono-num text-[9.5px] font-bold text-[#0369a1]">
+          <SafeZoneCrestIcon className="h-2.5 w-2.5" />
+          Offline · v{snapshot.saveVersion}
         </span>
       </div>
 
-      <p className="text-[11px] leading-relaxed text-stone-400">
-        Progress auto-saves locally to both <span className="text-stone-200">localStorage</span> and{' '}
-        <span className="text-stone-200">IndexedDB</span>. Export or copy your encrypted{' '}
-        <span className="font-mono text-amber-300">APO1-</span> Save String before uninstalling to restore
-        with zero internet connection.
+      <p className="text-[10px] sm:text-[11px] leading-snug text-[#6b5c48]">
+        Auto-saves locally to <span className="font-semibold text-[#352c21]">localStorage</span> &amp;{' '}
+        <span className="font-semibold text-[#352c21]">IndexedDB</span>. Copy or export your{' '}
+        <span className="font-mono font-semibold text-amber-700">APO1-</span> string to restore offline.
       </p>
 
       {/* Device ID */}
       <div className="space-y-1">
-        <div className="flex items-center justify-between text-[11px]">
-          <span className="inline-flex items-center gap-1.5 font-semibold uppercase tracking-wider text-stone-400">
-            <Smartphone className="h-3.5 w-3.5 text-sky-300" />
+        <div className="flex items-center justify-between text-[9.5px] sm:text-[10.5px]">
+          <span className="inline-flex items-center gap-1 font-semibold uppercase tracking-wider text-[#5c4f3d]">
+            <DeviceSlateIcon className="h-3 w-3 text-[#0369a1]" />
             Device ID
           </span>
-          <span className="font-mono-num text-[10px] text-stone-500">
-            Saved: {formattedLastUpdated}
+          <span className="font-mono-num text-[9px] sm:text-[10px] text-[#75654f] truncate max-w-[140px]">
+            {formattedLastUpdated}
           </span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <input
             type="text"
             readOnly
             aria-label="Persistent Device ID"
             value={snapshot.deviceId || 'Resolving Device ID...'}
-            className="min-w-0 flex-1 rounded-lg border border-stone-700/80 bg-stone-950/90 px-2.5 py-2 font-mono text-xs text-stone-200 select-all focus:border-sky-400 focus:outline-none"
+            className="min-w-0 flex-1 rounded-lg border border-[#cbbba0] bg-[#faf6ee] px-2 py-1.5 font-mono text-[10px] sm:text-[11px] text-[#352c21] select-all focus:border-[#0891b2] focus:outline-none"
           />
           <button
             type="button"
             onClick={() => void copyText(snapshot.deviceId, 'Device ID')}
             disabled={!snapshot.deviceId}
             aria-label="Copy Device ID"
-            className="inline-flex min-h-[40px] shrink-0 items-center justify-center rounded-lg border border-stone-700 bg-stone-800 px-3 text-xs font-bold text-stone-200 hover:bg-stone-700 disabled:opacity-50"
+            className="inline-flex min-h-[30px] sm:min-h-[34px] shrink-0 items-center justify-center rounded-lg border border-[#b49d76] bg-[#faf6ee] px-2.5 text-[10.5px] font-bold text-[#3a3126] hover:bg-white disabled:opacity-50"
           >
-            <Copy className="h-3.5 w-3.5" />
+            <CopyTabletsIcon className="h-3 w-3" />
           </button>
         </div>
       </div>
 
       {/* Live Recovery Save String */}
-      <div className="space-y-1.5">
+      <div className="space-y-1">
         <label
           htmlFor="apo-recovery-string"
-          className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-stone-400"
+          className="flex items-center justify-between text-[9.5px] sm:text-[10.5px] font-semibold uppercase tracking-wider text-[#5c4f3d]"
         >
-          <span>Live Recovery Save String</span>
-          <span className="font-mono text-[10px] font-normal text-emerald-400">AES-GCM + SHA-256</span>
+          <span>Recovery Save String</span>
+          <span className="font-mono text-[9px] font-semibold text-emerald-700">AES-GCM</span>
         </label>
         <textarea
           id="apo-recovery-string"
           readOnly
           rows={2}
           value={snapshot.recoveryString || 'Generating encrypted recovery key...'}
-          className="w-full resize-none rounded-lg border border-stone-700/80 bg-stone-950/90 p-2.5 font-mono text-[11px] leading-snug text-amber-200/95 break-all select-all focus:border-amber-400 focus:outline-none"
+          className="w-full resize-none rounded-lg border border-[#cbbba0] bg-[#faf6ee] p-2 font-mono text-[10px] leading-snug text-[#5c4f3d] break-all select-all focus:border-[#0891b2] focus:outline-none"
         />
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
             onClick={() => void copyText(snapshot.recoveryString, 'Save String')}
             disabled={!snapshot.recoveryString}
-            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-amber-400 px-3 text-xs font-extrabold text-stone-950 hover:bg-amber-300 active:scale-[0.98] disabled:opacity-50"
+            className="inline-flex min-h-[30px] sm:min-h-[36px] items-center justify-center gap-1 rounded-lg border border-[#0e7490] bg-[#0891b2] px-2 text-[10px] sm:text-[11px] font-extrabold text-white hover:bg-[#0e7490] active:scale-[0.98] disabled:border-[#c2b59b] disabled:bg-[#d5cab4] disabled:text-[#847660]"
           >
-            <Copy className="h-3.5 w-3.5" />
-            <span>Copy Save String</span>
+            <CopyTabletsIcon className="h-3 w-3 shrink-0" />
+            <span className="truncate">Copy String</span>
           </button>
           <button
             type="button"
             onClick={() => void handleExportBackup()}
             disabled={busyAction !== null}
-            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-950/60 px-3 text-xs font-bold text-emerald-200 hover:bg-emerald-900/70 active:scale-[0.98] disabled:opacity-50"
+            className="inline-flex min-h-[30px] sm:min-h-[36px] items-center justify-center gap-1 rounded-lg border border-[#b49d76] bg-[#faf6ee] px-2 text-[10px] sm:text-[11px] font-bold text-[#3a3126] hover:bg-white active:scale-[0.98] disabled:opacity-50"
           >
-            <Download className="h-3.5 w-3.5" />
-            <span>{busyAction === 'export' ? 'Exporting...' : 'Export Backup (.txt)'}</span>
+            <DownloadScrollIcon className="h-3 w-3 shrink-0" />
+            <span className="truncate">{busyAction === 'export' ? 'Exporting...' : 'Export .txt'}</span>
           </button>
         </div>
       </div>
 
       {/* Restore from Save String / Import Backup File */}
-      <div className="space-y-2 border-t border-stone-800 pt-3">
+      <div className="space-y-1.5 border-t border-[#d4c7af] pt-2">
         <label
           htmlFor="apo-restore-input"
-          className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-stone-300"
+          className="flex items-center gap-1 text-[9.5px] sm:text-[10.5px] font-semibold uppercase tracking-wider text-[#5c4f3d]"
         >
-          <FileText className="h-3.5 w-3.5 text-sky-300" />
+          <FileLedgerIcon className="h-3 w-3 text-[#0369a1]" />
           <span>Restore from Save String</span>
         </label>
         <textarea
           id="apo-restore-input"
-          rows={3}
+          rows={2}
           value={restoreInput}
           onChange={(e) => setRestoreInput(e.target.value)}
-          placeholder="Paste your APO1-... Save String (or full backup .txt contents) here"
-          className="w-full rounded-lg border border-stone-700 bg-stone-950/90 p-2.5 font-mono text-xs text-stone-100 placeholder:text-stone-500 focus:border-sky-400 focus:outline-none"
+          placeholder="Paste APO1-... Save String or backup .txt"
+          className="w-full rounded-lg border border-[#cbbba0] bg-[#faf6ee] p-2 font-mono text-[10px] sm:text-[11px] text-[#352c21] placeholder:text-[#8c7b64] focus:border-[#0891b2] focus:outline-none"
         />
         <input
           ref={fileInputRef}
@@ -250,24 +249,24 @@ export const OfflineRecoveryPanel: React.FC<OfflineRecoveryPanelProps> = ({
           className="hidden"
           aria-label="Import Backup File"
         />
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
             onClick={() => void runRestore(restoreInput, 'restore')}
             disabled={busyAction !== null || !restoreInput.trim()}
-            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-sky-500 px-3 text-xs font-extrabold text-stone-950 hover:bg-sky-400 active:scale-[0.98] disabled:opacity-50"
+            className="inline-flex min-h-[30px] sm:min-h-[36px] items-center justify-center gap-1 rounded-lg border border-[#0e7490] bg-[#0891b2] px-2 text-[10px] sm:text-[11px] font-extrabold text-white hover:bg-[#0e7490] active:scale-[0.98] disabled:border-[#c2b59b] disabled:bg-[#d5cab4] disabled:text-[#847660]"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${busyAction === 'restore' ? 'animate-spin' : ''}`} />
-            <span>{busyAction === 'restore' ? 'Verifying...' : 'Restore Save String'}</span>
+            <RefreshCycleIcon className={`h-3 w-3 shrink-0 ${busyAction === 'restore' ? 'animate-spin' : ''}`} />
+            <span className="truncate">{busyAction === 'restore' ? 'Verifying...' : 'Restore'}</span>
           </button>
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={busyAction !== null}
-            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-950/50 px-3 text-xs font-bold text-sky-200 hover:bg-sky-900/60 active:scale-[0.98] disabled:opacity-50"
+            className="inline-flex min-h-[30px] sm:min-h-[36px] items-center justify-center gap-1 rounded-lg border border-[#b49d76] bg-[#faf6ee] px-2 text-[10px] sm:text-[11px] font-bold text-[#3a3126] hover:bg-white active:scale-[0.98] disabled:opacity-50"
           >
-            <Upload className="h-3.5 w-3.5" />
-            <span>{busyAction === 'import' ? 'Importing...' : 'Import Backup File'}</span>
+            <UploadScrollIcon className="h-3 w-3 shrink-0" />
+            <span className="truncate">{busyAction === 'import' ? 'Importing...' : 'Import .txt'}</span>
           </button>
         </div>
       </div>
@@ -277,16 +276,16 @@ export const OfflineRecoveryPanel: React.FC<OfflineRecoveryPanelProps> = ({
         <div
           role="status"
           aria-live="polite"
-          className={`flex items-start gap-2 rounded-lg border px-3 py-2.5 text-xs ${
+          className={`flex items-start gap-1.5 rounded-lg border px-2.5 py-1.5 text-[10.5px] ${
             feedback.kind === 'success'
-              ? 'border-emerald-500/40 bg-emerald-950/80 text-emerald-200'
-              : 'border-red-500/40 bg-red-950/80 text-red-200'
+              ? 'border-[#38bdf8]/60 bg-[#e0f2fe]/95 text-[#0c4a6e]'
+              : 'border-red-400/60 bg-red-50/95 text-red-800'
           }`}
         >
           {feedback.kind === 'success' ? (
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+            <CheckMedallionIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0891b2]" />
           ) : (
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+            <AlertTriangleIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-600" />
           )}
           <span className="leading-snug font-medium">{feedback.message}</span>
         </div>

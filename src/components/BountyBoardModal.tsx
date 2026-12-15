@@ -1,17 +1,17 @@
 import React, { useState } from 'react';
 import { ResponsiveGrid } from './ResponsiveGrid';
 import {
-  Award,
-  CheckCircle2,
-  Compass,
-  Crown,
-  Flame,
-  Gift,
-  RefreshCw,
-  ScrollText,
-  Sparkles,
-  X,
-} from 'lucide-react';
+  BountyCompassIcon,
+  CheckMedallionIcon,
+  CloseRuneIcon,
+  CrownMonarchIcon,
+  FlameEssenceIcon,
+  RefreshCycleIcon,
+  RelicAwardIcon,
+  ScrollQuestsIcon,
+  SparkleStarIcon,
+  TreasureChestIcon,
+} from './FantasyIcons';
 import { PlayZone } from '../game/fountain';
 import {
   MASTERY_MAX_RANK,
@@ -82,26 +82,27 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
       ? 100
       : Math.min(100, Math.round((rpg.masteryXp / Math.max(1, masteryNeed)) * 100));
 
-  const nextStreakBonus = commissionStreak >= 1 ? Math.min(3, commissionStreak) : 0;
+  const nextStreakBonus =
+    commissionStreak >= 1 ? Math.min(2, Math.max(1, Math.round(commissionStreak * 0.6))) : 0;
 
   return (
     <div
       onPointerDown={(e) => e.stopPropagation()}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/82 modal-safe-inset"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#241d15]/60 backdrop-blur-[2px] modal-safe-inset"
     >
-      <div className="apk-glass-panel flex max-h-[88dvh] w-[min(90vw,52rem)] flex-col overflow-hidden rounded-2xl border border-amber-400/35 text-stone-100 shadow-2xl">
+      <div className="flex max-h-[88dvh] w-[min(90vw,52rem)] flex-col overflow-hidden rounded-2xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 text-[#3a3126] shadow-2xl backdrop-blur-md">
         {/* Compact Sticky Header */}
-        <div className="flex items-center justify-between gap-2 border-b border-stone-800 px-[clamp(10px,2.4%,20px)] py-[clamp(5px,1.3dvh,8px)]">
+        <div className="flex items-center justify-between gap-2 border-b border-[#cbbba0] bg-gradient-to-b from-[#d7cab2]/75 to-transparent px-[clamp(10px,2.4%,20px)] py-[clamp(5px,1.3dvh,8px)]">
           <div className="flex min-w-0 items-center gap-2">
-            <div className="flex h-[clamp(28px,7dvh,34px)] w-[clamp(28px,7dvh,34px)] shrink-0 items-center justify-center rounded-xl border border-amber-400/40 bg-amber-500/15 text-amber-300">
-              <Compass className="h-4 w-4" />
+            <div className="flex h-[clamp(28px,7dvh,34px)] w-[clamp(28px,7dvh,34px)] shrink-0 items-center justify-center rounded-xl border border-[#bfa77c] bg-[#faf6ee] text-[#0891b2] shadow-sm">
+              <BountyCompassIcon className="h-4 w-4" />
             </div>
             <div className="min-w-0">
-              <h2 className="font-display truncate text-[clamp(11px,2.5dvh,14px)] font-extrabold tracking-wide text-stone-50">
+              <h2 className="font-display truncate text-[clamp(11px,2.5dvh,14px)] font-extrabold tracking-wide text-[#352c21]">
                 Commissions &amp; Milestones
               </h2>
-              <div className="flex flex-wrap items-center gap-x-1.5 text-[clamp(9px,1.9dvh,10.5px)] text-stone-400 font-mono-num">
-                <span className="font-bold text-amber-300">
+              <div className="flex flex-wrap items-center gap-x-1.5 text-[clamp(9px,1.9dvh,10.5px)] text-[#6e5f4b] font-mono-num">
+                <span className="font-bold text-amber-700">
                   Mastery {rpg.masteryRank}
                 </span>
                 <span aria-hidden="true">·</span>
@@ -109,7 +110,7 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
                   +{(rpg.masteryRank - 1) * 1.5}% Stats
                 </span>
                 <span aria-hidden="true">·</span>
-                <span className="text-sky-300">
+                <span className="font-bold text-[#0369a1]">
                   {rpg.masteryRank >= MASTERY_MAX_RANK ? 'MAX' : `${rpg.masteryXp}/${masteryNeed} MXP`}
                 </span>
               </div>
@@ -120,29 +121,29 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close Commissions Board"
-            className="flex h-[clamp(28px,7.5dvh,38px)] w-[clamp(28px,7.5dvh,38px)] shrink-0 items-center justify-center rounded-xl border border-stone-700 bg-stone-900 text-stone-200 hover:bg-stone-800 active:scale-95"
+            className="flex h-[clamp(28px,7.5dvh,38px)] w-[clamp(28px,7.5dvh,38px)] shrink-0 items-center justify-center rounded-full border border-[#bfb095] bg-[#f5efe2]/85 text-[#5c4f3d] hover:bg-white active:scale-95"
           >
-            <X className="h-4.5 w-4.5" />
+            <CloseRuneIcon className="h-4.5 w-4.5" />
           </button>
         </div>
 
         {/* Hairline Mastery Bar */}
-        <div className="h-1 w-full bg-stone-900">
-          <div className="h-full bg-amber-400 transition-all" style={{ width: `${masteryPct}%` }} />
+        <div className="h-1 w-full bg-[#c9bda5]">
+          <div className="h-full bg-gradient-to-r from-[#2dd4bf] to-[#06b6d4] transition-all" style={{ width: `${masteryPct}%` }} />
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex items-center gap-[clamp(4px,1vw,8px)] overflow-x-auto border-b border-stone-800 px-[clamp(10px,2.4%,20px)] py-[clamp(4px,1.2dvh,6px)]">
+        <div className="flex items-center gap-[clamp(4px,1vw,8px)] overflow-x-auto border-b border-[#cbbba0] bg-[#d5c8b0]/65 px-[clamp(10px,2.4%,20px)] py-[clamp(4px,1.2dvh,6px)]">
           <button
             type="button"
             onClick={() => setTab('bounties')}
             className={`inline-flex min-h-[clamp(28px,7dvh,36px)] shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[clamp(9.5px,2.1dvh,11px)] font-bold whitespace-nowrap transition ${
               tab === 'bounties'
-                ? 'bg-amber-400 text-stone-950'
-                : 'border border-stone-800 bg-stone-900 text-stone-300 hover:bg-stone-800'
+                ? 'bg-[#faf6ee] text-[#2e261c] shadow-sm'
+                : 'text-[#665743] hover:text-[#2e261c]'
             }`}
           >
-            <Flame className="h-3 w-3" />
+            <FlameEssenceIcon className="h-3 w-3 text-[#0891b2]" />
             <span>W{currentWave} Commissions</span>
           </button>
           <button
@@ -150,11 +151,11 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
             onClick={() => setTab('quests')}
             className={`inline-flex min-h-[clamp(28px,7dvh,36px)] shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[clamp(9.5px,2.1dvh,11px)] font-bold whitespace-nowrap transition ${
               tab === 'quests'
-                ? 'bg-sky-400 text-stone-950'
-                : 'border border-stone-800 bg-stone-900 text-stone-300 hover:bg-stone-800'
+                ? 'bg-[#faf6ee] text-[#2e261c] shadow-sm'
+                : 'text-[#665743] hover:text-[#2e261c]'
             }`}
           >
-            <ScrollText className="h-3 w-3" />
+            <ScrollQuestsIcon className="h-3 w-3 text-[#0369a1]" />
             <span>
               Quests{' '}
               {claimableDailyCount + (completedDailyCount >= 2 && !chest2Claimed ? 1 : 0) + (completedDailyCount >= 4 && !chest4Claimed ? 1 : 0) > 0
@@ -167,11 +168,11 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
             onClick={() => setTab('achievements')}
             className={`inline-flex min-h-[clamp(28px,7dvh,36px)] shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[clamp(9.5px,2.1dvh,11px)] font-bold whitespace-nowrap transition ${
               tab === 'achievements'
-                ? 'bg-purple-400 text-stone-950'
-                : 'border border-stone-800 bg-stone-900 text-stone-300 hover:bg-stone-800'
+                ? 'bg-[#faf6ee] text-[#2e261c] shadow-sm'
+                : 'text-[#665743] hover:text-[#2e261c]'
             }`}
           >
-            <Award className="h-3 w-3" />
+            <RelicAwardIcon className="h-3 w-3 text-amber-700" />
             <span>Milestones {readyMilestoneCount > 0 ? `(${readyMilestoneCount})` : ''}</span>
           </button>
         </div>
@@ -182,13 +183,13 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
           {tab === 'bounties' && (
             <div className="space-y-[clamp(6px,1.6dvh,12px)]">
               {/* Active Wave Commission Status & Streak Bar */}
-              <div className="rounded-xl border border-amber-400/45 bg-stone-900/90 p-[clamp(7px,1.6dvh,11px)]">
+              <div className="rounded-xl border border-[#cbbba0] bg-[#f7f2e7]/92 p-[clamp(7px,1.6dvh,11px)]">
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-x-1.5 text-[clamp(9px,1.9dvh,10.5px)] font-semibold text-amber-300">
+                    <div className="flex flex-wrap items-center gap-x-1.5 text-[clamp(9px,1.9dvh,10.5px)] font-semibold text-[#0369a1]">
                       <span>W{currentWave} Contract</span>
                       <span aria-hidden="true">·</span>
-                      <span className="font-mono-num">
+                      <span className="font-mono-num text-amber-700">
                         {commissionStreak > 0
                           ? `Streak ${commissionStreak}x (+${nextStreakBonus} Shards)`
                           : 'Clear wave to streak'}
@@ -196,14 +197,16 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
                     </div>
                     {activeBounty ? (
                       <>
-                        <div className="mt-0.5 font-display text-[clamp(11.5px,2.2dvh,13px)] font-bold text-white">
+                        <div className="mt-0.5 font-display text-[clamp(11.5px,2.2dvh,13px)] font-bold text-[#352c21]">
                           {activeBounty.def.title}
                         </div>
                         <div className="mt-1 flex items-center gap-2">
-                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-stone-800">
+                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#c9bda5]">
                             <div
                               className={`h-full transition-all duration-150 ${
-                                activeBounty.completed ? 'bg-emerald-400' : 'bg-amber-400'
+                                activeBounty.completed
+                                  ? 'bg-emerald-600'
+                                  : 'bg-gradient-to-r from-[#2dd4bf] to-[#06b6d4]'
                               }`}
                               style={{
                                 width: `${Math.min(
@@ -213,13 +216,13 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
                               }}
                             />
                           </div>
-                          <span className="font-mono-num text-[11px] font-bold text-amber-200">
+                          <span className="font-mono-num text-[11px] font-bold text-[#352c21]">
                             {activeBounty.progress}/{activeBounty.def.targetCount}
                           </span>
                         </div>
                       </>
                     ) : (
-                      <div className="mt-0.5 text-[11px] text-stone-300">Choose a Wave {currentWave} contract below.</div>
+                      <div className="mt-0.5 text-[11px] text-[#6b5c48]">Choose a Wave {currentWave} contract below.</div>
                     )}
                   </div>
 
@@ -228,13 +231,13 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
                       <button
                         type="button"
                         onClick={onClaimBounty}
-                        className="inline-flex min-h-[clamp(32px,7.5dvh,38px)] items-center gap-1.5 rounded-lg bg-emerald-400 px-3 py-1 font-display text-[clamp(10px,2.1dvh,11.5px)] font-extrabold text-stone-950 shadow-md active:scale-95 whitespace-nowrap"
+                        className="inline-flex min-h-[clamp(32px,7.5dvh,38px)] items-center gap-1.5 rounded-full border border-[#0e7490] bg-[#0891b2] px-3 py-1 font-display text-[clamp(10px,2.1dvh,11.5px)] font-extrabold text-white shadow-sm hover:bg-[#0e7490] active:scale-95 whitespace-nowrap"
                       >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <CheckMedallionIcon className="h-3.5 w-3.5" />
                         <span>Claim Reward</span>
                       </button>
                     ) : activeBounty?.completed && activeBounty.claimed ? (
-                      <span className="text-[11px] font-bold text-emerald-400">
+                      <span className="text-[11px] font-bold text-emerald-700">
                         W{currentWave} Cleared
                       </span>
                     ) : (
@@ -242,16 +245,16 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
                         type="button"
                         disabled={rerollsRemaining <= 0}
                         onClick={onRerollCommissions}
-                        className="inline-flex min-h-[clamp(30px,7dvh,36px)] items-center gap-1 rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1 text-[clamp(9.5px,2dvh,11px)] font-bold text-stone-200 hover:border-amber-400/60 hover:bg-stone-800 active:scale-95 disabled:opacity-45 whitespace-nowrap"
+                        className="inline-flex min-h-[clamp(30px,7dvh,36px)] items-center gap-1 rounded-full border border-[#b49d76] bg-[#faf6ee] px-2.5 py-1 text-[clamp(9.5px,2dvh,11px)] font-bold text-[#3a3126] hover:bg-white active:scale-95 disabled:opacity-45 whitespace-nowrap"
                       >
-                        <RefreshCw className="h-3 w-3 text-amber-300" />
+                        <RefreshCycleIcon className="h-3 w-3 text-[#0891b2]" />
                         <span>Reroll ({rerollsRemaining})</span>
                       </button>
                     )}
                   </div>
                 </div>
                 {activeZone === 'park_lobby' && !activeBounty?.completed && (
-                  <p className="mt-1 text-[clamp(9px,1.8dvh,10px)] text-stone-400">
+                  <p className="mt-1 text-[clamp(9px,1.8dvh,10px)] text-[#6b5c48]">
                     Deploy through portal to activate contract on Wave {currentWave}.
                   </p>
                 )}
@@ -266,42 +269,42 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
                     def.tier === 'apex' ? 'Apex Cache' : def.tier === 'veteran' ? 'Tactical' : 'Vanguard';
                   const tierTone =
                     def.tier === 'apex'
-                      ? 'text-rose-300'
+                      ? 'text-rose-700'
                       : def.tier === 'veteran'
-                      ? 'text-sky-300'
-                      : 'text-amber-300';
+                      ? 'text-[#0369a1]'
+                      : 'text-amber-700';
 
                   return (
                     <div
                       key={def.id}
                       className={`flex flex-col justify-between rounded-xl border p-2.5 ${
-                        isActive ? 'border-amber-400 bg-stone-900' : 'border-stone-800 bg-stone-900/70'
+                        isActive ? 'border-[#0891b2] bg-[#faf6ee] shadow-sm' : 'border-[#d6c9b2] bg-[#f7f2e7]/90'
                       }`}
                     >
                       <div>
                         <div className="flex items-center justify-between gap-1 text-[10.5px]">
                           <span className={`font-bold ${tierTone}`}>{tierLabel}</span>
-                          <span className="truncate text-stone-400">{def.landmark?.split(' ')[0] || 'District'}</span>
+                          <span className="truncate text-[#73644f]">{def.landmark?.split(' ')[0] || 'District'}</span>
                         </div>
-                        <div className="mt-1 font-display text-[clamp(11px,2.1dvh,12.5px)] font-bold text-stone-100">{def.title}</div>
-                        <p className="mt-0.5 text-[clamp(9.5px,1.8dvh,10.5px)] leading-tight text-stone-400">{def.description}</p>
+                        <div className="mt-1 font-display text-[clamp(11px,2.1dvh,12.5px)] font-bold text-[#352c21]">{def.title}</div>
+                        <p className="mt-0.5 text-[clamp(9.5px,1.8dvh,10.5px)] leading-tight text-[#685946]">{def.description}</p>
 
-                        <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 border-t border-stone-800/80 pt-1.5 font-mono-num text-[10px] text-cyan-200">
+                        <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 border-t border-[#e3d8c4] pt-1.5 font-mono-num text-[10px] font-bold text-[#0369a1]">
                           <span className="inline-flex items-center gap-0.5">
-                            <ItemArtwork kind="shard" itemId="apo" alt="Apo Shard" sizeClass="h-3.5 w-3.5" accentColor="#22d3ee" />
+                            <ItemArtwork kind="shard" itemId="apo" alt="Apo Shard" sizeClass="h-3.5 w-3.5" accentColor="#0891b2" />
                             <span>+{def.rewardApoShards}</span>
                           </span>
                           {def.rewardRadiantShards > 0 && (
-                            <span className="text-amber-300">+{def.rewardRadiantShards} Rad</span>
+                            <span className="text-amber-700">+{def.rewardRadiantShards} Rad</span>
                           )}
-                          <span className="text-purple-300">+{def.rewardReforgeCores} Cores</span>
+                          <span className="text-violet-700">+{def.rewardReforgeCores} Cores</span>
                           {def.rewardAwakeningShards > 0 && (
-                            <span className="text-emerald-300">+{def.rewardAwakeningShards} Awk</span>
+                            <span className="text-emerald-700">+{def.rewardAwakeningShards} Awk</span>
                           )}
                         </div>
                         {def.hasMysteryCache && (
-                          <div className="mt-1 flex items-center gap-1 text-[10px] font-semibold text-amber-300">
-                            <Gift className="h-3 w-3 shrink-0" />
+                          <div className="mt-1 flex items-center gap-1 text-[10px] font-semibold text-amber-700">
+                            <TreasureChestIcon className="h-3 w-3 shrink-0" />
                             <span>Bonus Mystery Cache</span>
                           </div>
                         )}
@@ -311,7 +314,7 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
                         type="button"
                         disabled={isActive || lockedCompleted}
                         onClick={() => onSelectBounty(def)}
-                        className="mt-2 min-h-[clamp(30px,7dvh,36px)] w-full rounded-lg bg-amber-400 px-2 py-1 font-display text-[clamp(10px,2.1dvh,11.5px)] font-extrabold text-stone-950 transition active:scale-95 disabled:bg-stone-800 disabled:text-stone-400"
+                        className="mt-2 min-h-[clamp(30px,7dvh,36px)] w-full rounded-full border border-[#0e7490] bg-[#0891b2] px-2 py-1 font-display text-[clamp(10px,2.1dvh,11.5px)] font-extrabold text-white shadow-sm transition hover:bg-[#0e7490] active:scale-95 disabled:border-[#c2b59b] disabled:bg-[#d5cab4] disabled:text-[#847660]"
                       >
                         {isActive && activeBounty?.completed
                           ? 'Completed'
@@ -332,15 +335,15 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
           {tab === 'quests' && (
             <div className="space-y-[clamp(6px,1.6dvh,12px)]">
               {/* Streak + Catch-Up + Claim All Header */}
-              <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-stone-800 bg-stone-900/90 p-[clamp(7px,1.5dvh,10px)]">
-                <div className="text-[clamp(10px,2.1dvh,11.5px)] text-stone-300">
-                  <span className="font-bold text-amber-300">Day {dailyStreak} Streak</span>
-                  <span className="mx-1 text-stone-600" aria-hidden="true">·</span>
-                  <span className="font-mono-num text-stone-200">{rpg.dailyQuestDate}</span>
+              <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-[#cbbba0] bg-[#f7f2e7]/92 p-[clamp(7px,1.5dvh,10px)]">
+                <div className="text-[clamp(10px,2.1dvh,11.5px)] text-[#5c4f3d]">
+                  <span className="font-bold text-amber-700">Day {dailyStreak} Streak</span>
+                  <span className="mx-1 text-[#b4a68d]" aria-hidden="true">·</span>
+                  <span className="font-mono-num text-[#352c21]">{rpg.dailyQuestDate}</span>
                   {rpg.catchUpCharges > 0 && (
                     <>
-                      <span className="mx-1 text-stone-600" aria-hidden="true">·</span>
-                      <span className="font-bold text-emerald-300">
+                      <span className="mx-1 text-[#b4a68d]" aria-hidden="true">·</span>
+                      <span className="font-bold text-emerald-700">
                         {rpg.catchUpCharges}x Catch-Up
                       </span>
                     </>
@@ -353,21 +356,21 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
                     const { next } = claimAllDailyQuests(rpg);
                     onRpgChange(next);
                   }}
-                  className="inline-flex min-h-[clamp(32px,7.5dvh,38px)] items-center gap-1.5 rounded-lg bg-sky-400 px-3 py-1 font-display text-[clamp(10px,2.1dvh,11.5px)] font-extrabold text-stone-950 active:scale-95 disabled:bg-stone-800 disabled:text-stone-500 whitespace-nowrap"
+                  className="inline-flex min-h-[clamp(32px,7.5dvh,38px)] items-center gap-1.5 rounded-full border border-[#0e7490] bg-[#0891b2] px-3 py-1 font-display text-[clamp(10px,2.1dvh,11.5px)] font-extrabold text-white shadow-sm hover:bg-[#0e7490] active:scale-95 disabled:border-[#c2b59b] disabled:bg-[#d5cab4] disabled:text-[#847660] whitespace-nowrap"
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
+                  <SparkleStarIcon className="h-3.5 w-3.5" />
                   <span>Claim Completed ({claimableDailyCount})</span>
                 </button>
               </div>
 
               {/* Daily 2/4 & 4/4 Bonus Chest Track (Goal Gradient) */}
-              <div className="rounded-xl border border-sky-400/35 bg-stone-900/80 p-[clamp(7px,1.6dvh,11px)]">
+              <div className="rounded-xl border border-[#cbbba0] bg-[#e5dac4]/70 p-[clamp(7px,1.6dvh,11px)]">
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <div>
-                    <div className="text-[clamp(10.5px,2.2dvh,12px)] font-bold text-sky-200">
+                    <div className="text-[clamp(10.5px,2.2dvh,12px)] font-bold text-[#0369a1]">
                       Chest Track ({completedDailyCount}/4)
                     </div>
-                    <p className="text-[clamp(9px,1.8dvh,10px)] text-stone-400">
+                    <p className="text-[clamp(9px,1.8dvh,10px)] text-[#6b5c48]">
                       Supply chest at 2/4 · Grand Cache at 4/4.
                     </p>
                   </div>
@@ -381,15 +384,15 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
                           onRpgChange(res.next);
                         }
                       }}
-                      className={`inline-flex min-h-[clamp(30px,7dvh,36px)] items-center gap-1 rounded-lg px-2.5 py-1 text-[clamp(9.5px,2dvh,11px)] font-extrabold transition active:scale-95 whitespace-nowrap ${
+                      className={`inline-flex min-h-[clamp(30px,7dvh,36px)] items-center gap-1 rounded-full px-2.5 py-1 text-[clamp(9.5px,2dvh,11px)] font-extrabold transition active:scale-95 whitespace-nowrap ${
                         chest2Claimed
-                          ? 'border border-stone-800 bg-stone-950 text-emerald-400'
+                          ? 'border border-[#cbbba0] bg-[#ebe2cf] text-emerald-700'
                           : completedDailyCount >= 2
-                          ? 'bg-sky-400 text-stone-950 shadow-md'
-                          : 'border border-stone-800 bg-stone-950 text-stone-500'
+                          ? 'border border-[#0e7490] bg-[#0891b2] text-white shadow-sm'
+                          : 'border border-[#c2b59b] bg-[#d5cab4] text-[#847660]'
                       }`}
                     >
-                      <Gift className="h-3 w-3" />
+                      <TreasureChestIcon className="h-3 w-3" />
                       <span>{chest2Claimed ? '2/4 Claimed' : '2/4 Chest'}</span>
                     </button>
 
@@ -402,15 +405,15 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
                           onRpgChange(res.next);
                         }
                       }}
-                      className={`inline-flex min-h-[clamp(30px,7dvh,36px)] items-center gap-1 rounded-lg px-2.5 py-1 text-[clamp(9.5px,2dvh,11px)] font-extrabold transition active:scale-95 whitespace-nowrap ${
+                      className={`inline-flex min-h-[clamp(30px,7dvh,36px)] items-center gap-1 rounded-full px-2.5 py-1 text-[clamp(9.5px,2dvh,11px)] font-extrabold transition active:scale-95 whitespace-nowrap ${
                         chest4Claimed
-                          ? 'border border-stone-800 bg-stone-950 text-emerald-400'
+                          ? 'border border-[#cbbba0] bg-[#ebe2cf] text-emerald-700'
                           : completedDailyCount >= 4
-                          ? 'bg-amber-400 text-stone-950 shadow-md'
-                          : 'border border-stone-800 bg-stone-950 text-stone-500'
+                          ? 'border border-[#0e7490] bg-[#0891b2] text-white shadow-sm'
+                          : 'border border-[#c2b59b] bg-[#d5cab4] text-[#847660]'
                       }`}
                     >
-                      <Crown className="h-3 w-3" />
+                      <CrownMonarchIcon className="h-3 w-3" />
                       <span>{chest4Claimed ? '4/4 Claimed' : '4/4 Cache'}</span>
                     </button>
                   </div>
@@ -420,7 +423,7 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
                     <div
                       key={step}
                       className={`h-1.5 rounded-full transition-colors ${
-                        completedDailyCount >= step ? 'bg-sky-400' : 'bg-stone-800'
+                        completedDailyCount >= step ? 'bg-[#0891b2]' : 'bg-[#c9bda5]'
                       }`}
                     />
                   ))}
@@ -435,28 +438,28 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
                   return (
                     <div
                       key={q.id}
-                      className="rounded-xl border border-stone-800 bg-stone-900/85 p-2.5"
+                      className="rounded-xl border border-[#d6c9b2] bg-[#f7f2e7]/90 p-2.5"
                     >
                       <div className="flex items-start justify-between gap-1.5">
-                        <div className="font-display text-[clamp(11px,2.1dvh,12.5px)] font-bold text-stone-100">{q.title}</div>
-                        <span className="font-mono-num shrink-0 text-[11px] font-bold text-sky-300">
+                        <div className="font-display text-[clamp(11px,2.1dvh,12.5px)] font-bold text-[#352c21]">{q.title}</div>
+                        <span className="font-mono-num shrink-0 text-[11px] font-bold text-[#0369a1]">
                           {q.progress}/{q.target}
                         </span>
                       </div>
-                      <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-stone-800">
+                      <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#c9bda5]">
                         <div
-                          className={`h-full transition-all ${done ? 'bg-emerald-400' : 'bg-sky-400'}`}
+                          className={`h-full transition-all ${done ? 'bg-emerald-600' : 'bg-gradient-to-r from-[#2dd4bf] to-[#06b6d4]'}`}
                           style={{ width: `${pct}%` }}
                         />
                       </div>
-                      <div className="mt-1.5 flex items-center justify-between gap-1 text-[10px] text-stone-400">
-                        <span className="font-mono-num">
+                      <div className="mt-1.5 flex items-center justify-between gap-1 text-[10px] text-[#6b5c48]">
+                        <span className="font-mono-num font-medium">
                           +{q.rewardApoShards} Shards · +{q.rewardCores} Cores · +{q.rewardMasteryXp} MXP
                         </span>
                         {q.claimed ? (
-                          <span className="font-bold text-emerald-400">Claimed</span>
+                          <span className="font-bold text-emerald-700">Claimed</span>
                         ) : done ? (
-                          <span className="font-bold text-sky-300">Ready</span>
+                          <span className="font-bold text-[#0891b2]">Ready</span>
                         ) : (
                           <span>{pct}%</span>
                         )}
@@ -471,11 +474,11 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
           {/* TAB 3: PROGRESSIVE MULTI-TIER MILESTONE CHAINS */}
           {tab === 'achievements' && (
             <div className="space-y-[clamp(6px,1.6dvh,12px)]">
-              <div className="flex items-center justify-between gap-1.5 rounded-xl border border-stone-800 bg-stone-900/90 p-[clamp(7px,1.5dvh,10px)]">
-                <div className="text-[clamp(10px,2.1dvh,11.5px)] text-stone-300">
-                  <span className="font-bold text-purple-300">Milestones</span>
-                  <span className="mx-1 text-stone-600" aria-hidden="true">·</span>
-                  <span className="font-mono-num">
+              <div className="flex items-center justify-between gap-1.5 rounded-xl border border-[#cbbba0] bg-[#f7f2e7]/92 p-[clamp(7px,1.5dvh,10px)]">
+                <div className="text-[clamp(10px,2.1dvh,11.5px)] text-[#5c4f3d]">
+                  <span className="font-bold text-amber-700">Milestones</span>
+                  <span className="mx-1 text-[#b4a68d]" aria-hidden="true">·</span>
+                  <span className="font-mono-num font-semibold text-[#352c21]">
                     {claimedTiersCount}/{totalTiersCount} Claimed
                   </span>
                 </div>
@@ -488,9 +491,9 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
                       onRpgChange(next);
                     }
                   }}
-                  className="inline-flex min-h-[clamp(32px,7.5dvh,38px)] items-center gap-1.5 rounded-lg bg-purple-400 px-3 py-1 font-display text-[clamp(10px,2.1dvh,11.5px)] font-extrabold text-stone-950 active:scale-95 disabled:bg-stone-800 disabled:text-stone-500 whitespace-nowrap"
+                  className="inline-flex min-h-[clamp(32px,7.5dvh,38px)] items-center gap-1.5 rounded-full border border-[#0e7490] bg-[#0891b2] px-3 py-1 font-display text-[clamp(10px,2.1dvh,11.5px)] font-extrabold text-white shadow-sm hover:bg-[#0e7490] active:scale-95 disabled:border-[#c2b59b] disabled:bg-[#d5cab4] disabled:text-[#847660] whitespace-nowrap"
                 >
-                  <Crown className="h-3.5 w-3.5" />
+                  <CrownMonarchIcon className="h-3.5 w-3.5" />
                   <span>Claim All ({readyMilestoneCount})</span>
                 </button>
               </div>
@@ -503,13 +506,13 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
                       key={view.chain.chainId}
                       className={`flex flex-col justify-between rounded-xl border p-2.5 ${
                         view.ready
-                          ? 'border-purple-400/70 bg-stone-900'
-                          : 'border-stone-800 bg-stone-900/80'
+                          ? 'border-[#0891b2] bg-[#faf6ee] shadow-sm'
+                          : 'border-[#d6c9b2] bg-[#f7f2e7]/90'
                       }`}
                     >
                       <div>
                         <div className="flex items-center justify-between gap-1 text-[10px]">
-                          <span className="font-bold text-purple-300 truncate">
+                          <span className="font-bold text-[#0369a1] truncate">
                             {view.chain.trackName} · T{view.tierIndex + 1}/{view.totalTiers}
                           </span>
                           <div className="flex items-center gap-0.5 shrink-0" aria-label="Tier progress">
@@ -521,10 +524,10 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
                                   key={t.id}
                                   className={`h-1.5 w-2.5 rounded-full ${
                                     claimed
-                                      ? 'bg-emerald-400'
+                                      ? 'bg-emerald-600'
                                       : active
-                                      ? 'bg-purple-400'
-                                      : 'bg-stone-800'
+                                      ? 'bg-[#0891b2]'
+                                      : 'bg-[#c9bda5]'
                                   }`}
                                 />
                               );
@@ -533,27 +536,27 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
                         </div>
 
                         <div className="mt-1 flex items-center justify-between gap-1">
-                          <span className="font-display text-[clamp(11px,2.1dvh,12.5px)] font-bold text-stone-100 truncate">{def.title}</span>
-                          <span className="font-mono-num text-[10.5px] font-bold text-stone-200 shrink-0">
+                          <span className="font-display text-[clamp(11px,2.1dvh,12.5px)] font-bold text-[#352c21] truncate">{def.title}</span>
+                          <span className="font-mono-num text-[10.5px] font-bold text-[#5c4f3d] shrink-0">
                             {Math.min(view.progress, def.target)}/{def.target}
                           </span>
                         </div>
-                        <p className="mt-0.5 text-[clamp(9.5px,1.8dvh,10.5px)] leading-tight text-stone-400">{def.desc}</p>
+                        <p className="mt-0.5 text-[clamp(9.5px,1.8dvh,10.5px)] leading-tight text-[#685946]">{def.desc}</p>
 
-                        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-stone-800">
+                        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#c9bda5]">
                           <div
                             className={`h-full transition-all ${
                               view.allClaimed
-                                ? 'bg-emerald-400'
+                                ? 'bg-emerald-600'
                                 : view.ready
-                                ? 'bg-purple-400'
-                                : 'bg-amber-400/80'
+                                ? 'bg-[#0891b2]'
+                                : 'bg-amber-600/80'
                             }`}
                             style={{ width: `${view.pct}%` }}
                           />
                         </div>
 
-                        <div className="mt-1.5 font-mono-num text-[10px] text-amber-300">
+                        <div className="mt-1.5 font-mono-num text-[10px] font-semibold text-amber-700">
                           +{def.rewardRadiantShards} Rad · +{def.rewardAwakeningShards} Awk · +{def.rewardMasteryXp} MXP
                         </div>
                       </div>
@@ -565,7 +568,7 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
                           const next = claimAchievement(rpg, def.id);
                           if (next) onRpgChange(next);
                         }}
-                        className="mt-2 min-h-[clamp(30px,7dvh,36px)] w-full rounded-lg bg-purple-400 px-2.5 py-1 font-display text-[clamp(10px,2.1dvh,11.5px)] font-extrabold text-stone-950 active:scale-95 disabled:bg-stone-800 disabled:text-stone-400"
+                        className="mt-2 min-h-[clamp(30px,7dvh,36px)] w-full rounded-full border border-[#0e7490] bg-[#0891b2] px-2.5 py-1 font-display text-[clamp(10px,2.1dvh,11.5px)] font-extrabold text-white shadow-sm hover:bg-[#0e7490] active:scale-95 disabled:border-[#c2b59b] disabled:bg-[#d5cab4] disabled:text-[#847660]"
                       >
                         {view.allClaimed
                           ? 'Claimed'

@@ -19,16 +19,13 @@ import { computePoiseDecay, computePoiseHit, PoiseHitResult } from './combatMath
 import slamDecalUrl from '../assets/vfx/telegraph_slam_ring.png';
 import chargeDecalUrl from '../assets/vfx/telegraph_charge_lane.png';
 import cataclysmDecalUrl from '../assets/vfx/telegraph_cataclysm_nova.png';
+import { buildServantClassMesh } from './characterModels';
 import { CHARACTER_MOVESETS } from './characterMovesets';
 import {
-  attachPartToBone,
   buildHumanoidRig,
   CharacterRig,
   CharacterRigAnimator,
-  CLASS_RIG_PROPORTIONS,
-  HumanoidBoneName,
 } from './characterRig';
-import { CharacterMatBucket, CharacterTopologyBuilder } from './characterTopology';
 import {
   ENEMY_TIER_MODS,
   EnemyTier,
@@ -83,6 +80,7 @@ export interface PlayerRig {
   playSkillClip: (slot: 'skill1' | 'skill2') => void;
   playHitReact: () => void;
   playEmote: (emote: string) => void;
+  setShowcasePose: (pose: 'idle' | 'weapon' | 'runes' | null) => void;
   updateAnimation: (dt: number, planarSpeed: number, isDashing: boolean, yawDeltaRad?: number) => void;
 }
 
@@ -195,21 +193,6 @@ const gLathe = (
     phiLength
   );
 
-const gTube = (
-  pts: Array<[number, number, number]>,
-  tubularSegs = 16,
-  radius = 0.024,
-  radialSegs = 8,
-  closed = false
-) =>
-  new THREE.TubeGeometry(
-    new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, y, z))),
-    tubularSegs,
-    radius,
-    radialSegs,
-    closed
-  );
-
 function gLimbLathe(rTop: number, rMid: number, rBot: number, height: number, radial = 12): THREE.BufferGeometry {
   const hh = height * 0.5;
   return gLathe(
@@ -261,654 +244,9 @@ export function createPlayerRig(palette: MaterialPalette, registry: ResourceRegi
     })
   );
 
-  const WORLD_RIG_SCALE = 1.42;
-
-  const transformGeo = (
-    geo: THREE.BufferGeometry,
-    pos?: [number, number, number],
-    rot?: [number, number, number],
-    scale?: [number, number, number]
-  ): THREE.BufferGeometry => {
-    applyPartTransform(geo, pos, rot, scale);
-    return geo;
-  };
-
   const buildClassBundle = (cls: ServantClass): ClassModelBundle => {
     const rig = buildHumanoidRig(cls);
-    const prof = CLASS_RIG_PROPORTIONS[cls];
-    const h = prof.heightScale;
-    const w = prof.shoulderWidthScale;
-    const lr = prof.limbRadiusScale;
-
-    const topo = new CharacterTopologyBuilder(rig);
-
-    const addPart = (
-      boneName: HumanoidBoneName,
-      bucket: CharacterMatBucket,
-      geo: THREE.BufferGeometry,
-      hex: number,
-      pos?: [number, number, number],
-      rot?: [number, number, number],
-      scale?: [number, number, number],
-      jitter = 0.028
-    ) => {
-      transformGeo(geo, pos, rot, scale);
-      topo.addBoundGeometry(bucket, geo, hex, [{ bone: boneName, weight: 1 }], boneName, jitter);
-    };
-
-    const addPivotPart = (
-      boneName: HumanoidBoneName,
-      pivotPos: [number, number, number],
-      pivotRot: [number, number, number],
-      bucket: CharacterMatBucket,
-      geo: THREE.BufferGeometry,
-      hex: number,
-      localPos?: [number, number, number],
-      localRot?: [number, number, number],
-      localScale?: [number, number, number],
-      jitter = 0.026
-    ) => {
-      transformGeo(geo, localPos, localRot, localScale);
-      const m = new THREE.Matrix4().compose(
-        new THREE.Vector3(pivotPos[0], pivotPos[1], pivotPos[2]),
-        new THREE.Quaternion().setFromEuler(new THREE.Euler(pivotRot[0], pivotRot[1], pivotRot[2])),
-        new THREE.Vector3(1, 1, 1)
-      );
-      geo.applyMatrix4(m);
-      topo.addBoundGeometry(bucket, geo, hex, [{ bone: boneName, weight: 1 }], boneName, jitter);
-    };
-
-    const addHairCrown = (hex: number, scaleVec: [number, number, number] = [1.05, 0.94, 1.07]) => {
-      // Smooth sculpted storybook hair cap covering back & top cranium cleanly
-      const cap = gSphere(0.156 * h, 16, 12);
-      cap.scale(scaleVec[0], scaleVec[1], scaleVec[2]);
-      cap.translate(0, 0.118 * h, -0.015 * h);
-      topo.addBoundGeometry('hair', cap, hex, [{ bone: 'Head', weight: 1 }], 'Head', 0.0);
-    };
-
-    if (cls === 'saber') {
-      topo.addSculptedHeadAndFace({ h, skinHex: 0xfce1cc, irisHex: 0x10b981, browHex: 0xd97706 });
-      addHairCrown(0xfacc15, [1.05, 0.96, 1.07]);
-      // Parted golden front bangs + tapered cheek locks + signature curved ahoge + braided chignon bun + royal ribbon
-      topo.addFacetedRibbonChain({
-        bucket: 'hair',
-        boneSpace: 'Head',
-        sides: 4,
-        hex: 0xfde047,
-        points: [
-          { pos: [0.018 * h, 0.21 * h, 0.06 * h], rx: 0.048 * h, rz: 0.03 * h, weights: [{ bone: 'Head', weight: 1 }] },
-          { pos: [0.055 * h, 0.16 * h, 0.135 * h], rx: 0.04 * h, rz: 0.022 * h, weights: [{ bone: 'Head', weight: 1 }] },
-          { pos: [0.062 * h, 0.095 * h, 0.142 * h], rx: 0.014 * h, rz: 0.01 * h, weights: [{ bone: 'Head', weight: 1 }] },
-        ],
-      });
-      topo.addFacetedRibbonChain({
-        bucket: 'hair',
-        boneSpace: 'Head',
-        sides: 4,
-        hex: 0xfde047,
-        points: [
-          { pos: [-0.018 * h, 0.21 * h, 0.06 * h], rx: 0.048 * h, rz: 0.03 * h, weights: [{ bone: 'Head', weight: 1 }] },
-          { pos: [-0.055 * h, 0.16 * h, 0.135 * h], rx: 0.04 * h, rz: 0.022 * h, weights: [{ bone: 'Head', weight: 1 }] },
-          { pos: [-0.062 * h, 0.095 * h, 0.142 * h], rx: 0.014 * h, rz: 0.01 * h, weights: [{ bone: 'Head', weight: 1 }] },
-        ],
-      });
-      topo.addFacetedRibbonChain({
-        bucket: 'hair',
-        boneSpace: 'Head',
-        sides: 4,
-        hex: 0xfde047,
-        points: [
-          { pos: [0, 0.23 * h, 0.02 * h], rx: 0.02 * h, rz: 0.016 * h, weights: [{ bone: 'Head', weight: 1 }] },
-          { pos: [0.032 * h, 0.32 * h, 0.038 * h], rx: 0.014 * h, rz: 0.012 * h, weights: [{ bone: 'Head', weight: 1 }] },
-          { pos: [0.088 * h, 0.295 * h, 0.055 * h], rx: 0.005 * h, rz: 0.005 * h, weights: [{ bone: 'Head', weight: 1 }] },
-        ],
-      });
-      for (const s of [1, -1] as const) {
-        topo.addFacetedRibbonChain({
-          bucket: 'hair',
-          boneSpace: 'Head',
-          sides: 4,
-          hex: 0xfacc15,
-          points: [
-            { pos: [0.11 * h * s, 0.14 * h, 0.06 * h], rx: 0.038 * h, rz: 0.028 * h, weights: [{ bone: 'Head', weight: 1 }] },
-            { pos: [0.125 * h * s, 0.05 * h, 0.082 * h], rx: 0.032 * h, rz: 0.024 * h, weights: [{ bone: 'Head', weight: 1 }] },
-            { pos: [0.105 * h * s, -0.055 * h, 0.086 * h], rx: 0.01 * h, rz: 0.008 * h, weights: [{ bone: 'Head', weight: 1 }] },
-          ],
-        });
-      }
-      addPart('Head', 'hair', gSphere(0.082 * h, 7, 5), 0xeab308, [0, 0.095 * h, -0.17 * h]);
-      addPart('Head', 'cloth', gTorus(0.068 * h, 0.017 * h, 5, 8), 0x1d4ed8, [0, 0.095 * h, -0.142 * h]);
-      addPart('Head', 'cloth', gBox(0.135 * h, 0.044 * h, 0.024 * h), 0x1d4ed8, [0, 0.082 * h, -0.145 * h]);
-
-      topo.addContouredTorsoAndNeck({
-        h,
-        w,
-        lr,
-        skinHex: 0xfce1cc,
-        hipsHex: 0x1e3a8a,
-        hipsBucket: 'cloth',
-        chestHex: 0x1e3a8a,
-        chestBucket: 'cloth',
-        collarHex: 0xf59e0b,
-        collarBucket: 'armor',
-      });
-
-      // Sculpted Silver Knight Cuirass + Gold Filigree Emblem + Belt Buckle
-      addPart('Chest', 'armor', gCyl(0.19 * w, 0.155 * w, 0.24 * h, 8, 2), 0xe2e8f0, [0, 0.075 * h, 0.015], undefined, [1.08, 1, 0.78]);
-      addPart('Chest', 'armor', gBox(0.12 * w, 0.19 * h, 0.045 * w), 0xf59e0b, [0, 0.08 * h, 0.14 * w]);
-      addPart('Spine', 'armor', gBox(0.27 * w, 0.055 * h, 0.21 * w), 0xcbd5e1, [0, 0.02 * h, 0]);
-      addPart('Hips', 'armor', gTorus(0.165 * w, 0.02 * h, 5, 10), 0xf59e0b, [0, 0.085 * h, 0], [Math.PI / 2, 0, 0], [1.06, 0.84, 1]);
-
-      for (const s of [1, -1] as const) {
-        const uBone = s === 1 ? 'UpperArm_L' : 'UpperArm_R';
-        addPart(uBone, 'armor', gSphere(0.098 * w, 7, 5), 0xe2e8f0, [0.026 * w * s, 0.015 * h, 0], [0, 0, -0.26 * s], [1.14, 0.78, 1.06]);
-        addPart(uBone, 'cloth', gBox(0.145 * w, 0.024 * h, 0.16 * w), 0x1d4ed8, [0.036 * w * s, -0.04 * h, 0], [0, 0, -0.24 * s]);
-      }
-
-      topo.addAnatomicalLimbs({
-        h,
-        lr,
-        upperHex: 0x1e3a8a,
-        upperBucket: 'cloth',
-        foreHex: 0xe2e8f0,
-        foreBucket: 'armor',
-        handHex: 0xcbd5e1,
-        handBucket: 'armor',
-        thighHex: 0x1e293b,
-        thighBucket: 'cloth',
-        shinHex: 0xdbe4ee,
-        shinBucket: 'armor',
-        footHex: 0xcbd5e1,
-        footBucket: 'armor',
-        soleHex: 0x334155,
-      });
-
-      // Continuous Pleated Royal-Blue Battle Skirt + Armored Silver Hip Tassets
-      topo.addSkinnedBattleSkirt({ h, w, hex: 0x1d4ed8, hemHex: 0xf8fafc, lengthScale: 1.05, sides: 10 });
-      addPart('Hips', 'cloth', gBox(0.14 * w, 0.52 * h, 0.026), 0xf8fafc, [0, -0.28 * h, 0.21 * w], [-0.14, 0, 0]);
-      for (const s of [1, -1] as const) {
-        const skBone = s === 1 ? 'Skirt_L' : 'Skirt_R';
-        addPart(skBone, 'armor', gBox(0.075 * w, 0.36 * h, 0.22 * w), 0xe2e8f0, [0.058 * w * s, -0.18 * h, 0], [0, 0, -0.18 * s]);
-        addPart(skBone, 'armor', gBox(0.082 * w, 0.045 * h, 0.23 * w), 0xf59e0b, [0.062 * w * s, -0.35 * h, 0], [0, 0, -0.18 * s]);
-      }
-
-      // Excalibur Broadsword in Weapon_R
-      const spRot: [number, number, number] = [Math.PI * 0.34, 0, 0];
-      addPivotPart('Weapon_R', [0, 0, 0], spRot, 'leather', gCyl(0.022, 0.024, 0.22, 6, 1), 0x1e3a8a, [0, 0, 0], [Math.PI / 2, 0, 0]);
-      addPivotPart('Weapon_R', [0, 0, 0], spRot, 'armor', gSphere(0.038, 6, 4), 0xf59e0b, [0, 0, -0.125]);
-      addPivotPart('Weapon_R', [0, 0, 0], spRot, 'armor', gBox(0.25, 0.046, 0.058), 0xf59e0b, [0, 0, 0.11]);
-      addPivotPart('Weapon_R', [0, 0, 0], spRot, 'trim', new THREE.OctahedronGeometry(0.042, 0), 0xffffff, [0, 0, 0.11]);
-      const bladeShape = new THREE.Shape();
-      bladeShape.moveTo(0, -0.042);
-      bladeShape.lineTo(0.86, -0.03);
-      bladeShape.lineTo(1.06, 0);
-      bladeShape.lineTo(0.86, 0.03);
-      bladeShape.lineTo(0, 0.042);
-      bladeShape.closePath();
-      const sBladeGeo = new THREE.ExtrudeGeometry(bladeShape, { depth: 0.016, bevelEnabled: true, bevelThickness: 0.007, bevelSize: 0.007, bevelSegments: 1 });
-      addPivotPart('Weapon_R', [0, 0, 0], spRot, 'armor', sBladeGeo, 0xf8fafc, [0.008, 0, 0.13], [0, -Math.PI / 2, 0]);
-    } else if (cls === 'archer') {
-      topo.addSculptedHeadAndFace({ h, skinHex: 0xf3cbb0, irisHex: 0x65a30d, browHex: 0x5c3a21 });
-      addHairCrown(0x6b4423, [1.04, 0.96, 1.06]);
-      topo.addFacetedRibbonChain({
-        bucket: 'hair',
-        boneSpace: 'Head',
-        sides: 4,
-        hex: 0x5c3a21,
-        points: [
-          { pos: [-0.03 * h, 0.21 * h, 0.07 * h], rx: 0.05 * h, rz: 0.03 * h, weights: [{ bone: 'Head', weight: 1 }] },
-          { pos: [-0.055 * h, 0.15 * h, 0.132 * h], rx: 0.04 * h, rz: 0.022 * h, weights: [{ bone: 'Head', weight: 1 }] },
-          { pos: [-0.035 * h, 0.095 * h, 0.138 * h], rx: 0.012 * h, rz: 0.008 * h, weights: [{ bone: 'Head', weight: 1 }] },
-        ],
-      });
-      for (const s of [1, -1] as const) {
-        topo.addFacetedRibbonChain({
-          bucket: 'hair',
-          boneSpace: 'Head',
-          sides: 4,
-          hex: 0x6b4423,
-          points: [
-            { pos: [0.115 * h * s, 0.13 * h, 0.05 * h], rx: 0.038 * h, rz: 0.026 * h, weights: [{ bone: 'Head', weight: 1 }] },
-            { pos: [0.125 * h * s, 0.04 * h, 0.068 * h], rx: 0.028 * h, rz: 0.02 * h, weights: [{ bone: 'Head', weight: 1 }] },
-            { pos: [0.105 * h * s, -0.05 * h, 0.065 * h], rx: 0.01 * h, rz: 0.008 * h, weights: [{ bone: 'Head', weight: 1 }] },
-          ],
-        });
-      }
-
-      topo.addContouredTorsoAndNeck({
-        h,
-        w,
-        lr,
-        skinHex: 0xf3cbb0,
-        hipsHex: 0x3f6212,
-        hipsBucket: 'cloth',
-        chestHex: 0x5c3a21,
-        chestBucket: 'leather',
-        collarHex: 0x2d4a2b,
-        collarBucket: 'cloth',
-      });
-
-      // Forest Cowl Hood + Leather Brigandine Chest Strap + Elemental Clasp
-      addPart('Chest', 'cloth', gCyl(0.18 * w, 0.25 * w, 0.16 * h, 8, 1), 0x2d4a2b, [0, 0.16 * h, -0.01], undefined, [1.06, 1, 0.94]);
-      addPart('Chest', 'leather', gBox(0.31 * w, 0.048 * h, 0.21 * w), 0x3e2723, [0, -0.07 * h, 0.005]);
-      addPart('Chest', 'leather', gBox(0.062 * w, 0.26 * h, 0.21 * w), 0x4a2c18, [0.035 * w, 0.06 * h, 0.01], [0, 0, 0.42]);
-      addPart('Chest', 'trim', new THREE.OctahedronGeometry(0.04, 0), 0xffffff, [0, 0.18 * h, 0.16 * w]);
-
-      topo.addSkinnedCloak({ h, w, hex: 0x2d4a2b, trimHex: 0x365314, lengthScale: 1.02 });
-
-      // Quiver & Arrows on Back_Mount
-      const qRot: [number, number, number] = [0.15, 0, -0.42];
-      const qPos: [number, number, number] = [-0.08 * w, 0.04 * h, -0.05];
-      addPivotPart('Back_Mount', qPos, qRot, 'leather', gCyl(0.068, 0.048, 0.46, 7, 1), 0x4a2c18);
-      for (const [ax, az] of [[-0.022, 0.01], [0, -0.016], [0.022, 0.012], [-0.012, -0.016]]) {
-        addPivotPart('Back_Mount', qPos, qRot, 'leather', gCyl(0.008, 0.008, 0.22, 5, 1), 0xd97706, [ax, 0.27, az]);
-        addPivotPart('Back_Mount', qPos, qRot, 'trim', gBox(0.013, 0.065, 0.04), 0xffffff, [ax, 0.36, az]);
-      }
-
-      topo.addAnatomicalLimbs({
-        h,
-        lr,
-        upperHex: 0x3f6212,
-        upperBucket: 'cloth',
-        foreHex: 0x4a2c18,
-        foreBucket: 'leather',
-        handHex: 0xf3cbb0,
-        thighHex: 0x365314,
-        thighBucket: 'cloth',
-        shinHex: 0x4a2c18,
-        shinBucket: 'leather',
-        footHex: 0x3e2723,
-        footBucket: 'leather',
-        bootCuffHex: 0x5c3a21,
-        bootCuffBucket: 'leather',
-      });
-
-      // Recurve Bow in Weapon_L + Nocked Arrow in Weapon_R
-      const bowCurve = gTube(
-        [[0, -0.46, -0.18], [0, -0.34, -0.02], [0, -0.14, 0.16], [0, 0, 0.22], [0, 0.14, 0.16], [0, 0.34, -0.02], [0, 0.46, -0.18]],
-        12,
-        0.024,
-        6,
-        false
-      );
-      addPart('Weapon_L', 'leather', bowCurve, 0x6b4423);
-      addPart('Weapon_L', 'armor', gCyl(0.03, 0.03, 0.15, 6, 1), 0x92400e, [0, 0, 0.22]);
-      addPart('Weapon_L', 'cloth', gCyl(0.006, 0.006, 0.9, 5, 1), 0xe2e8f0, [0, 0, -0.175]);
-      addPart('Weapon_L', 'trim', new THREE.OctahedronGeometry(0.036, 0), 0xffffff, [0, 0, 0.255]);
-
-      const arRot: [number, number, number] = [Math.PI * 0.25, 0, 0];
-      addPivotPart('Weapon_R', [0, 0, 0], arRot, 'leather', gCyl(0.01, 0.01, 0.66, 5, 1), 0xa16207, [0, 0, 0.22], [Math.PI / 2, 0, 0]);
-      addPivotPart('Weapon_R', [0, 0, 0], arRot, 'armor', gCone(0.036, 0.12, 5, 1), 0xe2e8f0, [0, 0, 0.57], [Math.PI / 2, 0, 0]);
-      addPivotPart('Weapon_R', [0, 0, 0], arRot, 'trim', gBox(0.014, 0.062, 0.09), 0xffffff, [0, 0, -0.08]);
-    } else if (cls === 'lancer') {
-      topo.addSculptedHeadAndFace({ h, skinHex: 0xf3cbb0, irisHex: 0xdc2626, browHex: 0x1d4ed8, sternBrow: true });
-      addHairCrown(0x1d4ed8, [1.02, 0.96, 1.05]);
-      // Spiky swept-back cobalt hair spikes + nape tail
-      for (const [sx, sy, sz, rx, rz] of [
-        [0, 0.23 * h, 0.02, -0.45, 0],
-        [0.08 * h, 0.21 * h, -0.02, -0.5, -0.45],
-        [-0.08 * h, 0.21 * h, -0.02, -0.5, 0.45],
-        [0.108 * h, 0.14 * h, -0.06 * h, -0.85, -0.55],
-        [-0.108 * h, 0.14 * h, -0.06 * h, -0.85, 0.55],
-        [0, 0.18 * h, -0.12 * h, -1.1, 0],
-        [0, -0.02 * h, -0.155 * h, 2.75, 0],
-      ]) {
-        addPart('Head', 'hair', gCone(0.052 * h, 0.185 * h, 5, 1), 0x2563eb, [sx, sy, sz], [rx, 0, rz]);
-      }
-
-      topo.addContouredTorsoAndNeck({
-        h,
-        w,
-        lr,
-        skinHex: 0xf3cbb0,
-        hipsHex: 0x4c0519,
-        hipsBucket: 'armor',
-        chestHex: 0x881337,
-        chestBucket: 'armor',
-        collarHex: 0x334155,
-        collarBucket: 'leather',
-      });
-      addPart('Chest', 'armor', gBox(0.29 * w, 0.16 * h, 0.2 * w), 0x9f1239, [0, 0.115 * h, 0.02]);
-      addPart('Spine', 'leather', gBox(0.24 * w, 0.14 * h, 0.18 * w), 0x334155, [0, 0.03 * h, 0.01]);
-      addPart('Chest', 'trim', new THREE.OctahedronGeometry(0.036, 0), 0xffffff, [0, 0.13 * h, 0.14 * w]);
-
-      for (const s of [1, -1] as const) {
-        const uBone = s === 1 ? 'UpperArm_L' : 'UpperArm_R';
-        const skBone = s === 1 ? 'Skirt_L' : 'Skirt_R';
-        const shBone = s === 1 ? 'Shin_L' : 'Shin_R';
-        addPart(uBone, 'armor', gBox(0.145 * w, 0.1 * h, 0.16 * w), 0x9f1239, [0.028 * w * s, 0.02 * h, 0], [0, 0, -0.32 * s]);
-        addPart(uBone, 'armor', gCone(0.042 * w, 0.105 * h, 5, 1), 0xbe123c, [0.075 * w * s, 0.085 * h, 0], [0, 0, -0.55 * s]);
-        addPart(skBone, 'armor', gBox(0.088 * w, 0.28 * h, 0.2 * w), 0x9f1239, [0.04 * w * s, -0.14 * h, 0], [0, 0, -0.16 * s]);
-        addPart(shBone, 'armor', gCone(0.062 * lr, 0.14 * h, 5, 1), 0xbe123c, [0, -0.02 * h, 0.058 * lr], [0.25, 0, 0]);
-      }
-
-      topo.addAnatomicalLimbs({
-        h,
-        lr,
-        upperHex: 0x881337,
-        upperBucket: 'armor',
-        foreHex: 0x9f1239,
-        foreBucket: 'armor',
-        handHex: 0x4c0519,
-        handBucket: 'armor',
-        thighHex: 0x881337,
-        thighBucket: 'armor',
-        shinHex: 0x9f1239,
-        shinBucket: 'armor',
-        footHex: 0x475569,
-        footBucket: 'armor',
-        soleHex: 0x1e293b,
-      });
-
-      const lRot: [number, number, number] = [Math.PI * 0.11, 0, 0];
-      addPivotPart('Weapon_R', [0, 0, 0], lRot, 'armor', gCyl(0.024, 0.022, 1.94, 6, 2), 0x9f1239, [0, 0, 0.25], [Math.PI / 2, 0, 0]);
-      addPivotPart('Weapon_R', [0, 0, 0], lRot, 'armor', gCone(0.092, 0.25, 6, 1), 0xbe123c, [0, 0, 0.86], [Math.PI / 2, 0, 0]);
-      addPivotPart('Weapon_R', [0, 0, 0], lRot, 'armor', gCone(0.074, 0.19, 6, 1), 0xbe123c, [0, 0, 0.68], [Math.PI / 2, 0, 0]);
-      addPivotPart('Weapon_R', [0, 0, 0], lRot, 'armor', gCone(0.084, 0.56, 5, 2), 0xe11d48, [0, 0, 1.25], [Math.PI / 2, 0, 0]);
-      addPivotPart('Weapon_R', [0, 0, 0], lRot, 'trim', gCone(0.042, 0.2, 5, 1), 0xffffff, [0, 0, -0.78], [-Math.PI / 2, 0, 0]);
-    } else if (cls === 'rider') {
-      topo.addSculptedHeadAndFace({ h, skinHex: 0xf5d0b5, irisHex: 0x92400e, browHex: 0x7c4324 });
-      addHairCrown(0x7c4324, [1.05, 0.96, 1.05]);
-      topo.addFacetedRibbonChain({
-        bucket: 'hair',
-        boneSpace: 'Head',
-        sides: 4,
-        hex: 0x8b4c28,
-        points: [
-          { pos: [0.02 * h, 0.21 * h, 0.06 * h], rx: 0.05 * h, rz: 0.03 * h, weights: [{ bone: 'Head', weight: 1 }] },
-          { pos: [0.045 * h, 0.15 * h, 0.13 * h], rx: 0.035 * h, rz: 0.022 * h, weights: [{ bone: 'Head', weight: 1 }] },
-          { pos: [0.065 * h, 0.105 * h, 0.135 * h], rx: 0.012 * h, rz: 0.008 * h, weights: [{ bone: 'Head', weight: 1 }] },
-        ],
-      });
-      topo.addFacetedRibbonChain({
-        bucket: 'hair',
-        boneSpace: 'Head',
-        sides: 4,
-        hex: 0x7c4324,
-        points: [
-          { pos: [-0.03 * h, 0.21 * h, 0.06 * h], rx: 0.048 * h, rz: 0.03 * h, weights: [{ bone: 'Head', weight: 1 }] },
-          { pos: [-0.068 * h, 0.15 * h, 0.125 * h], rx: 0.032 * h, rz: 0.02 * h, weights: [{ bone: 'Head', weight: 1 }] },
-          { pos: [-0.08 * h, 0.095 * h, 0.12 * h], rx: 0.012 * h, rz: 0.008 * h, weights: [{ bone: 'Head', weight: 1 }] },
-        ],
-      });
-
-      topo.addContouredTorsoAndNeck({
-        h,
-        w,
-        lr,
-        skinHex: 0xf5d0b5,
-        hipsHex: 0xcbd5c0,
-        hipsBucket: 'cloth',
-        chestHex: 0xcbd5c0,
-        chestBucket: 'cloth',
-        collarHex: 0x3b5978,
-        collarBucket: 'cloth',
-      });
-
-      addPart('Hips', 'leather', gBox(0.31 * w, 0.056 * h, 0.23 * w), 0x5c3a21, [0, 0.04 * h, 0]);
-      addPart('Hips', 'armor', gBox(0.068 * w, 0.068 * h, 0.038 * w), 0xf59e0b, [0, 0.04 * h, 0.118 * w]);
-      for (const s of [1, -1] as const) {
-        addPart('Hips', 'leather', gBox(0.078 * w, 0.115 * h, 0.11 * w), 0x78350f, [0.172 * w * s, 0, 0.03]);
-      }
-
-      addPart('Chest', 'cloth', gCyl(0.18 * w, 0.29 * w, 0.15 * h, 8, 1), 0x3b5978, [0, 0.16 * h, 0], undefined, [1.06, 1, 0.92]);
-      addPart('Chest', 'trim', new THREE.OctahedronGeometry(0.036, 0), 0xffffff, [0, 0.18 * h, 0.158 * w]);
-      topo.addSkinnedCloak({ h, w, hex: 0x3b5978, trimHex: 0x476b8f, lengthScale: 0.72 });
-      addPart('Back_Mount', 'leather', gBox(0.25 * w, 0.27 * h, 0.135 * w), 0x5c4033, [0, 0.03 * h, -0.05]);
-      addPart('Back_Mount', 'cloth', gCyl(0.052 * w, 0.052 * w, 0.29 * w, 7, 1), 0x94a3b8, [0, 0.185 * h, -0.05], [0, 0, Math.PI / 2]);
-
-      topo.addAnatomicalLimbs({
-        h,
-        lr,
-        upperHex: 0x3b5978,
-        upperBucket: 'cloth',
-        foreHex: 0xcbd5c0,
-        foreBucket: 'cloth',
-        handHex: 0x5c3a21,
-        handBucket: 'leather',
-        thighHex: 0x5c4033,
-        thighBucket: 'cloth',
-        shinHex: 0x4a2c18,
-        shinBucket: 'leather',
-        footHex: 0x3e2723,
-        footBucket: 'leather',
-        bootCuffHex: 0x78350f,
-        bootCuffBucket: 'leather',
-      });
-
-      const cRot: [number, number, number] = [Math.PI * 0.34, 0, 0];
-      addPivotPart('Weapon_R', [0, 0, 0], cRot, 'leather', gCyl(0.02, 0.022, 0.2, 6, 1), 0x5c3a21, [0, 0, 0], [Math.PI / 2, 0, 0]);
-      addPivotPart('Weapon_R', [0, 0, 0], cRot, 'armor', gTorus(0.085, 0.016, 5, 8, Math.PI), 0xf59e0b, [0, 0, 0.06], [0, Math.PI / 2, 0]);
-      addPivotPart('Weapon_R', [0, 0, 0], cRot, 'trim', new THREE.OctahedronGeometry(0.036, 0), 0xffffff, [0, 0, -0.11]);
-      const cShape = new THREE.Shape();
-      cShape.moveTo(0, -0.032);
-      cShape.quadraticCurveTo(0.45, -0.05, 0.78, 0.09);
-      cShape.quadraticCurveTo(0.42, 0.024, 0, 0.032);
-      cShape.closePath();
-      const cGeo = new THREE.ExtrudeGeometry(cShape, { depth: 0.015, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.006, bevelSegments: 1 });
-      addPivotPart('Weapon_R', [0, 0, 0], cRot, 'armor', cGeo, 0xe2e8f0, [0.008, 0, 0.1], [0, -Math.PI / 2, 0]);
-    } else if (cls === 'caster') {
-      topo.addSculptedHeadAndFace({ h, skinHex: 0xf8dfd0, irisHex: 0x7c3aed, browHex: 0x2e1065 });
-      addHairCrown(0x2e1065, [1.03, 0.98, 1.06]);
-      // Long cascading dark-indigo locks weighted across Head -> Chest -> Spine
-      topo.addSkinnedLoft({
-        bucket: 'hair',
-        radialSegs: 6,
-        hex: 0x2e1065,
-        jitter: 0.024,
-        rings: [
-          { center: [0, 1.7 * h, -0.09 * h], rx: 0.14 * h, rz: 0.065 * h, weights: [{ bone: 'Head', weight: 1 }] },
-          { center: [0, 1.54 * h, -0.11 * h], rx: 0.145 * h, rz: 0.055 * h, weights: [{ bone: 'Head', weight: 0.7 }, { bone: 'Neck', weight: 0.3 }] },
-          { center: [0, 1.32 * h, -0.13 * h], rx: 0.155 * h, rz: 0.048 * h, weights: [{ bone: 'Chest', weight: 0.85 }, { bone: 'Head', weight: 0.15 }] },
-          { center: [0, 1.1 * h, -0.145 * h], rx: 0.12 * h, rz: 0.035 * h, weights: [{ bone: 'Spine', weight: 0.65 }, { bone: 'Chest', weight: 0.35 }] },
-        ],
-      });
-      for (const s of [1, -1] as const) {
-        topo.addFacetedRibbonChain({
-          bucket: 'hair',
-          boneSpace: 'Head',
-          sides: 4,
-          hex: 0x3b0764,
-          points: [
-            { pos: [0.115 * h * s, 0.14 * h, 0.05 * h], rx: 0.036 * h, rz: 0.026 * h, weights: [{ bone: 'Head', weight: 1 }] },
-            { pos: [0.122 * h * s, 0.01 * h, 0.065 * h], rx: 0.028 * h, rz: 0.02 * h, weights: [{ bone: 'Head', weight: 0.8 }, { bone: 'Chest', weight: 0.2 }] },
-            { pos: [0.11 * h * s, -0.16 * h, 0.068 * h], rx: 0.01 * h, rz: 0.008 * h, weights: [{ bone: 'Chest', weight: 0.7 }, { bone: 'Head', weight: 0.3 }] },
-          ],
-        });
-      }
-
-      topo.addContouredTorsoAndNeck({
-        h,
-        w,
-        lr,
-        skinHex: 0xf8dfd0,
-        hipsHex: 0xe9d5ff,
-        hipsBucket: 'cloth',
-        chestHex: 0x6b21a8,
-        chestBucket: 'cloth',
-        collarHex: 0xfbbf24,
-        collarBucket: 'armor',
-      });
-      addPart('Chest', 'cloth', gCyl(0.18 * w, 0.3 * w, 0.15 * h, 8, 1), 0x7e22ce, [0, 0.165 * h, 0], undefined, [1.08, 1, 0.9]);
-      addPart('Chest', 'armor', gBox(0.135 * w, 0.22 * h, 0.2 * w), 0xfbbf24, [0, 0.1 * h, 0.02]);
-      addPart('Chest', 'trim', new THREE.OctahedronGeometry(0.044, 0), 0xffffff, [0, 0.16 * h, 0.158 * w]);
-
-      topo.addSkinnedBattleSkirt({ h, w, hex: 0x6b21a8, hemHex: 0xfbbf24, lengthScale: 1.32, sides: 10 });
-      for (const s of [1, -1] as const) {
-        addPart(s === 1 ? 'Forearm_L' : 'Forearm_R', 'armor', gTorus(0.125 * lr, 0.018 * h, 5, 10), 0xfbbf24, [0, -0.235 * h, 0], [Math.PI / 2, 0, 0]);
-      }
-
-      topo.addAnatomicalLimbs({
-        h,
-        lr,
-        upperHex: 0x6b21a8,
-        upperBucket: 'cloth',
-        foreHex: 0x7e22ce,
-        foreBucket: 'cloth',
-        handHex: 0xf8dfd0,
-        thighHex: 0xe9d5ff,
-        thighBucket: 'cloth',
-        shinHex: 0xf8dfd0,
-        shinBucket: 'skin',
-        footHex: 0x78350f,
-        footBucket: 'leather',
-        soleHex: 0x451a03,
-        bellSleeves: true,
-      });
-
-      // Carved Mage Staff + Levitating Staff_Crystal
-      addPart('Weapon_R', 'leather', gCyl(0.022, 0.017, 1.76 * h, 6, 2), 0x3b2314, [0, 0, 0.02 * h], [Math.PI / 2, 0, 0]);
-      addPart('Weapon_R', 'armor', gTorus(0.15 * h, 0.024 * h, 6, 12, Math.PI * 1.48), 0xfbbf24, [0, 0, 0.96 * h], [0, Math.PI / 2, Math.PI * 0.28]);
-      addPart('Weapon_R', 'armor', gCone(0.03, 0.13, 5, 1), 0xfbbf24, [0, 0, -0.88 * h], [-Math.PI / 2, 0, 0]);
-      addPart('Staff_Crystal', 'trim', gSphere(0.11 * h, 14, 10), 0xffffff, undefined, undefined, [0.88, 1.18, 0.88]);
-    } else if (cls === 'assassin') {
-      topo.addSculptedHeadAndFace({ h, skinHex: 0xd6b89c, irisHex: 0x94a3b8, browHex: 0x18181b, narrowEyes: true });
-      // Pointed angular shinobi hood + cowl + lower stealth mask
-      addPart('Head', 'cloth', gCone(0.195 * h, 0.33 * h, 8, 2), 0x18181b, [0, 0.155 * h, -0.02], [-0.14, 0, 0]);
-      addPart('Head', 'cloth', gCyl(0.16 * h, 0.182 * h, 0.19 * h, 8, 1, true, Math.PI * 0.35, Math.PI * 1.3), 0x18181b, [0, 0.07 * h, -0.02]);
-      addPart('Head', 'cloth', gBox(0.21 * h, 0.12 * h, 0.2 * h), 0x0f172a, [0, 0.03 * h, 0.06 * h]);
-
-      topo.addContouredTorsoAndNeck({
-        h,
-        w,
-        lr,
-        skinHex: 0xd6b89c,
-        hipsHex: 0x18181b,
-        hipsBucket: 'cloth',
-        chestHex: 0x18181b,
-        chestBucket: 'cloth',
-        collarHex: 0x27272a,
-        collarBucket: 'cloth',
-      });
-      addPart('Hips', 'leather', gBox(0.3 * w, 0.062 * h, 0.22 * w), 0x0f172a, [0, 0.05 * h, 0]);
-      addPart('Chest', 'cloth', gCyl(0.18 * w, 0.29 * w, 0.16 * h, 8, 1), 0x27272a, [0, 0.155 * h, 0], [0.06, 0, -0.05], [1.06, 1, 0.9]);
-      addPart('Chest', 'trim', new THREE.OctahedronGeometry(0.035, 0), 0xffffff, [0.08 * w, 0.165 * h, 0.145 * w]);
-
-      topo.addSkinnedCloak({ h, w, hex: 0x18181b, trimHex: 0x27272a, lengthScale: 0.94 });
-
-      topo.addAnatomicalLimbs({
-        h,
-        lr,
-        upperHex: 0x18181b,
-        upperBucket: 'cloth',
-        foreHex: 0x0f172a,
-        foreBucket: 'leather',
-        handHex: 0x0f172a,
-        handBucket: 'leather',
-        thighHex: 0x18181b,
-        thighBucket: 'cloth',
-        shinHex: 0x0f172a,
-        shinBucket: 'cloth',
-        footHex: 0x090d16,
-        footBucket: 'leather',
-        soleHex: 0x090d16,
-      });
-
-      for (const boneName of ['Weapon_R', 'Weapon_L'] as const) {
-        const dRot: [number, number, number] = [-Math.PI * 0.12, 0, 0];
-        addPivotPart(boneName, [0, 0, 0], dRot, 'leather', gCyl(0.017, 0.017, 0.165, 6, 1), 0x0f172a, undefined, [Math.PI / 2, 0, 0]);
-        addPivotPart(boneName, [0, 0, 0], dRot, 'trim', gTorus(0.03, 0.007, 5, 8), 0xffffff, [0, 0, 0.09]);
-        const dShape = new THREE.Shape();
-        dShape.moveTo(0, -0.025);
-        dShape.quadraticCurveTo(-0.26, -0.038, -0.48, 0.056);
-        dShape.quadraticCurveTo(-0.22, 0.014, 0, 0.025);
-        dShape.closePath();
-        const dGeo = new THREE.ExtrudeGeometry(dShape, { depth: 0.013, bevelEnabled: true, bevelThickness: 0.005, bevelSize: 0.005, bevelSegments: 1 });
-        addPivotPart(boneName, [0, 0, 0], dRot, 'armor', dGeo, 0xcbd5e1, [0.006, 0, -0.07], [0, -Math.PI / 2, 0]);
-      }
-    } else {
-      // BERSERKER
-      topo.addSculptedHeadAndFace({ h, skinHex: 0xd4a373, irisHex: 0xd97706, browHex: 0x78350f, sternBrow: true });
-      addHairCrown(0xb48a3e, [1.07, 0.96, 1.07]);
-      topo.addSkinnedLoft({
-        bucket: 'hair',
-        radialSegs: 6,
-        hex: 0xa37a32,
-        jitter: 0.04,
-        rings: [
-          { center: [0, 1.72 * h, -0.09 * h], rx: 0.16 * h, rz: 0.07 * h, weights: [{ bone: 'Head', weight: 1 }] },
-          { center: [0, 1.54 * h, -0.12 * h], rx: 0.175 * h, rz: 0.065 * h, weights: [{ bone: 'Head', weight: 0.7 }, { bone: 'Chest', weight: 0.3 }] },
-          { center: [0, 1.32 * h, -0.14 * h], rx: 0.15 * h, rz: 0.045 * h, weights: [{ bone: 'Chest', weight: 0.85 }, { bone: 'Head', weight: 0.15 }] },
-        ],
-      });
-      for (const s of [1, -1] as const) {
-        topo.addFacetedRibbonChain({
-          bucket: 'hair',
-          boneSpace: 'Head',
-          sides: 4,
-          hex: 0xb48a3e,
-          points: [
-            { pos: [0.125 * h * s, 0.13 * h, 0.03 * h], rx: 0.042 * h, rz: 0.03 * h, weights: [{ bone: 'Head', weight: 1 }] },
-            { pos: [0.145 * h * s, 0.01 * h, 0.045 * h], rx: 0.032 * h, rz: 0.024 * h, weights: [{ bone: 'Head', weight: 0.8 }, { bone: 'Chest', weight: 0.2 }] },
-            { pos: [0.13 * h * s, -0.12 * h, 0.04 * h], rx: 0.012 * h, rz: 0.01 * h, weights: [{ bone: 'Chest', weight: 0.6 }, { bone: 'Head', weight: 0.4 }] },
-          ],
-        });
-      }
-
-      topo.addContouredTorsoAndNeck({
-        h,
-        w,
-        lr,
-        skinHex: 0xd4a373,
-        hipsHex: 0x5c3a21,
-        hipsBucket: 'leather',
-        chestHex: 0xd4a373,
-        chestBucket: 'skin',
-      });
-      addPart('Chest', 'skin', gBox(0.3 * w, 0.14 * h, 0.21 * w), 0xd9aa7b, [0, 0.12 * h, 0.025]);
-      addPart('Chest', 'leather', gBox(0.37 * w, 0.052 * h, 0.24 * w), 0x5c3a21, [0, 0.08 * h, 0.018], [0, 0, 0.52]);
-      addPart('Chest', 'leather', gBox(0.37 * w, 0.052 * h, 0.24 * w), 0x5c3a21, [0, 0.08 * h, 0.018], [0, 0, -0.52]);
-      addPart('Chest', 'trim', new THREE.OctahedronGeometry(0.045, 0), 0xffffff, [0, 0.08 * h, 0.155 * w]);
-
-      for (const s of [1, -1] as const) {
-        const uBone = s === 1 ? 'UpperArm_L' : 'UpperArm_R';
-        const fBone = s === 1 ? 'Forearm_L' : 'Forearm_R';
-        addPart(uBone, 'armor', gSphere(0.125 * w, 7, 5), 0x57534e, [0.038 * w * s, 0.02 * h, 0], undefined, [1.14, 0.85, 1.08]);
-        addPart(uBone, 'armor', gCone(0.036 * w, 0.15 * h, 5, 1), 0xa8a29e, [0.12 * w * s, 0.095 * h, 0], [0, 0, -0.75 * s]);
-        addPart(uBone, 'armor', gCone(0.036 * w, 0.15 * h, 5, 1), 0xa8a29e, [0.055 * w * s, 0.135 * h, 0.048], [0.35, 0, -0.35 * s]);
-        addPart(uBone, 'armor', gCone(0.036 * w, 0.15 * h, 5, 1), 0xa8a29e, [0.055 * w * s, 0.135 * h, -0.048], [-0.35, 0, -0.35 * s]);
-        addPart(fBone, 'armor', gCone(0.026 * w, 0.105 * h, 5, 1), 0xa8a29e, [0.068 * lr * s, -0.1 * h, 0], [0, 0, -1.2 * s]);
-        addPart(fBone, 'armor', gCone(0.026 * w, 0.105 * h, 5, 1), 0xa8a29e, [0.068 * lr * s, -0.175 * h, 0], [0, 0, -1.2 * s]);
-      }
-
-      topo.addSkinnedBattleSkirt({ h, w, hex: 0x6b4423, hemHex: 0x44403c, lengthScale: 0.68, sides: 8 });
-      addPart('Hips', 'leather', gBox(0.15 * w, 0.36 * h, 0.055), 0x5c3a21, [0, -0.19 * h, 0.145 * w], [-0.1, 0, 0]);
-
-      topo.addAnatomicalLimbs({
-        h,
-        lr,
-        upperHex: 0xd4a373,
-        upperBucket: 'skin',
-        foreHex: 0x57534e,
-        foreBucket: 'armor',
-        handHex: 0xd4a373,
-        thighHex: 0x44403c,
-        thighBucket: 'cloth',
-        shinHex: 0x57534e,
-        shinBucket: 'armor',
-        footHex: 0x4a2c18,
-        footBucket: 'leather',
-        soleHex: 0x292524,
-      });
-
-      const aRot: [number, number, number] = [Math.PI * 0.28, 0.22, 0];
-      addPivotPart('Weapon_R', [0, 0, 0], aRot, 'leather', gCyl(0.034, 0.03, 1.36, 7, 2), 0x4a2c18, [0, 0, 0.26], [Math.PI / 2, 0, 0]);
-      const axeShape = new THREE.Shape();
-      axeShape.moveTo(0, -0.14);
-      axeShape.lineTo(0.45, -0.35);
-      axeShape.lineTo(0.6, 0);
-      axeShape.lineTo(0.43, 0.37);
-      axeShape.lineTo(0, 0.14);
-      axeShape.closePath();
-      const axeGeo = new THREE.ExtrudeGeometry(axeShape, { depth: 0.04, bevelEnabled: true, bevelThickness: 0.011, bevelSize: 0.011, bevelSegments: 1 });
-      addPivotPart('Weapon_R', [0, 0, 0], aRot, 'armor', axeGeo, 0x64748b, [0.02, 0, 0.68], [0, -Math.PI / 2, 0]);
-      addPivotPart('Weapon_R', [0, 0, 0], aRot, 'armor', gCone(0.062, 0.24, 5, 1), 0x475569, [0, 0.15, 0.68]);
-      addPivotPart('Weapon_R', [0, 0, 0], aRot, 'trim', new THREE.OctahedronGeometry(0.064, 0), 0xffffff, [0, 0, 0.68]);
-    }
-
-    const { parts, totalTriangles } = topo.finalizeToRig(palette, registry, elementalTrimMat);
-    rig.root.scale.setScalar(WORLD_RIG_SCALE);
-
+    const { parts, totalTriangles } = buildServantClassMesh(cls, rig, palette, registry, elementalTrimMat);
     const animator = new CharacterRigAnimator(rig);
     group.add(rig.root);
     return { rig, animator, parts, triangleCount: totalTriangles };
@@ -948,6 +286,7 @@ export function createPlayerRig(palette: MaterialPalette, registry: ResourceRegi
 
   let activeClass: ServantClass = 'saber';
   let glowEnabled = false;
+  let activeShowcasePose: 'idle' | 'weapon' | 'runes' | null = null;
 
   const result: PlayerRig = {
     group,
@@ -986,6 +325,7 @@ export function createPlayerRig(palette: MaterialPalette, registry: ResourceRegi
         if (isActive) {
           bodyParts.length = 0;
           bodyParts.push(...bundle.parts);
+          bundle.animator.setShowcasePose(activeShowcasePose);
         }
       }
 
@@ -1019,6 +359,10 @@ export function createPlayerRig(palette: MaterialPalette, registry: ResourceRegi
     },
     playEmote: (emote: string) => {
       classBundles[activeClass].animator.playEmote(emote);
+    },
+    setShowcasePose: (pose: 'idle' | 'weapon' | 'runes' | null) => {
+      activeShowcasePose = pose;
+      classBundles[activeClass].animator.setShowcasePose(pose);
     },
     updateAnimation: (dt: number, planarSpeed: number, isDashing: boolean, yawDeltaRad = 0) => {
       classBundles[activeClass].animator.update(dt, planarSpeed, isDashing, yawDeltaRad);
@@ -1498,6 +842,7 @@ interface EntitySharedCache {
   orbRingMats: Record<'high' | 'std', THREE.MeshBasicMaterial>;
   projArrowGeo: THREE.BufferGeometry;
   projOrbGeo: THREE.BufferGeometry;
+  projHaloGeo: THREE.BufferGeometry;
   projWaveGeo: THREE.BufferGeometry;
   projAcidGeo: THREE.BufferGeometry;
   projBoneShardGeo: THREE.BufferGeometry;
@@ -1653,8 +998,30 @@ function getEntityCache(registry: ResourceRegistry): EntitySharedCache {
         })
       ),
     },
-    projArrowGeo: registry.trackGeo(new THREE.ConeGeometry(0.15, 0.96, 10).rotateX(Math.PI / 2)),
+    projArrowGeo: (() => {
+      const tip = gCone(0.18, 0.42, 6, 1);
+      tip.rotateX(Math.PI / 2);
+      tip.translate(0, 0, 0.42);
+      const shaft = gCone(0.08, 0.96, 6, 1);
+      shaft.rotateX(-Math.PI / 2);
+      shaft.translate(0, 0, -0.08);
+      const finH = gBox(0.34, 0.03, 0.28);
+      finH.translate(0, 0, -0.44);
+      const finV = gBox(0.03, 0.34, 0.28);
+      finV.translate(0, 0, -0.44);
+      const parts = [tip, shaft, finH, finV].map((p) => {
+        if (!p.attributes.normal) p.computeVertexNormals();
+        const ni = p.index ? p.toNonIndexed() : p;
+        if (ni !== p) p.dispose();
+        if (ni.attributes.uv) ni.deleteAttribute('uv');
+        return ni;
+      });
+      const merged = mergeGeometries(parts, false) ?? new THREE.ConeGeometry(0.15, 0.96, 10).rotateX(Math.PI / 2);
+      for (const p of parts) p.dispose();
+      return registry.trackGeo(merged);
+    })(),
     projOrbGeo: registry.trackGeo(new THREE.SphereGeometry(0.36, 14, 10)),
+    projHaloGeo: registry.trackGeo(new THREE.TorusGeometry(0.56, 0.04, 6, 18)),
     projWaveGeo: registry.trackGeo(
       new THREE.RingGeometry(0.76, 1.48, 24, 1, -Math.PI * 0.46, Math.PI * 0.92).rotateX(-Math.PI / 2)
     ),
@@ -2795,14 +2162,14 @@ export function createExpOrb(
   const group = new THREE.Group();
   group.position.set(x, 0.45, z);
 
-  const crystalGeo = value >= 30 ? cache.orbGeoLg : cache.orbGeoSm;
+  const crystalGeo = value >= 24 ? cache.orbGeoLg : cache.orbGeoSm;
   const crystalMat =
-    value >= 30 ? cache.orbCrystalMats.high : value >= 20 ? cache.orbCrystalMats.mid : cache.orbCrystalMats.low;
+    value >= 24 ? cache.orbCrystalMats.high : value >= 16 ? cache.orbCrystalMats.mid : cache.orbCrystalMats.low;
   const mesh = new THREE.Mesh(crystalGeo, crystalMat);
 
   const glowMesh = new THREE.Mesh(
     cache.orbRingGeo,
-    value >= 30 ? cache.orbRingMats.high : cache.orbRingMats.std
+    value >= 24 ? cache.orbRingMats.high : cache.orbRingMats.std
   );
   glowMesh.position.y = -0.32;
 
@@ -2839,10 +2206,10 @@ export function reconfigureExpOrbEntity(
   orb.phase = Math.random() * Math.PI * 2;
   orb.collected = false;
   orb.group.position.set(x, 0.45, z);
-  orb.mesh.geometry = value >= 30 ? cache.orbGeoLg : cache.orbGeoSm;
+  orb.mesh.geometry = value >= 24 ? cache.orbGeoLg : cache.orbGeoSm;
   orb.mesh.material =
-    value >= 30 ? cache.orbCrystalMats.high : value >= 20 ? cache.orbCrystalMats.mid : cache.orbCrystalMats.low;
-  orb.glowMesh.material = value >= 30 ? cache.orbRingMats.high : cache.orbRingMats.std;
+    value >= 24 ? cache.orbCrystalMats.high : value >= 16 ? cache.orbCrystalMats.mid : cache.orbCrystalMats.low;
+  orb.glowMesh.material = value >= 24 ? cache.orbRingMats.high : cache.orbRingMats.std;
 }
 
 export interface ProjectileEntity {
@@ -2850,6 +2217,7 @@ export interface ProjectileEntity {
   group: THREE.Group;
   mesh: THREE.Mesh;
   coreMesh: THREE.Mesh;
+  haloMesh: THREE.Mesh;
   x: number;
   y: number;
   z: number;
@@ -2863,6 +2231,9 @@ export interface ProjectileEntity {
   hitZombieIds: Set<number>;
   colorHex: number;
   kind: 'arrow' | 'orb' | 'wave' | 'acid' | 'bone_shard';
+  speed: number;
+  autoTarget: boolean;
+  targetZombieId: number;
   fromEnemy?: boolean;
   spawnBilePool?: boolean;
 }
@@ -2955,7 +2326,10 @@ export function createProjectileEntity(
   const coreMesh = new THREE.Mesh(geo, cache.projCoreMat);
   coreMesh.scale.set(coreScale[0], coreScale[1], coreScale[2]);
   coreMesh.renderOrder = 7;
-  group.add(mesh, coreMesh);
+  const haloMesh = new THREE.Mesh(cache.projHaloGeo, mat);
+  haloMesh.renderOrder = 7;
+  haloMesh.visible = kind === 'orb';
+  group.add(mesh, coreMesh, haloMesh);
   setHierarchyLayer(group, RENDER_LAYERS.ATTACK_FX);
 
   return {
@@ -2963,6 +2337,7 @@ export function createProjectileEntity(
     group,
     mesh,
     coreMesh,
+    haloMesh,
     x,
     y,
     z,
@@ -2976,6 +2351,9 @@ export function createProjectileEntity(
     hitZombieIds: new Set<number>(),
     colorHex,
     kind,
+    speed,
+    autoTarget: false,
+    targetZombieId: -1,
     fromEnemy,
     spawnBilePool,
   };
@@ -3051,6 +2429,9 @@ export function reconfigureProjectileEntity(
   proj.hitZombieIds.clear();
   proj.colorHex = colorHex;
   proj.kind = kind;
+  proj.speed = speed;
+  proj.autoTarget = false;
+  proj.targetZombieId = -1;
   proj.fromEnemy = fromEnemy;
   proj.spawnBilePool = spawnBilePool;
 
@@ -3061,6 +2442,9 @@ export function reconfigureProjectileEntity(
   proj.mesh.material = mat;
   proj.coreMesh.geometry = geo;
   proj.coreMesh.scale.set(coreScale[0], coreScale[1], coreScale[2]);
+  proj.haloMesh.material = mat;
+  proj.haloMesh.visible = kind === 'orb';
+  proj.haloMesh.rotation.set(0, 0, 0);
 }
 
 export interface TargetReticle {

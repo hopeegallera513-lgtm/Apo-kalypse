@@ -858,7 +858,10 @@ export function applyPolarArcUVs(
   return geo;
 }
 
-export function createSlashTrailShaderMaterial(colorHex = 0xfbbf24): THREE.ShaderMaterial {
+export function createSlashTrailShaderMaterial(
+  colorHex = 0xfbbf24,
+  secondaryHex = 0xffffff
+): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -868,6 +871,7 @@ export function createSlashTrailShaderMaterial(colorHex = 0xfbbf24): THREE.Shade
     uniforms: {
       uTime: { value: 0 },
       uColor: { value: new THREE.Color(colorHex) },
+      uSecondaryColor: { value: new THREE.Color(secondaryHex) },
       uProgress: { value: 0 },
       uOpacity: { value: 1.0 },
     },
@@ -883,16 +887,17 @@ export function createSlashTrailShaderMaterial(colorHex = 0xfbbf24): THREE.Shade
       uniform float uProgress;
       uniform float uOpacity;
       uniform vec3 uColor;
+      uniform vec3 uSecondaryColor;
       varying vec2 vUv;
       void main() {
-        float arcFade = smoothstep(0.0, 0.22, vUv.x) * smoothstep(1.0, 0.78, vUv.x);
-        float bladeProfile = smoothstep(0.0, 0.58, vUv.y) * smoothstep(1.0, 0.84, vUv.y);
-        float leadingCore = smoothstep(0.58, 0.92, vUv.y) * arcFade;
-        float streak = 0.72 + 0.28 * sin(vUv.y * 20.0 - uTime * 16.0 + vUv.x * 7.0);
+        float arcFade = smoothstep(0.0, 0.20, vUv.x) * smoothstep(1.0, 0.76, vUv.x);
+        float bladeProfile = smoothstep(0.0, 0.56, vUv.y) * smoothstep(1.0, 0.84, vUv.y);
+        float leadingCore = smoothstep(0.56, 0.92, vUv.y) * arcFade;
+        float streak = 0.74 + 0.26 * sin(vUv.y * 22.0 - uTime * 16.0 + vUv.x * 7.5);
         float fade = (1.0 - uProgress * 0.85) * arcFade * bladeProfile * uOpacity;
         if (fade <= 0.004) discard;
-        vec3 col = mix(uColor * streak * 1.45, vec3(1.0), leadingCore * 0.62);
-        gl_FragColor = vec4(col, clamp(fade * 0.94, 0.0, 1.0));
+        vec3 col = mix(uColor * streak * 1.48, uSecondaryColor * 1.25, clamp(leadingCore * 0.74, 0.0, 0.95));
+        gl_FragColor = vec4(col, clamp(fade * 0.95, 0.0, 1.0));
       }
     `,
   });
@@ -1233,4 +1238,478 @@ export function createImpactDomeShaderMaterial(colorHex = 0xa855f7): THREE.Shade
     `,
   });
 }
+
+/**
+ * Faceted translucent amethyst crystal spire shader for Caster crystal detonations & sigils.
+ */
+export function createCrystalSpireShaderMaterial(
+  colorHex = 0xc084fc,
+  secondaryHex = 0xf5d0fe
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: true,
+    side: THREE.FrontSide,
+    toneMapped: false,
+    uniforms: {
+      uTime: { value: 0 },
+      uProgress: { value: 0 },
+      uColor: { value: new THREE.Color(colorHex) },
+      uSecondaryColor: { value: new THREE.Color(secondaryHex) },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vNormalView;
+      varying vec3 vLocalPos;
+      void main() {
+        vLocalPos = position;
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uProgress;
+      uniform vec3 uColor;
+      uniform vec3 uSecondaryColor;
+      varying vec3 vNormalView;
+      varying vec3 vLocalPos;
+
+      void main() {
+        vec3 n = normalize(vNormalView);
+        float fresnel = pow(1.0 - clamp(abs(n.z), 0.0, 1.0), 1.55);
+        float facetLit = smoothstep(-0.2, 0.9, dot(n, normalize(vec3(0.4, 0.72, 0.55))));
+        float baseGlow = smoothstep(1.2, 0.0, vLocalPos.y);
+        float shimmer = 0.88 + 0.12 * sin(vLocalPos.y * 8.0 - uTime * 9.0);
+        float fade = (1.0 - smoothstep(0.68, 1.0, uProgress));
+        if (fade <= 0.01) discard;
+
+        vec3 deepViolet = uColor * 0.52;
+        vec3 col = mix(deepViolet, uColor * 1.35, facetLit * 0.7 + baseGlow * 0.45);
+        col = mix(col, uSecondaryColor * 1.4, clamp(fresnel * 0.78 + baseGlow * 0.25, 0.0, 0.95)) * shimmer;
+        gl_FragColor = vec4(col, clamp((0.72 + fresnel * 0.24) * fade, 0.0, 0.94));
+      }
+    `,
+  });
+}
+
+/**
+ * Jagged dark basalt & glowing incandescent magma fissure spike shader for Berserker Earthshatter/Cataclysm.
+ */
+export function createMagmaSpikeShaderMaterial(
+  colorHex = 0xf97316,
+  secondaryHex = 0xfef08a
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: true,
+    side: THREE.FrontSide,
+    toneMapped: false,
+    uniforms: {
+      uTime: { value: 0 },
+      uProgress: { value: 0 },
+      uColor: { value: new THREE.Color(colorHex) },
+      uSecondaryColor: { value: new THREE.Color(secondaryHex) },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vNormalView;
+      varying vec3 vLocalPos;
+      void main() {
+        vLocalPos = position;
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uProgress;
+      uniform vec3 uColor;
+      uniform vec3 uSecondaryColor;
+      varying vec3 vNormalView;
+      varying vec3 vLocalPos;
+
+      void main() {
+        vec3 n = normalize(vNormalView);
+        float rim = pow(1.0 - clamp(abs(n.z), 0.0, 1.0), 2.1);
+        float vein = 0.5 + 0.5 * sin(vLocalPos.x * 11.0 + vLocalPos.y * 7.5 + vLocalPos.z * 9.0);
+        float baseHeat = smoothstep(1.35, 0.08, vLocalPos.y);
+        float crack = smoothstep(0.66, 0.94, vein * 0.65 + baseHeat * 0.65);
+        float pulse = 0.85 + 0.15 * sin(uTime * 12.0 + vLocalPos.y * 4.0);
+        float fade = 1.0 - smoothstep(0.70, 1.0, uProgress);
+        if (fade <= 0.01) discard;
+
+        vec3 basalt = vec3(0.11, 0.09, 0.10) + uColor * (0.12 + rim * 0.35);
+        vec3 magma = mix(uColor * 1.65, uSecondaryColor * 1.4, baseHeat * 0.72) * pulse;
+        vec3 col = mix(basalt, magma, clamp(crack + baseHeat * 0.55, 0.0, 1.0));
+        gl_FragColor = vec4(col, clamp(fade, 0.0, 0.98));
+      }
+    `,
+  });
+}
+
+/**
+ * Tall additive vertical light shaft shader for Saber Sovereign Radiant Wave & holy bursts.
+ */
+export function createLightPillarShaderMaterial(
+  colorHex = 0xfde047,
+  secondaryHex = 0xffffff
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+    uniforms: {
+      uTime: { value: 0 },
+      uProgress: { value: 0 },
+      uColor: { value: new THREE.Color(colorHex) },
+      uSecondaryColor: { value: new THREE.Color(secondaryHex) },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      void main() {
+        vUv = uv;
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uProgress;
+      uniform vec3 uColor;
+      uniform vec3 uSecondaryColor;
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+
+      void main() {
+        float facing = abs(normalize(vNormalView).z);
+        float spine = pow(facing, 1.65);
+        float ribbon = 0.65 + 0.35 * sin(vUv.x * 31.4159 - uTime * 8.0 + vUv.y * 6.0);
+        float vert = smoothstep(0.0, 0.12, vUv.y) * smoothstep(1.0, 0.25, vUv.y);
+        float fade = sin(clamp(uProgress, 0.0, 1.0) * 3.14159265) * (1.0 - uProgress * 0.45);
+        float alpha = (spine * 0.95 + 0.25) * ribbon * vert * fade;
+        if (alpha <= 0.005) discard;
+
+        vec3 col = mix(uColor * 1.45, uSecondaryColor * 1.25, clamp(spine * 0.8 + (1.0 - vUv.y) * 0.35, 0.0, 0.95));
+        gl_FragColor = vec4(col, clamp(alpha * 0.88, 0.0, 1.0));
+      }
+    `,
+  });
+}
+
+/**
+ * Translucent obsidian-indigo shadow hemisphere with glowing violet veins for Assassin Phantom Guillotine.
+ */
+export function createShadowDomeShaderMaterial(
+  colorHex = 0x7c3aed,
+  secondaryHex = 0xe9d5ff
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.NormalBlending,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+    uniforms: {
+      uTime: { value: 0 },
+      uProgress: { value: 0 },
+      uColor: { value: new THREE.Color(colorHex) },
+      uSecondaryColor: { value: new THREE.Color(secondaryHex) },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vNormalView;
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uProgress;
+      uniform vec3 uColor;
+      uniform vec3 uSecondaryColor;
+      varying vec3 vNormalView;
+      varying vec2 vUv;
+
+      void main() {
+        float fresnel = pow(1.0 - clamp(abs(vNormalView.z), 0.0, 1.0), 1.75);
+        float swirl = smoothstep(0.35, 0.95, 0.5 + 0.5 * sin(vUv.x * 25.13 - uTime * 9.0 + vUv.y * 10.0));
+        float fadeIn = smoothstep(0.0, 0.14, uProgress);
+        float fadeOut = 1.0 - smoothstep(0.55, 1.0, uProgress);
+        float alpha = (0.48 + fresnel * 0.42) * fadeIn * fadeOut;
+        if (alpha <= 0.01) discard;
+
+        vec3 abyss = vec3(0.05, 0.03, 0.11);
+        vec3 rim = mix(uColor * 1.4, uSecondaryColor * 1.25, fresnel * 0.55);
+        vec3 col = mix(abyss, rim, clamp(fresnel * 0.82 + swirl * 0.24, 0.0, 1.0));
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.90));
+      }
+    `,
+  });
+}
+
+/**
+ * Glowing cyan/turquoise Fresnel spectral steed shader for Rider Zephyr Vanguard Stampede.
+ */
+export function createSpectralSteedShaderMaterial(
+  colorHex = 0x22d3ee,
+  secondaryHex = 0xe0f2fe
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+    uniforms: {
+      uTime: { value: 0 },
+      uProgress: { value: 0 },
+      uColor: { value: new THREE.Color(colorHex) },
+      uSecondaryColor: { value: new THREE.Color(secondaryHex) },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vNormalView;
+      varying vec3 vLocalPos;
+      void main() {
+        vLocalPos = position;
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uProgress;
+      uniform vec3 uColor;
+      uniform vec3 uSecondaryColor;
+      varying vec3 vNormalView;
+      varying vec3 vLocalPos;
+
+      void main() {
+        float fresnel = pow(1.0 - clamp(abs(vNormalView.z), 0.0, 1.0), 1.45);
+        float slipstream = 0.72 + 0.28 * sin(vLocalPos.z * 9.0 + uTime * 18.0 + vLocalPos.y * 4.0);
+        float fadeIn = smoothstep(0.0, 0.12, uProgress);
+        float fadeOut = 1.0 - smoothstep(0.68, 1.0, uProgress);
+        float alpha = (0.36 + fresnel * 0.64) * slipstream * fadeIn * fadeOut;
+        if (alpha <= 0.006) discard;
+
+        vec3 col = mix(uColor * 1.45, uSecondaryColor * 1.3, clamp(fresnel * 0.75 + 0.2, 0.0, 0.95));
+        gl_FragColor = vec4(col, clamp(alpha * 0.92, 0.0, 1.0));
+      }
+    `,
+  });
+}
+
+/**
+ * Full-screen ShaderPass overlay creating a dense rolling mist cloud ring around the
+ * 0.7x view perimeter so unloaded chunks outside the streamed window are seamlessly veiled.
+ * Operates in linear color space (placed before OutputPass in EffectComposer).
+ */
+export function createRollingMistOverlayShader() {
+  return {
+    name: 'RollingMistOverlayShader',
+    uniforms: {
+      tDiffuse: { value: null as THREE.Texture | null },
+      uTime: { value: 0 },
+      uAspect: { value: 16 / 9 },
+      uZoom: { value: 0.7 },
+      uOrthoSize: { value: 18 },
+      uCamOffset: { value: new THREE.Vector2(0, 0) },
+      uCamPos: { value: new THREE.Vector3(0, 48, 48) },
+      uCamRight: { value: new THREE.Vector3(Math.SQRT1_2, 0, Math.SQRT1_2) },
+      uCamUp: { value: new THREE.Vector3(1 / Math.sqrt(6), 2 / Math.sqrt(6), -1 / Math.sqrt(6)) },
+      uCamFwd: { value: new THREE.Vector3(1 / Math.sqrt(3), -1 / Math.sqrt(3), -1 / Math.sqrt(3)) },
+      uPlazaMode: { value: 1.0 },
+      uPlazaBounds: { value: new THREE.Vector4(-52.4, 57.8, -51.2, 50.2) },
+      uPerspTanHalfFov: { value: 0.0 },
+      uMistStrength: { value: 1.0 },
+      uMistColor: { value: new THREE.Color(0xdcf0f4) },
+      uMistShadowColor: { value: new THREE.Color(0x9bc4cf) },
+      uMistHighlightColor: { value: new THREE.Color(0xf8fdff) },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D tDiffuse;
+      uniform float uTime;
+      uniform float uAspect;
+      uniform float uZoom;
+      uniform float uOrthoSize;
+      uniform vec2 uCamOffset;
+      uniform vec3 uCamPos;
+      uniform vec3 uCamRight;
+      uniform vec3 uCamUp;
+      uniform vec3 uCamFwd;
+      uniform float uPlazaMode;
+      uniform vec4 uPlazaBounds;
+      uniform float uPerspTanHalfFov;
+      uniform float uMistStrength;
+      uniform vec3 uMistColor;
+      uniform vec3 uMistShadowColor;
+      uniform vec3 uMistHighlightColor;
+      varying vec2 vUv;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      float vnoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        float a = hash21(i);
+        float b = hash21(i + vec2(1.0, 0.0));
+        float c = hash21(i + vec2(0.0, 1.0));
+        float d = hash21(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+      }
+
+      float fbm2(vec2 p) {
+        float v = 0.62 * vnoise(p);
+        mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+        p = rot * p * 2.04 + vec2(11.3, 7.1);
+        return v + 0.38 * vnoise(p);
+      }
+
+      float fbm4(vec2 p) {
+        float v = 0.0;
+        float a = 0.52;
+        mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+        for (int i = 0; i < 4; i++) {
+          v += a * vnoise(p);
+          p = rot * p * 2.04 + vec2(11.3, 7.1);
+          a *= 0.5;
+        }
+        return v;
+      }
+
+      void main() {
+        vec4 base = texture2D(tDiffuse, vUv);
+        if (uMistStrength <= 0.002) {
+          gl_FragColor = base;
+          return;
+        }
+
+        float safeZoom = max(0.35, uZoom);
+        float mistAlpha = 0.0;
+        float billow = 0.5;
+        float nB = 0.5;
+
+        if (uPlazaMode > 0.5) {
+          vec2 worldXZ = vec2(0.0);
+          float horizonFade = 1.0;
+          float gateStart = 0.0;
+          float gateEnd = 2.4;
+          float densityStart = 0.2;
+          float densityEnd = 12.5;
+          float sealStart = 10.5;
+          float sealEnd = 13.8;
+          bool isPersp = uPerspTanHalfFov > 0.001;
+          float perspDist = 0.0;
+
+          if (isPersp) {
+            // Perspective 3rd-person ray-to-ground intersection so outside-gate mist wraps Plaza smoothly
+            vec2 ndc = (vUv - 0.5) * 2.0;
+            vec3 rayDir = normalize(
+              uCamFwd +
+              uCamRight * (ndc.x * uAspect * uPerspTanHalfFov) +
+              uCamUp * (ndc.y * uPerspTanHalfFov)
+            );
+            if (rayDir.y >= -0.002) {
+              gl_FragColor = base;
+              return;
+            }
+            perspDist = clamp((0.5 - uCamPos.y) / rayDir.y, 0.0, 118.0);
+            worldXZ = (uCamPos + rayDir * perspDist).xz;
+            horizonFade = smoothstep(-0.002, -0.048, rayDir.y);
+            gateStart = 4.5;
+            gateEnd = 17.0;
+            densityStart = 5.5;
+            densityEnd = 22.0;
+            sealStart = 16.0;
+            sealEnd = 24.0;
+          } else {
+            // Exact orthographic pixel-to-plaza-ground intersection so fog stays strictly outside plaza gates
+            vec2 orthoOffset = (vUv - 0.5) * vec2(uAspect, 1.0) * (2.0 * uOrthoSize / safeZoom);
+            vec3 rayOrigin = uCamPos + uCamRight * orthoOffset.x + uCamUp * orthoOffset.y;
+            float fwdY = abs(uCamFwd.y) > 0.05 ? uCamFwd.y : -0.57735;
+            float tGround = (0.5 - rayOrigin.y) / fwdY;
+            worldXZ = (rayOrigin + uCamFwd * tGround).xz;
+          }
+
+          float dxOut = max(uPlazaBounds.x - worldXZ.x, worldXZ.x - uPlazaBounds.y);
+          float dzOut = max(uPlazaBounds.z - worldXZ.y, worldXZ.y - uPlazaBounds.w);
+          float boxOutside = length(max(vec2(dxOut, dzOut), 0.0));
+
+          if (boxOutside <= 0.001) {
+            gl_FragColor = base;
+            return;
+          }
+
+          if (isPersp) {
+            // Ultra-fast low-aliasing 2-octave mist that damps noise shimmer cleanly into 3D sceneFog
+            float distSoften = 1.0 - smoothstep(38.0, 96.0, perspDist);
+            vec2 mistUv = worldXZ * 0.052;
+            float nA = fbm2(mistUv + vec2(uTime * 0.036, -uTime * 0.025));
+            billow = mix(0.52, clamp(nA, 0.0, 1.0), distSoften);
+            nB = mix(0.50, clamp(nA * 1.15 - 0.05, 0.0, 1.0), distSoften);
+
+            float gateRamp = smoothstep(gateStart, gateEnd, boxOutside);
+            float densityRamp = smoothstep(densityStart, densityEnd, boxOutside + (billow - 0.5) * 3.2);
+            float borderSeal = smoothstep(sealStart, sealEnd, boxOutside);
+            mistAlpha = clamp(max(gateRamp * densityRamp * (0.90 + 0.10 * nB), borderSeal) * horizonFade * uMistStrength, 0.0, 0.88);
+          } else {
+            vec2 mistUv = worldXZ * 0.072;
+            float nA = fbm4(mistUv + vec2(uTime * 0.045, -uTime * 0.032));
+            nB = fbm4(mistUv * 1.65 - vec2(uTime * 0.062, uTime * 0.038) + nA * 0.65);
+            billow = clamp(nA * 0.56 + nB * 0.44, 0.0, 1.0);
+
+            float gateRamp = smoothstep(gateStart, gateEnd, boxOutside);
+            float densityRamp = smoothstep(densityStart, densityEnd, boxOutside + (billow - 0.45) * 4.0);
+            float borderSeal = smoothstep(sealStart, sealEnd, boxOutside);
+            mistAlpha = clamp(max(gateRamp * densityRamp * (0.88 + 0.12 * nB), borderSeal) * horizonFade * uMistStrength, 0.0, 1.0);
+          }
+        } else {
+          // Combat & PvP zones: world-anchored rolling mist cloud ring around the 0.7x view edge
+          vec2 worldSpan = (vUv - 0.5) * vec2(uAspect, 1.0) * (2.0 * uOrthoSize / safeZoom);
+          vec2 worldMeters = worldSpan + uCamOffset;
+          vec2 mistUv = worldMeters * 0.068;
+
+          float nA = fbm4(mistUv + vec2(uTime * 0.045, -uTime * 0.032));
+          nB = fbm4(mistUv * 1.65 - vec2(uTime * 0.062, uTime * 0.038) + nA * 0.65);
+          billow = clamp(nA * 0.56 + nB * 0.44, 0.0, 1.0);
+
+          vec2 d = abs(vUv - 0.5) * 2.0;
+          float boxDist = max(d.x, d.y);
+          float radialDist = length(d);
+          float ringCoord = mix(boxDist, radialDist * 0.84, 0.24);
+
+          float zoomScale = clamp(safeZoom / 0.7, 0.76, 1.24);
+          float perturbedRing = ringCoord + (billow - 0.46) * 0.24;
+          float innerEdge = 0.66 * zoomScale;
+          float outerEdge = 0.94 * zoomScale;
+
+          float ringMask = smoothstep(innerEdge, outerEdge, perturbedRing);
+          float borderSeal = smoothstep(0.91 * zoomScale, 0.995 * zoomScale, boxDist + (billow - 0.5) * 0.06);
+          mistAlpha = clamp(max(ringMask * (0.86 + 0.14 * nB), borderSeal) * uMistStrength, 0.0, 1.0);
+        }
+
+        vec3 cloudCol = mix(uMistShadowColor, uMistColor, smoothstep(0.22, 0.68, billow));
+        cloudCol = mix(cloudCol, uMistHighlightColor, smoothstep(0.62, 0.95, nB) * 0.72);
+
+        gl_FragColor = vec4(mix(base.rgb, cloudCol, mistAlpha), base.a);
+      }
+    `,
+  };
+}
+
 

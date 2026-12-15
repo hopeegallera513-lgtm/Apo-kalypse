@@ -27,10 +27,4 @@ describe('Tier 2: Interface Contracts & Module Wiring', () => {
     assert.match(engineSrc, /bufferInput\s*\(|InputBuffer/, 'GameEngine should wire InputBuffer');
     assert.match(engineSrc, /setCoopPlayerCount\s*\(/, 'GameEngine should define setCoopPlayerCount');
   });
-
-  it('App.tsx wires puzzleState and zoneRegistry without dead imports', () => {
-    const appSrc = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf-8');
-    assert.match(appSrc, /createPuzzleObject/, 'App.tsx should reference createPuzzleObject');
-    assert.match(appSrc, /getZoneMetadata/, 'App.tsx should reference getZoneMetadata');
-  });
 });

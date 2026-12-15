@@ -31,6 +31,7 @@ export interface EngineDiagnosticsSnapshot {
   };
   characterTriangles?: number;
   classTriangleCounts?: Record<string, number>;
+  loadedChunks?: number;
 }
 
 interface PerformanceWithMemory extends Performance {
@@ -81,6 +82,7 @@ export class EngineTelemetry {
       wasmKernelsActive: boolean;
       characterTriangles?: number;
       classTriangleCounts?: Record<string, number>;
+      loadedChunks?: number;
     }
   ): EngineDiagnosticsSnapshot {
     const n = this.sampleCount;
@@ -147,6 +149,7 @@ export class EngineTelemetry {
       },
       characterTriangles: meta.characterTriangles,
       classTriangleCounts: meta.classTriangleCounts,
+      loadedChunks: meta.loadedChunks,
     };
   }
 }

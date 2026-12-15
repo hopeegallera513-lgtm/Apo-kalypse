@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { EnemyTier, getGroundElevation, RENDER_LAYERS, ZombieKind } from './constants';
 import { getLodConfigForTier, QualityTier, setHierarchyLayer } from './layerBloomPass';
 import {
@@ -17,18 +18,46 @@ import {
   ZombieEntity,
   ZombieTemplateSet,
 } from './entities';
-import { ElementType } from './loadout';
+import { ElementType, ServantClass } from './loadout';
 import { MaterialPalette, ResourceRegistry } from './materials';
 import {
   applyPolarArcUVs,
   createArcaneRuneCircleShaderMaterial,
+  createCrystalSpireShaderMaterial,
   createEnergyBeamShaderMaterial,
   createImpactDomeShaderMaterial,
+  createLightPillarShaderMaterial,
+  createMagmaSpikeShaderMaterial,
+  createShadowDomeShaderMaterial,
   createShockwaveRippleShaderMaterial,
   createSlashTrailShaderMaterial,
+  createSpectralSteedShaderMaterial,
 } from './shaders';
 
-export type FxKind = 'ring' | 'beam' | 'rune' | 'dome' | 'slashArc';
+export type FxKind =
+  | 'ring'
+  | 'beam'
+  | 'rune'
+  | 'dome'
+  | 'slashArc'
+  | 'crystalSpire'
+  | 'magmaSpike'
+  | 'lightPillar'
+  | 'shadowDome'
+  | 'spectralSteed';
+
+export const CLASS_FX_PALETTE: Record<
+  ServantClass,
+  { primary: number; secondary: number; core: number; accent: number }
+> = {
+  saber: { primary: 0x38bdf8, secondary: 0xfde047, core: 0xfef9c3, accent: 0xbae6fd },
+  archer: { primary: 0x22c55e, secondary: 0x86efac, core: 0xeaffd0, accent: 0x4ade80 },
+  lancer: { primary: 0xe11d48, secondary: 0xf43f5e, core: 0xfda4af, accent: 0xe879f9 },
+  rider: { primary: 0x06b6d4, secondary: 0x67e8f9, core: 0xe0f2fe, accent: 0x38bdf8 },
+  caster: { primary: 0x9333ea, secondary: 0xc084fc, core: 0xf5d0fe, accent: 0xa855f7 },
+  assassin: { primary: 0x4c1d95, secondary: 0x9333ea, core: 0xe9d5ff, accent: 0x7c3aed },
+  berserker: { primary: 0xea580c, secondary: 0xf97316, core: 0xfef08a, accent: 0xef4444 },
+};
 
 export interface FxSpawnOptions {
   kind: FxKind;
@@ -42,8 +71,10 @@ export interface FxSpawnOptions {
   s0: number;
   s1: number;
   hex: number;
+  secondaryHex?: number;
   life: number;
   width?: number;
+  speed?: number;
   delaySec?: number;
 }
 
@@ -59,6 +90,97 @@ interface PooledFxSlot {
   s1: number;
   width: number;
   spinY: number;
+  speed: number;
+  baseY: number;
+}
+
+function mergeSimpleParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const prepped: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const g = parts[i];
+    if (!g.attributes.normal) g.computeVertexNormals();
+    const ni = g.index ? g.toNonIndexed() : g;
+    if (ni !== g) g.dispose();
+    if (ni.attributes.uv) ni.deleteAttribute('uv');
+    if (ni.attributes.color) ni.deleteAttribute('color');
+    prepped.push(ni);
+  }
+  const merged = mergeGeometries(prepped, false) ?? new THREE.ConeGeometry(0.4, 1.5, 5);
+  for (let i = 0; i < prepped.length; i++) prepped[i].dispose();
+  return merged;
+}
+
+function buildCrystalClusterGeo(): THREE.BufferGeometry {
+  const specs: Array<{ r: number; h: number; x: number; z: number; rx: number; rz: number }> = [
+    { r: 0.24, h: 1.85, x: 0, z: 0, rx: 0.04, rz: -0.05 },
+    { r: 0.17, h: 1.25, x: 0.22, z: 0.14, rx: 0.24, rz: -0.32 },
+    { r: 0.15, h: 1.12, x: -0.21, z: 0.16, rx: 0.22, rz: 0.34 },
+    { r: 0.16, h: 1.18, x: 0.14, z: -0.22, rx: -0.28, rz: -0.22 },
+    { r: 0.13, h: 0.92, x: -0.18, z: -0.18, rx: -0.26, rz: 0.28 },
+  ];
+  const parts: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < specs.length; i++) {
+    const sp = specs[i];
+    const shard = new THREE.ConeGeometry(sp.r, sp.h, 5, 1);
+    shard.translate(0, sp.h * 0.45, 0);
+    shard.rotateX(sp.rx);
+    shard.rotateZ(sp.rz);
+    shard.translate(sp.x, 0, sp.z);
+    parts.push(shard);
+  }
+  return mergeSimpleParts(parts);
+}
+
+function buildMagmaSpikeClusterGeo(): THREE.BufferGeometry {
+  const specs: Array<{ r: number; h: number; x: number; z: number; rx: number; rz: number; ry: number }> = [
+    { r: 0.34, h: 1.75, x: 0, z: 0, rx: 0.08, rz: -0.06, ry: 0.3 },
+    { r: 0.26, h: 1.25, x: 0.28, z: 0.16, rx: 0.28, rz: -0.36, ry: 1.1 },
+    { r: 0.24, h: 1.12, x: -0.26, z: 0.2, rx: 0.26, rz: 0.35, ry: 2.1 },
+    { r: 0.22, h: 0.95, x: -0.1, z: -0.28, rx: -0.32, rz: 0.14, ry: 0.7 },
+  ];
+  const parts: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < specs.length; i++) {
+    const sp = specs[i];
+    const spike = new THREE.ConeGeometry(sp.r, sp.h, 4, 1);
+    spike.translate(0, sp.h * 0.42, 0);
+    spike.rotateY(sp.ry);
+    spike.rotateX(sp.rx);
+    spike.rotateZ(sp.rz);
+    spike.translate(sp.x, 0, sp.z);
+    parts.push(spike);
+  }
+  return mergeSimpleParts(parts);
+}
+
+function buildSpectralSteedGeo(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const addPart = (g: THREE.BufferGeometry, px: number, py: number, pz: number, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => {
+    g.scale(sx, sy, sz);
+    if (rx) g.rotateX(rx);
+    if (ry) g.rotateY(ry);
+    if (rz) g.rotateZ(rz);
+    g.translate(px, py, pz);
+    parts.push(g);
+  };
+  // Torso barrel + muscular chest
+  addPart(new THREE.BoxGeometry(0.46, 0.48, 1.15), 0, 1.05, 0, -0.06);
+  addPart(new THREE.SphereGeometry(0.32, 8, 6), 0, 1.12, 0.48, 0, 0, 0, 0.9, 1.05, 1.0);
+  // Arched neck & chiseled horse head facing +Z
+  addPart(new THREE.BoxGeometry(0.24, 0.62, 0.3), 0, 1.48, 0.68, 0.48);
+  addPart(new THREE.ConeGeometry(0.17, 0.56, 6), 0, 1.72, 0.98, Math.PI * 0.62);
+  // Ears
+  addPart(new THREE.ConeGeometry(0.05, 0.18, 4), -0.09, 1.88, 0.80, -0.15, 0, 0.12);
+  addPart(new THREE.ConeGeometry(0.05, 0.18, 4), 0.09, 1.88, 0.80, -0.15, 0, -0.12);
+  // Flowing wind-swept mane crests
+  addPart(new THREE.BoxGeometry(0.08, 0.52, 0.24), 0, 1.56, 0.52, 0.58);
+  // Four galloping legs tucked mid-stride
+  addPart(new THREE.BoxGeometry(0.11, 0.68, 0.13), -0.17, 0.68, 0.54, 0.62);
+  addPart(new THREE.BoxGeometry(0.11, 0.68, 0.13), 0.17, 0.66, 0.44, 0.42);
+  addPart(new THREE.BoxGeometry(0.12, 0.72, 0.14), -0.17, 0.66, -0.52, -0.58);
+  addPart(new THREE.BoxGeometry(0.12, 0.72, 0.14), 0.17, 0.68, -0.42, -0.44);
+  // Billowing spectral tail fan
+  addPart(new THREE.ConeGeometry(0.22, 0.95, 6), 0, 1.12, -0.95, -Math.PI * 0.44);
+  return mergeSimpleParts(parts);
 }
 
 /**
@@ -75,6 +197,11 @@ export class FxPool {
     rune: [],
     dome: [],
     slashArc: [],
+    crystalSpire: [],
+    magmaSpike: [],
+    lightPillar: [],
+    shadowDome: [],
+    spectralSteed: [],
   };
   private readonly activeSlots: PooledFxSlot[] = [];
   private maxPerKind = 36;
@@ -87,11 +214,14 @@ export class FxPool {
   constructor(scene: THREE.Scene, registry: ResourceRegistry, prewarmPerKind = 10) {
     this.registry = registry;
     const flatDisc = registry.trackGeo(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2));
+    const domeGeo = registry.trackGeo(
+      new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.54)
+    );
     this.geos = {
       ring: flatDisc,
       rune: flatDisc,
       beam: registry.trackGeo(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5)),
-      dome: registry.trackGeo(new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.54)),
+      dome: domeGeo,
       slashArc: registry.trackGeo(
         applyPolarArcUVs(
           new THREE.RingGeometry(0.42, 1.05, 22, 1, -Math.PI * 0.55, Math.PI * 1.1),
@@ -101,6 +231,11 @@ export class FxPool {
           Math.PI * 1.1
         ).rotateX(-Math.PI / 2)
       ),
+      crystalSpire: registry.trackGeo(buildCrystalClusterGeo()),
+      magmaSpike: registry.trackGeo(buildMagmaSpikeClusterGeo()),
+      lightPillar: registry.trackGeo(new THREE.CylinderGeometry(0.42, 0.92, 1.0, 14, 1, true).translate(0, 0.5, 0)),
+      shadowDome: domeGeo,
+      spectralSteed: registry.trackGeo(buildSpectralSteedGeo()),
     };
     scene.add(this.group);
 
@@ -111,6 +246,17 @@ export class FxPool {
         this.pools.rune.push(this.createSlot('rune'));
         this.pools.dome.push(this.createSlot('dome'));
         this.pools.slashArc.push(this.createSlot('slashArc'));
+      }
+      if (i < 4) {
+        this.pools.crystalSpire.push(this.createSlot('crystalSpire'));
+        this.pools.magmaSpike.push(this.createSlot('magmaSpike'));
+        this.pools.lightPillar.push(this.createSlot('lightPillar'));
+      }
+      if (i < 3) {
+        this.pools.spectralSteed.push(this.createSlot('spectralSteed'));
+      }
+      if (i < 2) {
+        this.pools.shadowDome.push(this.createSlot('shadowDome'));
       }
     }
   }
@@ -130,6 +276,21 @@ export class FxPool {
       case 'slashArc':
         mat = createSlashTrailShaderMaterial();
         break;
+      case 'crystalSpire':
+        mat = createCrystalSpireShaderMaterial();
+        break;
+      case 'magmaSpike':
+        mat = createMagmaSpikeShaderMaterial();
+        break;
+      case 'lightPillar':
+        mat = createLightPillarShaderMaterial();
+        break;
+      case 'shadowDome':
+        mat = createShadowDomeShaderMaterial();
+        break;
+      case 'spectralSteed':
+        mat = createSpectralSteedShaderMaterial();
+        break;
       default:
         mat = createShockwaveRippleShaderMaterial();
         break;
@@ -141,7 +302,10 @@ export class FxPool {
     const mat = this.createMatForKind(kind);
     const mesh = new THREE.Mesh(this.geos[kind], mat);
     mesh.visible = false;
-    mesh.renderOrder = kind === 'dome' || kind === 'slashArc' ? 7 : 5;
+    mesh.renderOrder =
+      kind === 'dome' || kind === 'slashArc' || kind === 'shadowDome' || kind === 'lightPillar'
+        ? 7
+        : 5;
     setHierarchyLayer(mesh, RENDER_LAYERS.ATTACK_FX);
     this.group.add(mesh);
     return {
@@ -156,6 +320,8 @@ export class FxPool {
       s1: 1,
       width: 1,
       spinY: 0,
+      speed: 0,
+      baseY: 0,
     };
   }
 
@@ -202,16 +368,31 @@ export class FxPool {
     slot.s1 = opts.s1;
     slot.width = opts.width ?? 1;
     slot.spinY = opts.spinY ?? (opts.kind === 'rune' ? 1.8 : 0);
+    slot.speed = opts.speed ?? 0;
 
     slot.mat.uniforms.uColor.value.setHex(opts.hex);
+    if (slot.mat.uniforms.uSecondaryColor) {
+      slot.mat.uniforms.uSecondaryColor.value.setHex(opts.secondaryHex ?? 0xffffff);
+    }
     slot.mat.uniforms.uProgress.value = 0;
     slot.mat.uniforms.uTime.value = this.elapsed;
 
-    const py = opts.y ?? getGroundElevation(opts.x, opts.z) + (opts.kind === 'dome' ? 0.02 : 0.16);
+    const defaultYOffset =
+      opts.kind === 'dome' || opts.kind === 'shadowDome'
+        ? 0.02
+        : opts.kind === 'crystalSpire' || opts.kind === 'magmaSpike' || opts.kind === 'lightPillar' || opts.kind === 'spectralSteed'
+          ? 0.0
+          : 0.16;
+    const py = opts.y ?? getGroundElevation(opts.x, opts.z) + defaultYOffset;
+    slot.baseY = py;
     slot.mesh.position.set(opts.x, py, opts.z);
     slot.mesh.rotation.set(opts.tiltX ?? 0, opts.rotY ?? 0, opts.tiltZ ?? 0, 'YXZ');
     if (slot.width !== 1 && opts.kind === 'beam') {
       slot.mesh.scale.set(slot.width, 1, opts.s0);
+    } else if (opts.kind === 'lightPillar') {
+      slot.mesh.scale.set(slot.width, Math.max(0.2, opts.s0), slot.width);
+    } else if (opts.kind === 'crystalSpire' || opts.kind === 'magmaSpike') {
+      slot.mesh.scale.set(slot.width, Math.max(0.15, opts.s0), slot.width);
     } else {
       slot.mesh.scale.setScalar(opts.s0);
     }
@@ -243,8 +424,26 @@ export class FxPool {
       const sc = f.s0 + (f.s1 - f.s0) * ease;
       if (f.width !== 1 && f.kind === 'beam') {
         f.mesh.scale.set(f.width, 1, sc);
-      } else if (f.kind === 'dome') {
+      } else if (f.kind === 'dome' || f.kind === 'shadowDome') {
         f.mesh.scale.set(sc, sc * (0.85 + 0.35 * (1 - t)), sc);
+      } else if (f.kind === 'crystalSpire' || f.kind === 'magmaSpike') {
+        const emerge = Math.min(1, t * 5.0);
+        const settle = t > 0.72 ? 1 - (t - 0.72) / 0.28 : 1;
+        const hScale = f.s0 + (f.s1 - f.s0) * (1 - (1 - emerge) * (1 - emerge));
+        f.mesh.scale.set(f.width, hScale * Math.max(0.05, settle), f.width);
+      } else if (f.kind === 'lightPillar') {
+        const pulseW = f.width * (0.72 + Math.sin(t * Math.PI) * 0.42);
+        f.mesh.scale.set(pulseW, sc, pulseW);
+      } else if (f.kind === 'spectralSteed') {
+        if (f.speed !== 0) {
+          const ry = f.mesh.rotation.y;
+          f.mesh.position.x += Math.sin(ry) * f.speed * dt;
+          f.mesh.position.z += Math.cos(ry) * f.speed * dt;
+        }
+        const gallopPhase = t * Math.PI * 5.0;
+        f.mesh.position.y = f.baseY + Math.abs(Math.sin(gallopPhase)) * 0.28;
+        f.mesh.rotation.x = Math.cos(gallopPhase) * 0.12;
+        f.mesh.scale.setScalar(sc);
       } else {
         f.mesh.scale.setScalar(sc);
       }
@@ -272,7 +471,12 @@ export class FxPool {
         this.pools.beam.length +
         this.pools.rune.length +
         this.pools.dome.length +
-        this.pools.slashArc.length,
+        this.pools.slashArc.length +
+        this.pools.crystalSpire.length +
+        this.pools.magmaSpike.length +
+        this.pools.lightPillar.length +
+        this.pools.shadowDome.length +
+        this.pools.spectralSteed.length,
     };
   }
 }
@@ -435,6 +639,8 @@ export class CombatEntityPools {
   public releaseProjectile(p: ProjectileEntity): void {
     p.group.visible = false;
     p.hitZombieIds.clear();
+    p.autoTarget = false;
+    p.targetZombieId = -1;
     if (this.projectileFree.length < 56) {
       this.projectileFree.push(p);
     } else if (p.group.parent) {

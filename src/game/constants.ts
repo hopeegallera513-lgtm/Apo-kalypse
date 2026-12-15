@@ -37,6 +37,7 @@ export interface AccessibilitySettings {
   reducedMotion: boolean;
   bloomStrength: number; // multiplier: 1.0 = 100%
   bloomRadius: number;   // multiplier: 1.0 = 100%
+  safeZoneThirdPerson?: boolean; // default true: 3rd-person orbit in Safe Zone
 }
 
 export interface Bounds2D {
@@ -190,7 +191,7 @@ export const FIXED_DT = 1 / 60;
 export const MAX_FRAME_DT = 0.05;
 
 export const PLAYER_SPEED = 11.5;
-export const PLAYER_DASH_SPEED = 26;
+export const PLAYER_DASH_SPEED = 29.9;
 export const PLAYER_DASH_DURATION = 0.20;
 export const PLAYER_DASH_COOLDOWN = 0.7;
 export const PLAYER_RADIUS = 0.85;

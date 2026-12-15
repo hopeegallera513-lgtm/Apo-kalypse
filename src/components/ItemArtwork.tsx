@@ -1,5 +1,12 @@
 import React, { useState } from 'react';
-import { Award, Droplets, Flame, Hammer, Sparkles, Swords } from 'lucide-react';
+import {
+  CombatSwordsIcon,
+  FlameEssenceIcon,
+  ForgeHammerIcon,
+  FountainChaliceIcon,
+  RelicAwardIcon,
+  SparkleStarIcon,
+} from './FantasyIcons';
 import apoShardImg from '../assets/images/apo_shard_crystal_1796676837668.jpg';
 import artifactRelicImg from '../assets/images/artifact_relic_medallion_1796676833444.jpg';
 import forgeMaterialsImg from '../assets/images/forge_materials_satchel_1796676835989.jpg';
@@ -57,11 +64,11 @@ export const ItemArtwork: React.FC<ItemArtworkProps> = ({
 
   const renderFallback = () => {
     const iconCls = 'h-5 w-5';
-    if (kind === 'weapon') return <Swords className={`${iconCls} text-amber-300`} />;
-    if (kind === 'artifact') return <Award className={`${iconCls} text-purple-300`} />;
-    if (kind === 'rune') return <Flame className={`${iconCls} text-sky-300`} />;
-    if (kind === 'shard') return <Droplets className={`${iconCls} text-cyan-300`} />;
-    return <Hammer className={`${iconCls} text-amber-200`} />;
+    if (kind === 'weapon') return <CombatSwordsIcon className={`${iconCls} text-amber-300`} />;
+    if (kind === 'artifact') return <RelicAwardIcon className={`${iconCls} text-purple-300`} />;
+    if (kind === 'rune') return <FlameEssenceIcon className={`${iconCls} text-sky-300`} />;
+    if (kind === 'shard') return <FountainChaliceIcon className={`${iconCls} text-cyan-300`} />;
+    return <ForgeHammerIcon className={`${iconCls} text-amber-200`} />;
   };
 
   return (
@@ -81,7 +88,7 @@ export const ItemArtwork: React.FC<ItemArtworkProps> = ({
         />
       ) : (
         <div className="flex h-full w-full items-center justify-center bg-stone-900">
-          {renderFallback() ?? <Sparkles className="h-4 w-4 text-stone-300" />}
+          {renderFallback() ?? <SparkleStarIcon className="h-4 w-4 text-stone-300" />}
         </div>
       )}
     </div>

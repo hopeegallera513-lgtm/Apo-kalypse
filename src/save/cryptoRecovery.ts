@@ -308,7 +308,7 @@ export function formatBackupFileContents(
     `# Exported (UTC): ${new Date().toISOString()}`,
     `# Save Version: v${state.saveVersion}`,
     `# Device ID: ${deviceId}`,
-    `# Progress: Level ${level} | Best Wave ${state.bestWave} | Servants ${state.unlockedServants.length}`,
+    `# Progress: Level ${level} | Wave ${state.currentWave} (Best ${state.bestWave}) | Servants ${state.unlockedServants.length}`,
     '# Keep this file safe outside the app folder before uninstalling.',
     '# Paste the APO1-... line below (or import this .txt file) in Settings -> Data Management.',
     '',

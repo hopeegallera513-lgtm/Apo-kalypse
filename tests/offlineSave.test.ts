@@ -14,6 +14,7 @@ import {
   clearAllStores,
   loadDualSave,
   overwriteAllStores,
+  registerBackgroundSaveListeners,
   saveDual,
 } from '../src/save/dualStorage';
 import { offlineSaveManager } from '../src/save/saveManager';
@@ -135,6 +136,8 @@ test('AES-GCM + SHA-256 APO1 save string round-trips complete Apo-kalypse player
   const base = createDefaultOfflineSaveState('android-hw-device-1234');
   base.rpg.masteryRank = 14;
   base.rpg.charLevel = 12;
+  base.rpg.fountainStatueLevel = 6;
+  base.rpg.unlockedSkills = ['m1', 'm2', 'r1'];
   base.rpg.apoShards = 777;
   base.rpg.radiantShards = 42;
   base.rpg.bankedExp = 15200;
@@ -144,6 +147,8 @@ test('AES-GCM + SHA-256 APO1 save string round-trips complete Apo-kalypse player
   base.selectedElement = 'electro';
   base.bestScore = 98500;
   base.bestWave = 18;
+  base.currentWave = 15;
+  base.rpg.currentWave = 15;
   base.defeatedBosses = { wave_5_boss: 3, wave_10_boss: 2, wave_15_boss: 1 };
   base.audioSettings = { sfxVolume: 0.65, musicVolume: 0.4, isMuted: false, isMusicMuted: true };
   base.graphicsSettings = {
@@ -164,10 +169,15 @@ test('AES-GCM + SHA-256 APO1 save string round-trips complete Apo-kalypse player
   assert.equal(decoded.state.rpg.apoShards, 777);
   assert.equal(decoded.state.rpg.radiantShards, 42);
   assert.equal(decoded.state.rpg.masteryRank, 14);
+  assert.equal(decoded.state.rpg.charLevel, 12);
+  assert.equal(decoded.state.rpg.fountainStatueLevel, 6);
+  assert.deepEqual(decoded.state.rpg.unlockedSkills, ['m1', 'm2', 'r1']);
   assert.deepEqual(decoded.state.unlockedServants, ['saber', 'archer', 'lancer', 'caster']);
   assert.equal(decoded.state.selectedServantClass, 'caster');
   assert.equal(decoded.state.selectedElement, 'electro');
   assert.equal(decoded.state.bestWave, 18);
+  assert.equal(decoded.state.currentWave, 15);
+  assert.equal(decoded.state.rpg.currentWave, 15);
   assert.deepEqual(decoded.state.defeatedBosses, { wave_5_boss: 3, wave_10_boss: 2, wave_15_boss: 1 });
   assert.equal(decoded.state.audioSettings.sfxVolume, 0.65);
   assert.equal(decoded.state.audioSettings.isMusicMuted, true);
@@ -302,4 +312,61 @@ test('offlineSaveManager.restoreFromRecoveryInput overwrites stores and returns 
   const reloaded = await loadDualSave('fresh-install-device');
   assert.equal(reloaded.state?.bestWave, 25);
   assert.equal(reloaded.state?.rpg.apoShards, 1234);
+});
+
+test('registerBackgroundSaveListeners flushes saves on pagehide, beforeunload, freeze, and hidden visibilitychange', () => {
+  const docListeners = new Map<string, Set<() => void>>();
+  const winListeners = new Map<string, Set<() => void>>();
+  let visibilityState = 'visible';
+
+  const prevDoc = (globalThis as Record<string, unknown>).document;
+  const prevWin = (globalThis as Record<string, unknown>).window;
+
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      get visibilityState() {
+        return visibilityState;
+      },
+      addEventListener(type: string, fn: () => void) {
+        if (!docListeners.has(type)) docListeners.set(type, new Set());
+        docListeners.get(type)!.add(fn);
+      },
+      removeEventListener(type: string, fn: () => void) {
+        docListeners.get(type)?.delete(fn);
+      },
+    },
+  });
+
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      addEventListener(type: string, fn: () => void) {
+        if (!winListeners.has(type)) winListeners.set(type, new Set());
+        winListeners.get(type)!.add(fn);
+      },
+      removeEventListener(type: string, fn: () => void) {
+        winListeners.get(type)?.delete(fn);
+      },
+    },
+  });
+
+  try {
+    const reasons: string[] = [];
+    const cleanup = registerBackgroundSaveListeners((reason) => {
+      reasons.push(reason);
+    });
+
+    visibilityState = 'hidden';
+    docListeners.get('visibilitychange')?.forEach((fn) => fn());
+    docListeners.get('freeze')?.forEach((fn) => fn());
+    winListeners.get('pagehide')?.forEach((fn) => fn());
+    winListeners.get('beforeunload')?.forEach((fn) => fn());
+
+    assert.deepEqual(reasons, ['visibilitychange', 'freeze', 'pagehide', 'beforeunload']);
+    cleanup();
+  } finally {
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: prevDoc });
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: prevWin });
+  }
 });

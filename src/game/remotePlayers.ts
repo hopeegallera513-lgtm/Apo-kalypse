@@ -1,33 +1,20 @@
 import * as THREE from 'three';
+import { buildServantClassMesh } from './characterModels';
 import {
-  attachPartToBone,
   buildHumanoidRig,
   CharacterRig,
   CharacterRigAnimator,
-  CLASS_RIG_PROPORTIONS,
 } from './characterRig';
-import { CharacterTopologyBuilder } from './characterTopology';
 import { getGroundElevation, PlayZone, RENDER_LAYERS } from './constants';
 import { setHierarchyLayer } from './layerBloomPass';
 import { ELEMENTS, ElementType, ServantClass } from './loadout';
 import { MaterialPalette, ResourceRegistry } from './materials';
 import { EMOTE_LABELS, EmoteId, RemotePlayerState } from '../multiplayer/protocol';
 
-const CLASS_COLORS: Record<ServantClass, { tunic: number; armor: number; hair: number }> = {
-  saber: { tunic: 0x3b6cb7, armor: 0xe6e0d5, hair: 0xf7d060 },
-  archer: { tunic: 0xc24943, armor: 0x6b7785, hair: 0xf2f4f7 },
-  lancer: { tunic: 0x2c7ea8, armor: 0xc8d2dc, hair: 0x56b4e9 },
-  caster: { tunic: 0x7349a8, armor: 0xe8b24c, hair: 0xcbb8f5 },
-  rider: { tunic: 0x3a8c67, armor: 0xd9aa78, hair: 0x61c496 },
-  assassin: { tunic: 0x424754, armor: 0x7a8291, hair: 0xe6657c },
-  berserker: { tunic: 0x8f3a36, armor: 0x63554b, hair: 0xf08c46 },
-};
-
 interface RemoteAvatar {
   uid: string;
   group: THREE.Group;
   charLight: THREE.PointLight;
-  weaponMat: THREE.MeshStandardMaterial;
   trimMat: THREE.MeshStandardMaterial;
   glowEnabled: boolean;
   rig: CharacterRig;
@@ -317,7 +304,6 @@ export class RemotePlayerManager {
     av.glowEnabled = enabled;
     av.charLight.visible = enabled;
     av.charLight.intensity = enabled ? 24 : 0;
-    av.weaponMat.emissiveIntensity = enabled ? 0.45 : 0;
     av.trimMat.emissiveIntensity = enabled ? 2.4 : 0;
   }
 
@@ -333,65 +319,7 @@ export class RemotePlayerManager {
     group.add(shadow);
 
     const rig = buildHumanoidRig(p.servantClass);
-    const prof = CLASS_RIG_PROPORTIONS[p.servantClass];
     const elemHex = ELEMENTS[p.element]?.hex ?? 0x38bdf8;
-    const colors = CLASS_COLORS[p.servantClass] ?? CLASS_COLORS.saber;
-
-    const topo = new CharacterTopologyBuilder(rig);
-    topo.addSculptedHeadAndFace({
-      h: prof.heightScale,
-      skinHex: 0xf1c7a6,
-      irisHex: elemHex,
-      browHex: colors.hair,
-    });
-    // Smooth sculpted storybook hair crown attached to Head bone
-    const hairCrownGeo = new THREE.SphereGeometry(0.148 * prof.heightScale, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62);
-    hairCrownGeo.translate(0, 0.14 * prof.heightScale, -0.012 * prof.heightScale);
-    topo.addBoundGeometry('hair', hairCrownGeo, colors.hair, [{ bone: 'Head', weight: 1 }], 'Head', 0.0);
-
-    topo.addContouredTorsoAndNeck({
-      h: prof.heightScale,
-      w: prof.shoulderWidthScale,
-      lr: prof.limbRadiusScale,
-      skinHex: 0xf1c7a6,
-      hipsHex: 0x1e293b,
-      hipsBucket: 'cloth',
-      chestHex: colors.tunic,
-      chestBucket: 'cloth',
-      collarHex: colors.armor,
-      collarBucket: 'armor',
-    });
-    topo.addAnatomicalLimbs({
-      h: prof.heightScale,
-      lr: prof.limbRadiusScale,
-      upperHex: colors.tunic,
-      upperBucket: 'cloth',
-      foreHex: colors.armor,
-      foreBucket: 'armor',
-      handHex: 0x27272a,
-      handBucket: 'leather',
-      thighHex: 0x1e293b,
-      thighBucket: 'cloth',
-      shinHex: colors.armor,
-      shinBucket: 'armor',
-      footHex: 0x171717,
-      footBucket: 'leather',
-      soleHex: 0x0f172a,
-    });
-
-    // Distinct lightweight class weapon silhouette attached to Weapon_R bone
-    const weaponGeo = localRegistry.trackGeo(this.buildCompactClassWeapon(p.servantClass));
-    const weaponMat = localRegistry.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: colors.armor,
-        emissive: elemHex,
-        emissiveIntensity: glowEnabled ? 0.45 : 0,
-        metalness: 0.72,
-        roughness: 0.28,
-      })
-    );
-    const weaponMesh = new THREE.Mesh(weaponGeo, weaponMat);
-    attachPartToBone(rig, 'Weapon_R', weaponMesh);
 
     const trimMat = localRegistry.trackMat(
       new THREE.MeshStandardMaterial({
@@ -403,9 +331,7 @@ export class RemotePlayerManager {
       })
     );
 
-    topo.finalizeToRig(this.palette, localRegistry, trimMat);
-
-    rig.root.scale.setScalar(1.42);
+    buildServantClassMesh(p.servantClass, rig, this.palette, localRegistry, trimMat);
     setHierarchyLayer(rig.root, RENDER_LAYERS.CHARACTERS);
     group.add(rig.root);
 
@@ -449,7 +375,6 @@ export class RemotePlayerManager {
       uid: p.uid,
       group,
       charLight,
-      weaponMat,
       trimMat,
       glowEnabled,
       rig,
@@ -480,42 +405,6 @@ export class RemotePlayerManager {
 
     this.redrawNameplate(avatar);
     return avatar;
-  }
-
-  private buildCompactClassWeapon(cls: ServantClass): THREE.BufferGeometry {
-    switch (cls) {
-      case 'lancer': {
-        const g = new THREE.CylinderGeometry(0.03, 0.04, 1.85, 6);
-        g.translate(0, 0.65, 0);
-        return g;
-      }
-      case 'archer': {
-        const g = new THREE.TorusGeometry(0.45, 0.032, 6, 12, Math.PI * 1.15);
-        g.rotateZ(-Math.PI * 0.55);
-        g.translate(0, 0.2, 0.15);
-        return g;
-      }
-      case 'caster': {
-        const g = new THREE.CylinderGeometry(0.032, 0.032, 1.55, 6);
-        g.translate(0, 0.55, 0);
-        return g;
-      }
-      case 'berserker': {
-        const g = new THREE.BoxGeometry(0.14, 1.38, 0.24);
-        g.translate(0, 0.62, 0);
-        return g;
-      }
-      case 'assassin': {
-        const g = new THREE.ConeGeometry(0.06, 0.72, 4);
-        g.translate(0, 0.34, 0);
-        return g;
-      }
-      default: {
-        const g = new THREE.BoxGeometry(0.07, 1.18, 0.12);
-        g.translate(0, 0.52, 0);
-        return g;
-      }
-    }
   }
 
   private redrawNameplate(av: RemoteAvatar): void {

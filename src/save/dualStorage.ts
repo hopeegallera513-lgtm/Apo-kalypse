@@ -286,16 +286,30 @@ export function registerBackgroundSaveListeners(
         void onFlush('visibilitychange');
       }
     };
+    const handleFreeze = () => {
+      void onFlush('freeze');
+    };
     document.addEventListener('visibilitychange', handleVisibility);
-    cleanups.push(() => document.removeEventListener('visibilitychange', handleVisibility));
+    document.addEventListener('freeze', handleFreeze);
+    cleanups.push(() => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      document.removeEventListener('freeze', handleFreeze);
+    });
   }
 
   if (typeof window !== 'undefined') {
     const handlePageHide = () => {
       void onFlush('pagehide');
     };
+    const handleBeforeUnload = () => {
+      void onFlush('beforeunload');
+    };
     window.addEventListener('pagehide', handlePageHide);
-    cleanups.push(() => window.removeEventListener('pagehide', handlePageHide));
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    cleanups.push(() => {
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    });
   }
 
   if (Capacitor.isNativePlatform()) {

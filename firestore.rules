@@ -43,11 +43,15 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'ownerId', 'displayName', 'bankedExp', 'apoShards', 'radiantShards',
-          'highestWave', 'bestScore', 'masteryXp', 'masteryRank', 'bountiesCompleted',
+          'highestWave', 'currentWave', 'bestScore', 'charLevel', 'totalKills',
+          'masteryXp', 'masteryRank', 'bountiesCompleted',
           'fountainRanks', 'materials', 'equippedWeapon', 'equippedArtifacts',
-          'unlockedRunes', 'equippedRunes', 'weapons', 'artifacts', 'dailyQuestDate',
+          'unlockedRunes', 'unlockedSkills', 'equippedRunes',
+          'selectedServantClass', 'selectedElement',
+          'weapons', 'artifacts', 'dailyQuestDate',
           'dailyQuests', 'catchUpCharges', 'achievements', 'shakeStrength',
-          'reducedMotion', 'pvpRating', 'pvpWins', 'pvpLosses', 'friendUids',
+          'reducedMotion', 'bloomStrength', 'bloomRadius',
+          'pvpRating', 'pvpWins', 'pvpLosses', 'friendUids',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
@@ -60,7 +64,10 @@ service cloud.firestore {
         && data.apoShards is number && data.apoShards >= 0 && data.apoShards <= 10000000
         && data.radiantShards is number && data.radiantShards >= 0 && data.radiantShards <= 1000000
         && data.highestWave is number && data.highestWave >= 1 && data.highestWave <= 10000
+        && (!('currentWave' in data) || (data.currentWave is number && data.currentWave >= 1 && data.currentWave <= 10000))
         && data.bestScore is number && data.bestScore >= 0 && data.bestScore <= 1000000000
+        && (!('charLevel' in data) || (data.charLevel is number && data.charLevel >= 1 && data.charLevel <= 50))
+        && (!('totalKills' in data) || (data.totalKills is number && data.totalKills >= 0 && data.totalKills <= 1000000000))
         && data.masteryXp is number && data.masteryXp >= 0 && data.masteryXp <= 1000000
         && data.masteryRank is number && data.masteryRank >= 1 && data.masteryRank <= 50
         && data.bountiesCompleted is number && data.bountiesCompleted >= 0 && data.bountiesCompleted <= 1000000
@@ -70,7 +77,10 @@ service cloud.firestore {
         && data.equippedArtifacts is map
         && data.unlockedRunes is list && data.unlockedRunes.size() <= 42
         && (data.unlockedRunes.size() == 0 || data.unlockedRunes[0] is string)
+        && (!('unlockedSkills' in data) || (data.unlockedSkills is list && data.unlockedSkills.size() <= 24 && (data.unlockedSkills.size() == 0 || data.unlockedSkills[0] is string)))
         && data.equippedRunes is map
+        && (!('selectedServantClass' in data) || (data.selectedServantClass is string && data.selectedServantClass.size() >= 1 && data.selectedServantClass.size() <= 24))
+        && (!('selectedElement' in data) || (data.selectedElement is string && data.selectedElement.size() >= 1 && data.selectedElement.size() <= 24))
         && data.weapons is list && data.weapons.size() <= 32
         && (data.weapons.size() == 0 || data.weapons[0] is map)
         && data.artifacts is list && data.artifacts.size() <= 60
@@ -82,6 +92,8 @@ service cloud.firestore {
         && data.achievements is map
         && data.shakeStrength is number && data.shakeStrength >= 0 && data.shakeStrength <= 1
         && data.reducedMotion is bool
+        && (!('bloomStrength' in data) || (data.bloomStrength is number && data.bloomStrength >= 0 && data.bloomStrength <= 2))
+        && (!('bloomRadius' in data) || (data.bloomRadius is number && data.bloomRadius >= 0.1 && data.bloomRadius <= 2))
         && (!('pvpRating' in data) || (data.pvpRating is number && data.pvpRating >= 0 && data.pvpRating <= 10000))
         && (!('pvpWins' in data) || (data.pvpWins is number && data.pvpWins >= 0 && data.pvpWins <= 100000))
         && (!('pvpLosses' in data) || (data.pvpLosses is number && data.pvpLosses >= 0 && data.pvpLosses <= 100000))
@@ -183,11 +195,15 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'displayName', 'bankedExp', 'apoShards', 'radiantShards',
-          'highestWave', 'bestScore', 'masteryXp', 'masteryRank', 'bountiesCompleted',
+          'highestWave', 'currentWave', 'bestScore', 'charLevel', 'totalKills',
+          'masteryXp', 'masteryRank', 'bountiesCompleted',
           'fountainRanks', 'materials', 'equippedWeapon', 'equippedArtifacts',
-          'unlockedRunes', 'equippedRunes', 'weapons', 'artifacts', 'dailyQuestDate',
+          'unlockedRunes', 'unlockedSkills', 'equippedRunes',
+          'selectedServantClass', 'selectedElement',
+          'weapons', 'artifacts', 'dailyQuestDate',
           'dailyQuests', 'catchUpCharges', 'achievements', 'shakeStrength',
-          'reducedMotion', 'pvpRating', 'pvpWins', 'pvpLosses', 'friendUids', 'updatedAt'
+          'reducedMotion', 'bloomStrength', 'bloomRadius',
+          'pvpRating', 'pvpWins', 'pvpLosses', 'friendUids', 'updatedAt'
         ]);
 
       allow delete: if false;

@@ -241,17 +241,20 @@ export function claimWaveRewardOnce(
   claimedKeys.add(key);
 
   const profile = getWaveDifficultyProfile(waveNumber);
-  // Decreased apo crystal/shard reward drop rate from waves/enemies (~50% reduction)
-  const apoShards = Math.max(1, Math.floor((1 + Math.floor(waveNumber * 0.45) + (profile.isBossWave ? 2 : 0))));
-  const radiantShards =
+  // 40% reduction on wave shard rewards
+  const baseApo = 1 + Math.floor(waveNumber * 0.45) + (profile.isBossWave ? 2 : 0);
+  const apoShards = Math.max(1, Math.round(baseApo * 0.6));
+  const baseRadiant =
     waveNumber >= 16
       ? 1 + Math.floor((waveNumber - 14) / 3) + (profile.isBossWave ? 1 : 0)
       : waveNumber >= 7 && (profile.isBossWave || waveNumber >= 11)
       ? 1
       : 0;
-  const bonusExp = 35 + waveNumber * 18 + (profile.isBossWave ? 65 : 0);
+  const radiantShards = baseRadiant > 0 ? Math.max(1, Math.round(baseRadiant * 0.6)) : 0;
+  const bonusExp = Math.round((35 + waveNumber * 18 + (profile.isBossWave ? 65 : 0)) * 0.8);
   const reforgeCores = waveNumber >= 3 ? (waveNumber % 2 === 0 ? 2 : 1) : 1;
-  const awakeningShards = profile.isBossWave ? 2 : waveNumber >= 6 ? 1 : 0;
+  const baseAwakening = profile.isBossWave ? 2 : waveNumber >= 6 ? 1 : 0;
+  const awakeningShards = baseAwakening > 0 ? Math.max(1, Math.round(baseAwakening * 0.6)) : 0;
 
   return {
     wave: waveNumber,
@@ -312,7 +315,7 @@ export function generateWaveCommissions(wave: number, rerollCount = 0): District
     endowedStart: 1, // Endowed Progress head-start (1/N pre-filled)
     hasMysteryCache: false,
     description: `Purge ${vanguardTarget} infected in Wave ${w}. Kills near ${sA.landmark} count +2.`,
-    rewardApoShards: 2 + Math.floor(w * 0.4),
+    rewardApoShards: Math.max(1, Math.round((2 + Math.floor(w * 0.4)) * 0.6)),
     rewardRadiantShards: 0,
     rewardReforgeCores: 1 + (w >= 6 ? 1 : 0),
     rewardAwakeningShards: w >= 5 ? 1 : 0,
@@ -334,7 +337,7 @@ export function generateWaveCommissions(wave: number, rerollCount = 0): District
         endowedStart: 0,
         hasMysteryCache: false,
         description: `Trigger ${dashTarget} Perfect Dash${dashTarget > 1 ? 'es' : ''} during Wave ${w}.`,
-        rewardApoShards: 3 + Math.floor(w * 0.45),
+        rewardApoShards: Math.max(1, Math.round((3 + Math.floor(w * 0.45)) * 0.6)),
         rewardRadiantShards: w >= 6 ? 1 : 0,
         rewardReforgeCores: 2 + (w >= 8 ? 1 : 0),
         rewardAwakeningShards: 1,
@@ -354,7 +357,7 @@ export function generateWaveCommissions(wave: number, rerollCount = 0): District
         endowedStart: 0,
         hasMysteryCache: false,
         description: `Reach a ${comboTarget}-Hit Combo chain during Wave ${w}.`,
-        rewardApoShards: 3 + Math.floor(w * 0.45),
+        rewardApoShards: Math.max(1, Math.round((3 + Math.floor(w * 0.45)) * 0.6)),
         rewardRadiantShards: w >= 6 ? 1 : 0,
         rewardReforgeCores: 2 + (w >= 8 ? 1 : 0),
         rewardAwakeningShards: 1,
@@ -375,10 +378,10 @@ export function generateWaveCommissions(wave: number, rerollCount = 0): District
     endowedStart: 0,
     hasMysteryCache: true, // Variable Reward Cache on completion
     description: `Score ${apexTarget} pursuit points in Wave ${w}. Elites/Bosses grant +3, ${sC.landmark} kills +2. Includes Mystery Cache!`,
-    rewardApoShards: 4 + Math.floor(w * 0.6),
-    rewardRadiantShards: w >= 4 ? (profile.isBossWave ? 2 : 1) : 0,
+    rewardApoShards: Math.max(1, Math.round((4 + Math.floor(w * 0.6)) * 0.6)),
+    rewardRadiantShards: w >= 4 ? Math.max(1, Math.round((profile.isBossWave ? 2 : 1) * 0.6)) : 0,
     rewardReforgeCores: 2 + (w >= 5 ? 1 : 0),
-    rewardAwakeningShards: w >= 4 ? 2 : 1,
+    rewardAwakeningShards: Math.max(1, Math.round((w >= 4 ? 2 : 1) * 0.6)),
     rewardMasteryXp: 75 + w * 10,
   };
 
@@ -398,7 +401,7 @@ export const WORLD_EVENTS: WorldEventDef[] = [
     targetKills: 8,
     rewardApoShards: 4,
     rewardAwakeningShards: 2,
-    rewardExp: 120,
+    rewardExp: 96,
   },
   {
     id: 'evt_pavilion_cache',
@@ -410,7 +413,7 @@ export const WORLD_EVENTS: WorldEventDef[] = [
     targetKills: 7,
     rewardApoShards: 3,
     rewardAwakeningShards: 2,
-    rewardExp: 100,
+    rewardExp: 80,
   },
   {
     id: 'evt_rotunda_swarm',
@@ -422,6 +425,6 @@ export const WORLD_EVENTS: WorldEventDef[] = [
     targetKills: 8,
     rewardApoShards: 4,
     rewardAwakeningShards: 2,
-    rewardExp: 110,
+    rewardExp: 88,
   },
 ];

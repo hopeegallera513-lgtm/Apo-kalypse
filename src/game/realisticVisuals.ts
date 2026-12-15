@@ -8,7 +8,7 @@ import { MaterialPalette, ResourceRegistry } from './materials';
  */
 
 export const REALISTIC_VISUAL_CONFIG = {
-  toneMappingExposure: 1.06,
+  toneMappingExposure: 1.04,
   sunColor: 0xffefd0,
   sunIntensity: 2.32,
   // Warm Golden-Hour / Late Afternoon light from Top-Left -> Bottom-Right

@@ -921,7 +921,7 @@ export class CharacterTopologyBuilder {
   }
 
   /**
-   * Builds continuous draped skinned cloak (weighted across Chest, Spine, Cloak_L, Cloak_B, Cloak_R).
+   * Builds continuous draped multi-tier skinned cloak weighted across Chest -> Cloak_* -> Cloak_*_2 -> Cloak_*_3.
    */
   public addSkinnedCloak(opts: {
     h: number;
@@ -929,14 +929,15 @@ export class CharacterTopologyBuilder {
     hex: number;
     trimHex?: number;
     lengthScale?: number;
+    splitCenter?: boolean;
+    widthScale?: number;
   }): void {
-    const { h, w, hex, trimHex, lengthScale = 1.0 } = opts;
+    const { h, w, hex, trimHex, lengthScale = 1.0, splitCenter = false, widthScale = 1.0 } = opts;
     const chestPos = this.getBoneWorldPos('Chest', [0, 0.14 * h, -0.11 * w]);
-    const len = 0.88 * h * lengthScale;
-    const rows = 4;
+    const len = 0.92 * h * lengthScale;
+    const rows = 6;
+    const cols = 8;
 
-    // Semicircular draped cloak arc wrapping shoulders down to hem
-    const cols = 6;
     const grid: Array<
       Array<{
         pos: [number, number, number];
@@ -947,8 +948,8 @@ export class CharacterTopologyBuilder {
     for (let r = 0; r <= rows; r++) {
       const t = r / rows;
       const y = chestPos.y - t * len;
-      const flare = 1.0 + t * 0.62;
-      const zFlare = -0.03 * w - t * 0.15 * w;
+      const flare = (1.0 + t * 0.68) * widthScale;
+      const zFlare = -0.025 * w - t * 0.16 * w;
       const rowVerts: Array<{
         pos: [number, number, number];
         skin: { idx: [number, number, number, number]; w: [number, number, number, number] };
@@ -956,20 +957,48 @@ export class CharacterTopologyBuilder {
 
       for (let c = 0; c <= cols; c++) {
         const u = c / cols; // 0 (right) -> 1 (left)
-        const ang = (u - 0.5) * Math.PI * 0.86;
-        const x = Math.sin(ang) * 0.24 * w * flare;
+        const ang = (u - 0.5) * Math.PI * 0.88;
+        let x = Math.sin(ang) * 0.24 * w * flare;
+        if (splitCenter && t > 0.35) {
+          const centerDist = Math.abs(u - 0.5);
+          if (centerDist < 0.14) {
+            x += (u >= 0.5 ? 1 : -1) * (t - 0.35) * 0.08 * w;
+          }
+        }
         const z = chestPos.z + zFlare + (1 - Math.cos(ang)) * 0.14 * w;
 
-        const wChest = Math.max(0, 1 - t * 1.65);
+        const wChest = Math.max(0, 1 - t * 2.4);
         const wSwing = 1 - wChest;
         const leftW = Math.max(0, (u - 0.5) * 2) * wSwing;
         const rightW = Math.max(0, (0.5 - u) * 2) * wSwing;
         const backW = Math.max(0, 1 - Math.abs(u - 0.5) * 2) * wSwing;
 
+        const wT1 = THREE.MathUtils.clamp(1.0 - Math.max(0, t - 0.25) * 2.1, 0, 1);
+        const wT2 = THREE.MathUtils.clamp(1.0 - Math.abs(t - 0.55) * 2.6, 0, 1);
+        const wT3 = THREE.MathUtils.clamp((t - 0.52) * 2.2, 0, 1);
+        const normT = Math.max(0.001, wT1 + wT2 + wT3);
+        const f1 = wT1 / normT;
+        const f2 = wT2 / normT;
+        const f3 = wT3 / normT;
+
         const weights: BoneWeightEntry[] = [{ bone: 'Chest', weight: wChest }];
-        if (leftW > 0.01) weights.push({ bone: 'Cloak_L', weight: leftW });
-        if (backW > 0.01) weights.push({ bone: 'Cloak_B', weight: backW });
-        if (rightW > 0.01) weights.push({ bone: 'Cloak_R', weight: rightW });
+        if (backW >= leftW && backW >= rightW) {
+          if (f1 > 0.02) weights.push({ bone: 'Cloak_B', weight: backW * f1 });
+          if (f2 > 0.02) weights.push({ bone: 'Cloak_B_2', weight: backW * f2 });
+          if (f3 > 0.02) weights.push({ bone: 'Cloak_B_3', weight: backW * f3 });
+          const sideBone: HumanoidBoneName = u >= 0.5 ? 'Cloak_L' : 'Cloak_R';
+          if (Math.max(leftW, rightW) > 0.04) weights.push({ bone: sideBone, weight: Math.max(leftW, rightW) * (f1 + f2) });
+        } else if (leftW >= rightW) {
+          if (f1 > 0.02) weights.push({ bone: 'Cloak_L', weight: leftW * f1 });
+          if (f2 > 0.02) weights.push({ bone: 'Cloak_L_2', weight: leftW * f2 });
+          if (f3 > 0.02) weights.push({ bone: 'Cloak_L_3', weight: leftW * f3 });
+          if (backW > 0.04) weights.push({ bone: 'Cloak_B', weight: backW * (f1 + f2) });
+        } else {
+          if (f1 > 0.02) weights.push({ bone: 'Cloak_R', weight: rightW * f1 });
+          if (f2 > 0.02) weights.push({ bone: 'Cloak_R_2', weight: rightW * f2 });
+          if (f3 > 0.02) weights.push({ bone: 'Cloak_R_3', weight: rightW * f3 });
+          if (backW > 0.04) weights.push({ bone: 'Cloak_B', weight: backW * (f1 + f2) });
+        }
 
         rowVerts.push({ pos: [x, y, z], skin: this.resolveSkinTuple(weights) });
       }
@@ -979,11 +1008,11 @@ export class CharacterTopologyBuilder {
     for (let r = 0; r < rows; r++) {
       const col = trimHex !== undefined && r === rows - 1 ? trimHex : hex;
       for (let c = 0; c < cols; c++) {
+        if (splitCenter && r >= rows - 2 && c === Math.floor(cols / 2)) continue;
         const a = grid[r + 1][c];
         const b = grid[r + 1][c + 1];
         const cc = grid[r][c + 1];
         const d = grid[r][c];
-        // Double-sided cloak thickness feel via clean backfacing + frontfacing panels
         this.pushTri('cloth', a.pos, a.skin, b.pos, b.skin, cc.pos, cc.skin, col, 0.032);
         this.pushTri('cloth', a.pos, a.skin, cc.pos, cc.skin, d.pos, d.skin, col, 0.032);
         this.pushTri('cloth', a.pos, a.skin, cc.pos, cc.skin, b.pos, b.skin, col, 0.032);
@@ -993,7 +1022,8 @@ export class CharacterTopologyBuilder {
   }
 
   /**
-   * Builds continuous pleated battle skirt / mage lower robe weighted across Hips & Skirt_L/R/B.
+   * Builds continuous multi-tier pleated battle skirt, open mage robe, or front-slit trench skirt
+   * weighted across Hips -> Skirt_* -> Skirt_*_2.
    */
   public addSkinnedBattleSkirt(opts: {
     h: number;
@@ -1001,12 +1031,25 @@ export class CharacterTopologyBuilder {
     hex: number;
     hemHex?: number;
     lengthScale?: number;
+    flareScale?: number;
     sides?: number;
+    frontSlit?: boolean;
+    bucket?: CharacterMatBucket;
   }): void {
-    const { h, w, hex, hemHex, lengthScale = 1.0, sides = 14 } = opts;
+    const {
+      h,
+      w,
+      hex,
+      hemHex,
+      lengthScale = 1.0,
+      flareScale = 1.0,
+      sides = 16,
+      frontSlit = false,
+      bucket = 'cloth',
+    } = opts;
     const hipsPos = this.getBoneWorldPos('Hips', [0, -0.02 * h, 0]);
-    const len = 0.58 * h * lengthScale;
-    const rows = 3;
+    const len = 0.6 * h * lengthScale;
+    const rows = 4;
 
     const ringVerts: Array<
       Array<{
@@ -1018,8 +1061,8 @@ export class CharacterTopologyBuilder {
     for (let r = 0; r <= rows; r++) {
       const t = r / rows;
       const y = hipsPos.y - t * len;
-      const rx = (0.175 + t * 0.19) * w;
-      const rz = (0.145 + t * 0.175) * w;
+      const rx = (0.175 + t * 0.2 * flareScale) * w;
+      const rz = (0.145 + t * 0.185 * flareScale) * w;
       const row: Array<{
         pos: [number, number, number];
         skin: { idx: [number, number, number, number]; w: [number, number, number, number] };
@@ -1027,19 +1070,33 @@ export class CharacterTopologyBuilder {
 
       for (let i = 0; i < sides; i++) {
         const theta = (i / sides) * Math.PI * 2;
-        const pleat = i % 2 === 0 ? 1.05 : 0.96;
+        const pleat = i % 2 === 0 ? 1.045 : 0.96;
         const x = Math.cos(theta) * rx * pleat;
         const z = Math.sin(theta) * rz * pleat;
 
-        const wHips = Math.max(0.15, 1 - t * 0.95);
+        const wHips = Math.max(0.1, 1 - t * 1.15);
         const wSk = 1 - wHips;
         const cosT = Math.cos(theta);
         const sinT = Math.sin(theta);
 
+        const t1 = t < 0.55 ? 1 - t * 0.5 : 0.35;
+        const t2 = t > 0.3 ? (t - 0.3) / 0.7 : 0.0;
+        const normT = Math.max(0.001, t1 + t2);
+        const f1 = t1 / normT;
+        const f2 = t2 / normT;
+
         const weights: BoneWeightEntry[] = [{ bone: 'Hips', weight: wHips }];
-        if (cosT > 0.15) weights.push({ bone: 'Skirt_L', weight: cosT * wSk });
-        if (cosT < -0.15) weights.push({ bone: 'Skirt_R', weight: -cosT * wSk });
-        if (sinT < 0.2) weights.push({ bone: 'Skirt_B', weight: Math.max(0.2, -sinT) * wSk });
+        if (Math.abs(cosT) >= Math.abs(sinT)) {
+          const b1: HumanoidBoneName = cosT >= 0 ? 'Skirt_L' : 'Skirt_R';
+          const b2: HumanoidBoneName = cosT >= 0 ? 'Skirt_L_2' : 'Skirt_R_2';
+          weights.push({ bone: b1, weight: wSk * f1 });
+          if (f2 > 0.02) weights.push({ bone: b2, weight: wSk * f2 });
+        } else {
+          const b1: HumanoidBoneName = sinT >= 0 ? 'Skirt_F' : 'Skirt_B';
+          const b2: HumanoidBoneName = sinT >= 0 ? 'Skirt_F_2' : 'Skirt_B_2';
+          weights.push({ bone: b1, weight: wSk * f1 });
+          if (f2 > 0.02) weights.push({ bone: b2, weight: wSk * f2 });
+        }
 
         row.push({ pos: [x, y, z], skin: this.resolveSkinTuple(weights) });
       }
@@ -1050,16 +1107,62 @@ export class CharacterTopologyBuilder {
       const col = hemHex !== undefined && r === rows - 1 ? hemHex : hex;
       for (let i = 0; i < sides; i++) {
         const next = (i + 1) % sides;
+        if (frontSlit && r >= 1) {
+          const midTheta = ((i + 0.5) / sides) * Math.PI * 2;
+          // Front center (+Z) corresponds to sin(theta) > 0.85
+          if (Math.sin(midTheta) > 0.84) continue;
+        }
         const a = ringVerts[r + 1][i];
         const b = ringVerts[r + 1][next];
         const c = ringVerts[r][next];
         const d = ringVerts[r][i];
-        // Outer and inner surface so skirt looks solid from low-angle isometric/fountain cameras
-        this.pushTri('cloth', a.pos, a.skin, c.pos, c.skin, b.pos, b.skin, col, 0.025);
-        this.pushTri('cloth', a.pos, a.skin, d.pos, d.skin, c.pos, c.skin, col, 0.025);
-        this.pushTri('cloth', a.pos, a.skin, b.pos, b.skin, c.pos, c.skin, col, 0.025);
-        this.pushTri('cloth', a.pos, a.skin, c.pos, c.skin, d.pos, d.skin, col, 0.025);
+        this.pushTri(bucket, a.pos, a.skin, c.pos, c.skin, b.pos, b.skin, col, 0.025);
+        this.pushTri(bucket, a.pos, a.skin, d.pos, d.skin, c.pos, c.skin, col, 0.025);
+        this.pushTri(bucket, a.pos, a.skin, b.pos, b.skin, c.pos, c.skin, col, 0.025);
+        this.pushTri(bucket, a.pos, a.skin, c.pos, c.skin, d.pos, d.skin, col, 0.025);
       }
+    }
+  }
+
+  /**
+   * Builds a multi-segment flowing back hair/mane/ribbon cascade weighted across Head -> Hair_B_1 -> Hair_B_2.
+   */
+  public addSkinnedBackHairChain(opts: {
+    h: number;
+    w: number;
+    hex: number;
+    lengthScale?: number;
+    widthScale?: number;
+    strands?: number;
+    bucket?: CharacterMatBucket;
+  }): void {
+    const { h, w, hex, lengthScale = 1.0, widthScale = 1.0, strands = 5, bucket = 'hair' } = opts;
+    const headBase = this.getBoneWorldPos('Head', [0, 0.09 * h, -0.095 * w]);
+    const totalLen = 0.44 * h * lengthScale;
+
+    for (let s = 0; s < strands; s++) {
+      const u = strands === 1 ? 0 : (s / (strands - 1) - 0.5) * 2; // -1..1
+      const spreadX = u * 0.095 * w * widthScale;
+      const strandLen = totalLen * (1 - Math.abs(u) * 0.18);
+      const r0: [number, number, number] = [headBase.x + spreadX * 0.72, headBase.y + 0.02 * h, headBase.z + Math.abs(u) * 0.02 * w];
+      const r1: [number, number, number] = [headBase.x + spreadX * 0.96, headBase.y - strandLen * 0.38, headBase.z - 0.032 * w + Math.abs(u) * 0.02 * w];
+      const r2: [number, number, number] = [headBase.x + spreadX * 1.12, headBase.y - strandLen * 0.76, headBase.z - 0.048 * w + Math.abs(u) * 0.015 * w];
+      const r3: [number, number, number] = [headBase.x + spreadX * 1.06, headBase.y - strandLen, headBase.z - 0.056 * w];
+
+      this.addSkinnedLoft({
+        bucket,
+        radialSegs: 5,
+        hex,
+        jitter: 0.02,
+        capStart: true,
+        capEnd: true,
+        rings: [
+          { center: r0, rx: 0.042 * w * widthScale, rz: 0.034 * w, weights: [{ bone: 'Head', weight: 0.85 }, { bone: 'Hair_B_1', weight: 0.15 }] },
+          { center: r1, rx: 0.046 * w * widthScale, rz: 0.03 * w, weights: [{ bone: 'Head', weight: 0.25 }, { bone: 'Hair_B_1', weight: 0.75 }] },
+          { center: r2, rx: 0.036 * w * widthScale, rz: 0.022 * w, weights: [{ bone: 'Hair_B_1', weight: 0.35 }, { bone: 'Hair_B_2', weight: 0.65 }] },
+          { center: r3, rx: 0.012 * w, rz: 0.01 * w, weights: [{ bone: 'Hair_B_2', weight: 1 }] },
+        ],
+      });
     }
   }
 
@@ -1170,7 +1273,8 @@ export class CharacterTopologyBuilder {
   public finalizeToRig(
     palette: MaterialPalette,
     registry: ResourceRegistry,
-    elementalTrimMat: THREE.Material
+    elementalTrimMat: THREE.Material,
+    armorMatOverride?: THREE.Material
   ): {
     parts: Array<{ mesh: THREE.Mesh; defaultMat: THREE.Material }>;
     totalTriangles: number;
@@ -1180,7 +1284,7 @@ export class CharacterTopologyBuilder {
       hair: palette.charHair,
       cloth: palette.charCloth,
       leather: palette.charLeather,
-      armor: palette.charArmor,
+      armor: armorMatOverride ?? palette.charArmor,
       trim: elementalTrimMat,
     };
 
@@ -1194,6 +1298,16 @@ export class CharacterTopologyBuilder {
 
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(buf.positions, 3));
+      const vertCount = buf.positions.length / 3;
+      const uvs = new Float32Array(vertCount * 2);
+      for (let v = 0; v < vertCount; v++) {
+        const px = buf.positions[v * 3];
+        const py = buf.positions[v * 3 + 1];
+        const pz = buf.positions[v * 3 + 2];
+        uvs[v * 2] = (px + pz) * 1.4;
+        uvs[v * 2 + 1] = py * 1.4;
+      }
+      geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
       if (key !== 'trim') {
         geo.setAttribute('color', new THREE.Float32BufferAttribute(buf.colors, 3));
       }

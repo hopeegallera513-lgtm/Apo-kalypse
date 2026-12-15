@@ -1,7 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Crosshair, Flame, Hand, Wand2, Zap } from 'lucide-react';
 import { ELEMENTS, ElementType, ServantClass } from '../game/loadout';
 import { BufferedActionType, InputBuffer } from '../game/combat/inputBuffer';
+import {
+  DashBootIcon,
+  InteractShrineIcon,
+  LockOnReticleIcon,
+  SkillRuneIcon,
+  UltimateSunburstIcon,
+} from './FantasyIcons';
 import { ClassEmblem, ElementEmblem } from './GameEmblems';
 
 interface TouchControlsProps {
@@ -250,7 +256,7 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
         className="pointer-events-auto fixed bottom-0 left-0 h-[62dvh] w-[38vw] touch-none"
       >
         <div
-          className={`pointer-events-none absolute flex items-center justify-center rounded-full border-2 border-stone-300/60 bg-stone-950/65 shadow-[0_0_20px_rgba(0,0,0,0.5)] transition-opacity duration-150 ${
+          className={`pointer-events-none absolute flex items-center justify-center rounded-full border-2 border-stone-300/60 bg-stone-950/50 shadow-[0_0_20px_rgba(0,0,0,0.5)] transition-opacity duration-150 ${
             stickActive ? 'opacity-95' : 'opacity-60'
           }`}
           style={{
@@ -318,7 +324,7 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
               fontSize: 'calc(10.5 * var(--tc-u))',
             }}
           >
-            <Hand
+            <InteractShrineIcon
               className="shrink-0"
               style={{ width: 'calc(14 * var(--tc-u))', height: 'calc(14 * var(--tc-u))' }}
             />
@@ -337,7 +343,7 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
             onToggleLock();
           }}
           aria-label="Toggle Target Lock-On"
-          className={`pointer-events-auto absolute flex flex-col items-center justify-center rounded-full border-2 bg-stone-950/92 font-bold shadow-lg transition-transform active:scale-90 touch-none after:content-[''] after:absolute after:-inset-1 after:rounded-full ${
+          className={`pointer-events-auto absolute flex flex-col items-center justify-center rounded-full border-2 bg-stone-950/50 font-bold shadow-lg transition-transform active:scale-90 touch-none after:content-[''] after:absolute after:-inset-1 after:rounded-full ${
             isHardLocked
               ? 'border-orange-500 text-orange-300 shadow-[0_0_12px_rgba(249,115,22,0.65)]'
               : lockedTargetId !== null
@@ -352,7 +358,7 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
             fontSize: 'calc(9.5 * var(--tc-u))',
           }}
         >
-          <Crosshair style={{ width: 'calc(15 * var(--tc-u))', height: 'calc(15 * var(--tc-u))' }} />
+          <LockOnReticleIcon style={{ width: 'calc(15 * var(--tc-u))', height: 'calc(15 * var(--tc-u))' }} />
           <span className="mt-0.5 leading-none">{isHardLocked ? 'PIN' : 'LOCK'}</span>
           {showKeyHints && (
             <span className="desktop-keyhint pointer-events-none absolute -top-1.5 right-0 rounded border border-stone-700 bg-stone-900 px-1 py-0.5 font-mono text-[8px] text-stone-300">
@@ -369,7 +375,7 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
             onDash();
           }}
           aria-label="Dash / Perfect Dash"
-          className={`pointer-events-auto absolute flex flex-col items-center justify-center rounded-full border-2 bg-stone-950/92 font-display font-bold tracking-wide shadow-lg transition-transform active:scale-90 touch-none after:content-[''] after:absolute after:-inset-1 after:rounded-full ${
+          className={`pointer-events-auto absolute flex flex-col items-center justify-center rounded-full border-2 bg-stone-950/50 font-display font-bold tracking-wide shadow-lg transition-transform active:scale-90 touch-none after:content-[''] after:absolute after:-inset-1 after:rounded-full ${
             dashReady
               ? 'border-sky-400 text-sky-100 hover:bg-stone-900'
               : 'border-stone-700 text-stone-400'
@@ -388,7 +394,7 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
               <RadialSweep ratio={1 - dashCooldownRatio} color="#38bdf8" strokeWidth={6} />
             </>
           )}
-          <Zap
+          <DashBootIcon
             className="relative text-sky-300"
             style={{ width: 'calc(17 * var(--tc-u))', height: 'calc(17 * var(--tc-u))' }}
           />
@@ -412,7 +418,7 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
             onSkill();
           }}
           aria-label="Cast Class Skill"
-          className="pointer-events-auto absolute flex flex-col items-center justify-center rounded-full border-2 bg-stone-950/92 font-display font-bold text-white shadow-lg transition-transform active:scale-90 touch-none after:content-[''] after:absolute after:-inset-1 after:rounded-full"
+          className="pointer-events-auto absolute flex flex-col items-center justify-center rounded-full border-2 bg-stone-950/50 font-display font-bold text-white shadow-lg transition-transform active:scale-90 touch-none after:content-[''] after:absolute after:-inset-1 after:rounded-full"
           style={{
             width: 'calc(60 * var(--tc-u))',
             height: 'calc(60 * var(--tc-u))',
@@ -429,7 +435,7 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
               <RadialSweep ratio={1 - skillCooldownRatio} color="#34d399" strokeWidth={6} />
             </>
           )}
-          <Wand2
+          <SkillRuneIcon
             className="relative"
             style={{
               width: 'calc(18 * var(--tc-u))',
@@ -456,7 +462,7 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
             onBurst();
           }}
           aria-label="Unleash Ultimate"
-          className={`pointer-events-auto absolute flex flex-col items-center justify-center rounded-full border-2 bg-stone-950/95 font-display font-extrabold text-white shadow-xl transition-transform active:scale-90 touch-none after:content-[''] after:absolute after:-inset-1 after:rounded-full ${
+          className={`pointer-events-auto absolute flex flex-col items-center justify-center rounded-full border-2 bg-stone-950/50 font-display font-extrabold text-white shadow-xl transition-transform active:scale-90 touch-none after:content-[''] after:absolute after:-inset-1 after:rounded-full ${
             burstReady ? 'ring-2 ring-amber-300/75' : 'opacity-92'
           }`}
           style={{
@@ -479,7 +485,7 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
             />
           </span>
           <RadialSweep ratio={Math.min(1, Math.max(0, energy))} color="#fbbf24" strokeWidth={6} />
-          <Flame
+          <UltimateSunburstIcon
             className="relative"
             style={{
               width: 'calc(19 * var(--tc-u))',
@@ -505,7 +511,7 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
           onPointerCancel={endAttackHold}
           onLostPointerCapture={endAttackHold}
           aria-label="Attack / Counter / Execution"
-          className={`pointer-events-auto absolute flex flex-col items-center justify-center rounded-full border-[3px] bg-stone-950/95 font-display font-extrabold tracking-wider text-white shadow-2xl transition-transform touch-none after:content-[''] after:absolute after:-inset-1.5 after:rounded-full ${
+          className={`pointer-events-auto absolute flex flex-col items-center justify-center rounded-full border-[3px] bg-stone-950/50 font-display font-extrabold tracking-wider text-white shadow-2xl transition-transform touch-none after:content-[''] after:absolute after:-inset-1.5 after:rounded-full ${
             attackPressed ? 'scale-92' : 'hover:scale-[1.03]'
           }`}
           style={{
