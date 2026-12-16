@@ -1,5 +1,5 @@
 export const HITSTOP_MIN_SEC = 0.030;
-export const HITSTOP_MAX_SEC = 0.070;
+export const HITSTOP_MAX_SEC = 0.095;
 export const PARRY_WINDOW_SEC = 0.28;
 export const PERFECT_PARRY_WINDOW_SEC = 0.14;
 export const PERFECT_DODGE_DEFAULT_WINDOW_SEC = 0.42;
@@ -23,23 +23,23 @@ export function computeHitStopSec(params: HitStopParams): number {
   const extraHits = Math.max(0, Math.min(3, Math.floor(count) - 1));
   const weight = Number.isFinite(params.stepWeight) ? Math.max(0.5, Math.min(2.0, params.stepWeight!)) : 1.0;
 
-  let raw = 0.032 + extraHits * 0.004 + (weight - 1.0) * 0.006;
+  let raw = 0.032 + extraHits * 0.005 + (weight - 1.0) * 0.008;
 
   if (params.isCrit) {
-    raw = Math.max(raw, 0.044 + extraHits * 0.002 + Math.max(0, weight - 1.0) * 0.004);
+    raw = Math.max(raw, 0.044 + extraHits * 0.003 + Math.max(0, weight - 1.0) * 0.005);
   }
   if (params.isKill) {
-    raw = Math.max(raw, params.isCrit ? 0.054 : 0.050);
+    raw = Math.max(raw, params.isCrit ? 0.058 : 0.052);
   }
   if (params.isFinisher || params.isCounter) {
-    const heavyTier = params.isKill ? 0.068 : params.isCrit ? 0.062 : 0.058;
+    const heavyTier = params.isKill ? 0.088 : params.isCrit ? 0.076 : 0.068;
     raw = Math.max(raw, heavyTier);
   }
   if (params.isParry) {
-    raw = Math.max(raw, 0.065);
+    raw = Math.max(raw, 0.075);
   }
   if (params.isPoiseBreak) {
-    raw = Math.max(raw, params.isParry ? 0.070 : 0.066);
+    raw = Math.max(raw, params.isParry ? 0.092 : 0.082);
   }
 
   const clamped = Math.min(HITSTOP_MAX_SEC, Math.max(HITSTOP_MIN_SEC, raw));

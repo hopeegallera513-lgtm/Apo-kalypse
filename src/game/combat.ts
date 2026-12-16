@@ -441,26 +441,47 @@ export type ElementalReactionType =
   | 'superconduct'
   | 'shatter'
   | 'bloom'
-  | 'wildfire';
+  | 'wildfire'
+  | 'electro_charged'
+  | 'swirl';
+
+function normalizeElementKey(raw: string): string {
+  const key = raw.trim().toLowerCase();
+  if (!key) return '';
+  if (key === 'volt') return 'electro';
+  if (key === 'terra') return 'geo';
+  if (key === 'flora') return 'dendro';
+  return key;
+}
 
 export function resolveElementalReaction(
   primer: string,
   trigger: string
 ): { reaction: ElementalReactionType; multiplier: number } | null {
-  const pair = [primer.toLowerCase(), trigger.toLowerCase()].sort().join('+');
+  const a = normalizeElementKey(primer);
+  const b = normalizeElementKey(trigger);
+  if (!a || !b || a === b) return null;
+  const pair = a < b ? `${a}+${b}` : `${b}+${a}`;
   switch (pair) {
     case 'hydro+pyro':
       return { reaction: 'vaporize', multiplier: 2.0 };
-    case 'pyro+volt':
+    case 'electro+pyro':
       return { reaction: 'overload', multiplier: 1.5 };
-    case 'cryo+volt':
+    case 'cryo+electro':
       return { reaction: 'superconduct', multiplier: 1.25 };
-    case 'cryo+terra':
+    case 'cryo+geo':
       return { reaction: 'shatter', multiplier: 2.0 };
-    case 'flora+hydro':
+    case 'dendro+hydro':
       return { reaction: 'bloom', multiplier: 1.4 };
-    case 'flora+pyro':
+    case 'dendro+pyro':
       return { reaction: 'wildfire', multiplier: 2.0 };
+    case 'electro+hydro':
+      return { reaction: 'electro_charged', multiplier: 1.5 };
+    case 'anemo+cryo':
+    case 'anemo+electro':
+    case 'anemo+hydro':
+    case 'anemo+pyro':
+      return { reaction: 'swirl', multiplier: 1.35 };
     default:
       return null;
   }

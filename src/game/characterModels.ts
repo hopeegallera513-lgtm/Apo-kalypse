@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CharacterRig, CLASS_RIG_PROPORTIONS, HumanoidBoneName } from './characterRig';
+import { applyRigRestPose, CharacterRig, CLASS_RIG_PROPORTIONS, HumanoidBoneName } from './characterRig';
 import { CharacterMatBucket, CharacterTopologyBuilder } from './characterTopology';
 import { ServantClass } from './loadout';
 import { MaterialPalette, ResourceRegistry } from './materials';
@@ -79,6 +79,33 @@ export function buildServantClassMesh(
   ) => {
     applyPartTransform(geo, pos, rot, scale);
     topo.addBoundGeometry(bucket, geo, hex, [{ bone: boneName, weight: 1 }], boneName, jitter);
+  };
+
+  const addDualPart = (
+    boneA: HumanoidBoneName,
+    weightA: number,
+    boneB: HumanoidBoneName,
+    weightB: number,
+    bucket: CharacterMatBucket,
+    geo: THREE.BufferGeometry,
+    hex: number,
+    pos?: [number, number, number],
+    rot?: [number, number, number],
+    scale?: [number, number, number],
+    jitter = 0.024
+  ) => {
+    applyPartTransform(geo, pos, rot, scale);
+    topo.addBoundGeometry(
+      bucket,
+      geo,
+      hex,
+      [
+        { bone: boneA, weight: weightA },
+        { bone: boneB, weight: weightB },
+      ],
+      boneA,
+      jitter
+    );
   };
 
   const addPivotPart = (
@@ -178,9 +205,10 @@ export function buildServantClassMesh(
 
     // Multi-tier silver pauldrons with royal-blue trim
     for (const s of [1, -1] as const) {
-      const uBone = s === 1 ? 'UpperArm_L' : 'UpperArm_R';
-      addPart(uBone, 'armor', gSphere(0.102 * w, 8, 6), 0xe2e8f0, [0.026 * w * s, 0.018 * h, 0], [0, 0, -0.26 * s], [1.16, 0.8, 1.08]);
-      addPart(uBone, 'cloth', gBox(0.148 * w, 0.026 * h, 0.165 * w), 0x1d4ed8, [0.036 * w * s, -0.042 * h, 0], [0, 0, -0.24 * s]);
+      const cBone: HumanoidBoneName = s === 1 ? 'Clavicle_L' : 'Clavicle_R';
+      const uBone: HumanoidBoneName = s === 1 ? 'UpperArm_L' : 'UpperArm_R';
+      addDualPart(uBone, 0.72, cBone, 0.28, 'armor', gSphere(0.102 * w, 8, 6), 0xe2e8f0, [0.026 * w * s, 0.018 * h, 0], [0, 0, -0.26 * s], [1.16, 0.8, 1.08]);
+      addDualPart(uBone, 0.72, cBone, 0.28, 'cloth', gBox(0.148 * w, 0.026 * h, 0.165 * w), 0x1d4ed8, [0.036 * w * s, -0.042 * h, 0], [0, 0, -0.24 * s]);
     }
 
     topo.addAnatomicalLimbs({
@@ -226,6 +254,8 @@ export function buildServantClassMesh(
     bladeShape.closePath();
     const sBladeGeo = new THREE.ExtrudeGeometry(bladeShape, { depth: 0.016, bevelEnabled: true, bevelThickness: 0.007, bevelSize: 0.007, bevelSegments: 1 });
     addPivotPart('Weapon_R', [0, 0, 0], spRot, 'armor', sBladeGeo, 0xf8fafc, [0.008, 0, 0.13], [0, -Math.PI / 2, 0]);
+    rig.sockets.weapon_base_R.position.set(0, -0.06, 0.14);
+    rig.sockets.weapon_tip_R.position.set(0, -0.92, 0.64);
   } else if (cls === 'archer') {
     // ARCHER (IMG_1392): Hood DOWN forest-green cowl & split emerald cloak, shoulder-length brunette hair, olive quilted tunic + cross-chest strap, quiver w/ green fletching, brown recurve bow
     topo.addSculptedHeadAndFace({ h, skinHex: 0xf3cbb0, irisHex: 0x65a30d, browHex: 0x5c3a21 });
@@ -322,6 +352,8 @@ export function buildServantClassMesh(
     addPivotPart('Weapon_R', [0, 0, 0], arRot, 'leather', gCyl(0.01, 0.01, 0.66, 5, 1), 0xa16207, [0, 0, 0.22], [Math.PI / 2, 0, 0]);
     addPivotPart('Weapon_R', [0, 0, 0], arRot, 'armor', gCone(0.036, 0.12, 5, 1), 0xe2e8f0, [0, 0, 0.57], [Math.PI / 2, 0, 0]);
     addPivotPart('Weapon_R', [0, 0, 0], arRot, 'trim', gBox(0.014, 0.062, 0.09), 0xffffff, [0, 0, -0.08]);
+    rig.sockets.weapon_base_R.position.set(0, -0.05, 0.12);
+    rig.sockets.weapon_tip_R.position.set(0, -0.40, 0.40);
   } else if (cls === 'lancer') {
     // LANCER (IMG_1391): Short spiky cobalt hair, form-fitting crimson-burgundy bodysuit with crisp gold filigree trim lines, crimson hip tassets, crimson-black barbed demonic spear
     topo.addSculptedHeadAndFace({ h, skinHex: 0xf3cbb0, irisHex: 0xdc2626, browHex: 0x1e40af, sternBrow: true });
@@ -360,12 +392,13 @@ export function buildServantClassMesh(
     addPart('Chest', 'trim', new THREE.OctahedronGeometry(0.036, 0), 0xffffff, [0, 0.13 * h, 0.145 * w]);
 
     for (const s of [1, -1] as const) {
-      const uBone = s === 1 ? 'UpperArm_L' : 'UpperArm_R';
+      const cBone: HumanoidBoneName = s === 1 ? 'Clavicle_L' : 'Clavicle_R';
+      const uBone: HumanoidBoneName = s === 1 ? 'UpperArm_L' : 'UpperArm_R';
       const sk1 = s === 1 ? 'Skirt_L' : 'Skirt_R';
       const sk2 = s === 1 ? 'Skirt_L_2' : 'Skirt_R_2';
       const shBone = s === 1 ? 'Shin_L' : 'Shin_R';
-      addPart(uBone, 'armor', gBox(0.145 * w, 0.1 * h, 0.16 * w), 0x9f1239, [0.028 * w * s, 0.02 * h, 0], [0, 0, -0.32 * s]);
-      addPart(uBone, 'armor', gBox(0.15 * w, 0.024 * h, 0.168 * w), 0xf59e0b, [0.032 * w * s, -0.02 * h, 0], [0, 0, -0.32 * s]);
+      addDualPart(uBone, 0.72, cBone, 0.28, 'armor', gBox(0.145 * w, 0.1 * h, 0.16 * w), 0x9f1239, [0.028 * w * s, 0.02 * h, 0], [0, 0, -0.32 * s]);
+      addDualPart(uBone, 0.72, cBone, 0.28, 'armor', gBox(0.15 * w, 0.024 * h, 0.168 * w), 0xf59e0b, [0.032 * w * s, -0.02 * h, 0], [0, 0, -0.32 * s]);
       addPart(sk1, 'armor', gBox(0.088 * w, 0.22 * h, 0.2 * w), 0x9f1239, [0.04 * w * s, -0.11 * h, 0], [0, 0, -0.16 * s]);
       addPart(sk2, 'armor', gBox(0.092 * w, 0.08 * h, 0.21 * w), 0xf59e0b, [0.022 * w * s, -0.02 * h, 0], [0, 0, -0.14 * s]);
       addPart(shBone, 'armor', gCone(0.062 * lr, 0.14 * h, 5, 1), 0xbe123c, [0, -0.02 * h, 0.058 * lr], [0.25, 0, 0]);
@@ -396,6 +429,8 @@ export function buildServantClassMesh(
     addPivotPart('Weapon_R', [0, 0, 0], lRot, 'armor', gCone(0.078, 0.2, 6, 1), 0xbe123c, [0, 0, 0.68], [Math.PI / 2, 0, 0]);
     addPivotPart('Weapon_R', [0, 0, 0], lRot, 'armor', gCone(0.088, 0.58, 5, 2), 0xe11d48, [0, 0, 1.27], [Math.PI / 2, 0, 0]);
     addPivotPart('Weapon_R', [0, 0, 0], lRot, 'trim', gCone(0.042, 0.2, 5, 1), 0xffffff, [0, 0, -0.79], [-Math.PI / 2, 0, 0]);
+    rig.sockets.weapon_base_R.position.set(0, -0.18, 0.55);
+    rig.sockets.weapon_tip_R.position.set(0, -0.52, 1.48);
   } else if (cls === 'rider') {
     // RIDER (IMG_1393): Warm umber-brown hooded traveling cape + bronze clasp, slate-blue quilted armored tunic + greaves, tan pleated overskirt + belt pouches, open boyish shaggy-brunette face, silver cutlass
     topo.addSculptedHeadAndFace({ h, skinHex: 0xf5d0b5, irisHex: 0x92400e, browHex: 0x6b3e22 });
@@ -487,6 +522,8 @@ export function buildServantClassMesh(
     cShape.closePath();
     const cGeo = new THREE.ExtrudeGeometry(cShape, { depth: 0.015, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.006, bevelSegments: 1 });
     addPivotPart('Weapon_R', [0, 0, 0], cRot, 'armor', cGeo, 0xe2e8f0, [0.008, 0, 0.1], [0, -Math.PI / 2, 0]);
+    rig.sockets.weapon_base_R.position.set(0, -0.05, 0.10);
+    rig.sockets.weapon_tip_R.position.set(0, -0.74, 0.52);
   } else if (cls === 'caster') {
     // CASTER (IMG_1390): Young female mage, dark espresso-black hair, deep plum-violet layered mage robe w/ gold trim & flared bell sleeves, open front skirt showing dark stockings & boots, dark-wood staff w/ golden prongs + amethyst crystal
     topo.addSculptedHeadAndFace({ h, skinHex: 0xf8dfd0, irisHex: 0x7c3aed, browHex: 0x1c1917 });
@@ -565,6 +602,8 @@ export function buildServantClassMesh(
     addPart('Weapon_R', 'armor', gTorus(0.15 * h, 0.024 * h, 6, 12, Math.PI * 1.48), 0xf59e0b, [0, 0, 0.96 * h], [0, Math.PI / 2, Math.PI * 0.28]);
     addPart('Weapon_R', 'armor', gCone(0.03, 0.13, 5, 1), 0xf59e0b, [0, 0, -0.88 * h], [-Math.PI / 2, 0, 0]);
     addPart('Staff_Crystal', 'trim', new THREE.OctahedronGeometry(0.12 * h, 0), 0xffffff, undefined, undefined, [0.85, 1.32, 0.85]);
+    rig.sockets.weapon_base_R.position.set(0, 0, 0.35 * h);
+    rig.sockets.weapon_tip_R.position.set(0, 0, 1.05 * h);
   } else if (cls === 'assassin') {
     // ASSASSIN (IMG_1394): Open female face with chestnut-brown framing bangs & cheek locks (NO mask), deep charcoal-slate pointed hood & wide cape, fitted bodice w/ twin belts & pouches, long split ankle trench coat/skirt, dual reverse-grip curved dirks
     topo.addSculptedHeadAndFace({ h, skinHex: 0xf0cbb2, irisHex: 0x64748b, browHex: 0x4a2c18, narrowEyes: true });
@@ -653,6 +692,8 @@ export function buildServantClassMesh(
       const dGeo = new THREE.ExtrudeGeometry(dShape, { depth: 0.013, bevelEnabled: true, bevelThickness: 0.005, bevelSize: 0.005, bevelSegments: 1 });
       addPivotPart(boneName, [0, 0, 0], dRot, 'armor', dGeo, 0xe2e8f0, [0.006, 0, -0.08], [0, -Math.PI / 2, 0]);
     }
+    rig.sockets.weapon_base_R.position.set(0, 0.02, -0.08);
+    rig.sockets.weapon_tip_R.position.set(0, 0.22, -0.54);
   } else {
     // BERSERKER (IMG_1395): Hulking muscular frame, long shaggy sandy-blond mane, cross-chest leather harness w/ bronze clasp, huge spiked pauldrons, tattered slate-blue battle kilt, spiked greaves, colossal double-crescent bearded battleaxe
     topo.addSculptedHeadAndFace({ h, skinHex: 0xd4a373, irisHex: 0xd97706, browHex: 0x78350f, sternBrow: true });
@@ -702,12 +743,13 @@ export function buildServantClassMesh(
 
     // Huge spiked bronze/gunmetal pauldrons & bracers
     for (const s of [1, -1] as const) {
-      const uBone = s === 1 ? 'UpperArm_L' : 'UpperArm_R';
-      const fBone = s === 1 ? 'Forearm_L' : 'Forearm_R';
-      addPart(uBone, 'armor', gSphere(0.13 * w, 8, 6), 0x57534e, [0.038 * w * s, 0.02 * h, 0], undefined, [1.16, 0.86, 1.1]);
-      addPart(uBone, 'armor', gCone(0.038 * w, 0.16 * h, 5, 1), 0x94a3b8, [0.125 * w * s, 0.1 * h, 0], [0, 0, -0.78 * s]);
-      addPart(uBone, 'armor', gCone(0.036 * w, 0.15 * h, 5, 1), 0x94a3b8, [0.058 * w * s, 0.14 * h, 0.048], [0.35, 0, -0.35 * s]);
-      addPart(uBone, 'armor', gCone(0.036 * w, 0.15 * h, 5, 1), 0x94a3b8, [0.058 * w * s, 0.14 * h, -0.048], [-0.35, 0, -0.35 * s]);
+      const cBone: HumanoidBoneName = s === 1 ? 'Clavicle_L' : 'Clavicle_R';
+      const uBone: HumanoidBoneName = s === 1 ? 'UpperArm_L' : 'UpperArm_R';
+      const fBone: HumanoidBoneName = s === 1 ? 'Forearm_L' : 'Forearm_R';
+      addDualPart(uBone, 0.72, cBone, 0.28, 'armor', gSphere(0.13 * w, 8, 6), 0x57534e, [0.038 * w * s, 0.02 * h, 0], undefined, [1.16, 0.86, 1.1]);
+      addDualPart(uBone, 0.72, cBone, 0.28, 'armor', gCone(0.038 * w, 0.16 * h, 5, 1), 0x94a3b8, [0.125 * w * s, 0.1 * h, 0], [0, 0, -0.78 * s]);
+      addDualPart(uBone, 0.72, cBone, 0.28, 'armor', gCone(0.036 * w, 0.15 * h, 5, 1), 0x94a3b8, [0.058 * w * s, 0.14 * h, 0.048], [0.35, 0, -0.35 * s]);
+      addDualPart(uBone, 0.72, cBone, 0.28, 'armor', gCone(0.036 * w, 0.15 * h, 5, 1), 0x94a3b8, [0.058 * w * s, 0.14 * h, -0.048], [-0.35, 0, -0.35 * s]);
       addPart(fBone, 'armor', gCone(0.026 * w, 0.105 * h, 5, 1), 0x94a3b8, [0.068 * lr * s, -0.1 * h, 0], [0, 0, -1.2 * s]);
       addPart(fBone, 'armor', gCone(0.026 * w, 0.105 * h, 5, 1), 0x94a3b8, [0.068 * lr * s, -0.175 * h, 0], [0, 0, -1.2 * s]);
     }
@@ -748,6 +790,8 @@ export function buildServantClassMesh(
     addPivotPart('Weapon_R', [0, 0, 0], aRot, 'armor', gCone(0.068, 0.28, 5, 1), 0x475569, [0, 0.16, 0.7]);
     addPivotPart('Weapon_R', [0, 0, 0], aRot, 'armor', gCone(0.068, 0.24, 5, 1), 0x475569, [0, -0.16, 0.7], [Math.PI, 0, 0]);
     addPivotPart('Weapon_R', [0, 0, 0], aRot, 'trim', new THREE.OctahedronGeometry(0.065, 0), 0xffffff, [0, 0, 0.7]);
+    rig.sockets.weapon_base_R.position.set(0, -0.16, 0.28);
+    rig.sockets.weapon_tip_R.position.set(0, -0.82, 0.68);
   }
 
   const { parts, totalTriangles } = topo.finalizeToRig(
@@ -756,6 +800,7 @@ export function buildServantClassMesh(
     elementalTrimMat,
     cls === 'lancer' ? palette.charLancerArmor : undefined
   );
+  applyRigRestPose(rig);
   rig.root.scale.setScalar(WORLD_RIG_SCALE);
   return { parts, totalTriangles };
 }

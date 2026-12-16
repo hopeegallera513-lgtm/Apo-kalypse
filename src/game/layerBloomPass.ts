@@ -55,10 +55,12 @@ export class LayerBloomPass extends UnrealBloomPass {
   public targetCamera: THREE.Camera;
   public isolatedTarget: THREE.WebGLRenderTarget;
   public qualityTier: QualityTier = 'high';
+  public userEnabled = true;
   private isSharedTarget: boolean;
   private lastWidth: number;
   private lastHeight: number;
   private readonly _savedClearColor = new THREE.Color();
+  private readonly baseBloomFactors: number[] = [1.0, 0.8, 0.6, 0.4, 0.2];
 
   constructor(
     resolution: THREE.Vector2,
@@ -77,6 +79,12 @@ export class LayerBloomPass extends UnrealBloomPass {
     this.targetCamera = camera;
     this.lastWidth = resolution.x;
     this.lastHeight = resolution.y;
+    const factors = this.compositeMaterial.uniforms['bloomFactors']?.value;
+    if (Array.isArray(factors)) {
+      for (let i = 0; i < Math.min(factors.length, this.baseBloomFactors.length); i++) {
+        this.baseBloomFactors[i] = factors[i];
+      }
+    }
 
     if (plainWhite) {
       this.materialHighPassFilter.fragmentShader = this.materialHighPassFilter.fragmentShader.replace(
@@ -103,9 +111,21 @@ export class LayerBloomPass extends UnrealBloomPass {
     }
   }
 
+  public setUserEnabled(enabled: boolean): void {
+    this.userEnabled = enabled;
+    this.enabled = enabled && this.qualityTier !== 'low';
+  }
+
   public setQualityTier(tier: QualityTier): void {
     this.qualityTier = tier;
-    this.enabled = tier !== 'low';
+    this.enabled = this.userEnabled && tier !== 'low';
+    const factors = this.compositeMaterial.uniforms['bloomFactors']?.value;
+    if (Array.isArray(factors)) {
+      const activeMips = tier === 'medium' ? Math.min(3, this.nMips) : this.nMips;
+      for (let i = 0; i < factors.length; i++) {
+        factors[i] = i < activeMips ? (this.baseBloomFactors[i] ?? 0.2) : 0.0;
+      }
+    }
     if (!this.isSharedTarget && this.enabled) {
       const divisor = tier === 'medium' ? 4 : 2;
       const resx = Math.max(16, Math.round(this.lastWidth / divisor));
@@ -140,7 +160,7 @@ export class LayerBloomPass extends UnrealBloomPass {
     _deltaTime: number,
     maskActive: boolean
   ): void {
-    if (!this.enabled) return;
+    if (!this.enabled || !this.userEnabled || this.qualityTier === 'low' || this.strength <= 0.001) return;
 
     const oldAutoClear = renderer.autoClear;
     renderer.getClearColor(this._savedClearColor);
@@ -179,7 +199,7 @@ export class LayerBloomPass extends UnrealBloomPass {
     renderer.clear();
     fsQuad.render(renderer);
 
-    // 3. Blur all mips progressively
+    // 3. Blur active mips progressively (unused mips remain zeroed via bloomFactors)
     let inputRenderTarget = this.renderTargetBright;
     const mipCount = this.qualityTier === 'medium' ? Math.min(3, this.nMips) : this.nMips;
     for (let i = 0; i < mipCount; i++) {
@@ -199,7 +219,7 @@ export class LayerBloomPass extends UnrealBloomPass {
       inputRenderTarget = this.renderTargetsVertical[i];
     }
 
-    // 4. Composite all mips
+    // 4. Composite active mips
     fsQuad.material = this.compositeMaterial;
     this.compositeMaterial.uniforms['bloomStrength'].value = this.strength;
     this.compositeMaterial.uniforms['bloomRadius'].value = this.radius;

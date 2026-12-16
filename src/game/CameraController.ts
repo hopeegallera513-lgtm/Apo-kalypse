@@ -46,6 +46,7 @@ export class CameraController {
   public reducedMotion = false;
 
   private traumaTime = 0;
+  private traumaRoll = 0;
   private readonly isoOffset = new THREE.Vector3(
     ISO_OFFSET_VEC.x,
     ISO_OFFSET_VEC.y,
@@ -54,6 +55,9 @@ export class CameraController {
   private readonly lookAheadCur = new THREE.Vector3();
   private readonly lookAheadGoal = new THREE.Vector3();
   private readonly desiredTarget = new THREE.Vector3();
+  private readonly punchOffset = new THREE.Vector3();
+  private readonly punchVel = new THREE.Vector3();
+  private readonly lookTargetScratch = new THREE.Vector3();
 
   constructor(
     width: number,
@@ -136,9 +140,25 @@ export class CameraController {
     }
   }
 
+  public addDirectionalPunch(dx: number, dz: number, strength: number): void {
+    if (this.reducedMotion || strength <= 0) return;
+    const len = Math.hypot(dx, dz);
+    if (len < 1e-4) return;
+    const nx = dx / len;
+    const nz = dz / len;
+    const impulse = Math.min(1.4, strength) * this.shakeStrength;
+    this.punchVel.x = THREE.MathUtils.clamp(this.punchVel.x + nx * impulse * 9.5, -14, 14);
+    this.punchVel.z = THREE.MathUtils.clamp(this.punchVel.z + nz * impulse * 9.5, -14, 14);
+    this.punchOffset.x = THREE.MathUtils.clamp(this.punchOffset.x + nx * impulse * 0.16, -0.9, 0.9);
+    this.punchOffset.z = THREE.MathUtils.clamp(this.punchOffset.z + nz * impulse * 0.16, -0.9, 0.9);
+  }
+
   public resetEffects(): void {
     this.trauma = 0;
     this.zoomPunch = 0;
+    this.traumaRoll = 0;
+    this.punchOffset.set(0, 0, 0);
+    this.punchVel.set(0, 0, 0);
   }
 
   public update(params: CameraUpdateParams): CameraUpdateResult {
@@ -260,6 +280,32 @@ export class CameraController {
       dampVector3(this.target, this.desiredTarget, 8.5, dt);
     }
 
+    if (this.reducedMotion) {
+      this.punchOffset.set(0, 0, 0);
+      this.punchVel.set(0, 0, 0);
+      this.traumaRoll = 0;
+    } else if (
+      this.punchOffset.lengthSq() > 1e-8 ||
+      this.punchVel.lengthSq() > 1e-8
+    ) {
+      const clampedDt = Math.min(0.05, Math.max(0.0001, dt));
+      const subDt = clampedDt * 0.5;
+      const stiffness = 190;
+      const damping = 22;
+      for (let s = 0; s < 2; s++) {
+        const ax = -this.punchOffset.x * stiffness - this.punchVel.x * damping;
+        const az = -this.punchOffset.z * stiffness - this.punchVel.z * damping;
+        this.punchVel.x += ax * subDt;
+        this.punchVel.z += az * subDt;
+        this.punchOffset.x += this.punchVel.x * subDt;
+        this.punchOffset.z += this.punchVel.z * subDt;
+      }
+      if (this.punchOffset.lengthSq() < 1e-8 && this.punchVel.lengthSq() < 1e-6) {
+        this.punchOffset.set(0, 0, 0);
+        this.punchVel.set(0, 0, 0);
+      }
+    }
+
     if (params.menuOrbitBlend > 0.001 && phase !== 'title') {
       // Static front-facing portrait offset at chest/eye height (gentle downward portrait pitch)
       const portraitHorizDist = 11.5;
@@ -277,9 +323,9 @@ export class CameraController {
         params.titleHeroCamBlend
       );
       this.camera.position.set(
-        this.target.x + this.isoOffset.x,
+        this.target.x + this.isoOffset.x + this.punchOffset.x,
         this.target.y + camY,
-        this.target.z + this.isoOffset.z
+        this.target.z + this.isoOffset.z + this.punchOffset.z
       );
     }
 
@@ -287,15 +333,28 @@ export class CameraController {
     if (this.trauma > 0.001) {
       this.trauma = Math.max(0, this.trauma - CAMERA_TRAUMA_DECAY * dt);
       this.traumaTime += dt * 32;
-      const shake = this.trauma * this.trauma * this.shakeStrength * 1.45;
-      this.camera.position.x += Math.sin(this.traumaTime * 1.7) * shake;
-      this.camera.position.y += Math.sin(this.traumaTime * 2.3) * shake * 0.55;
-      this.camera.position.z += Math.cos(this.traumaTime * 1.3) * shake;
+      if (!this.reducedMotion) {
+        const shake = this.trauma * this.trauma * this.shakeStrength * 1.45;
+        this.camera.position.x += Math.sin(this.traumaTime * 1.7) * shake;
+        this.camera.position.y += Math.sin(this.traumaTime * 2.3) * shake * 0.55;
+        this.camera.position.z += Math.cos(this.traumaTime * 1.3) * shake;
+      }
     } else {
       this.trauma = 0;
     }
 
-    this.camera.lookAt(this.target);
+    this.lookTargetScratch.set(
+      this.target.x + this.punchOffset.x * 0.85,
+      this.target.y,
+      this.target.z + this.punchOffset.z * 0.85
+    );
+    this.camera.lookAt(this.lookTargetScratch);
+    if (!this.reducedMotion && phase === 'playing' && !params.characterFocus && this.trauma > 0.001) {
+      this.traumaRoll = Math.sin(this.traumaTime * 2.9) * this.trauma * this.trauma * this.shakeStrength * 0.018;
+      this.camera.rotateZ(this.traumaRoll);
+    } else {
+      this.traumaRoll = 0;
+    }
     this.camera.updateMatrixWorld();
 
     return { startCameraPullTimer };

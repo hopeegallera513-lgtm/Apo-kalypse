@@ -1,5 +1,12 @@
 import * as THREE from 'three';
-import { OrientedCollider } from './constants';
+import { OrientedCollider, RENDER_LAYERS } from './constants';
+import {
+  createBeveledBox,
+  createBeveledPlinth,
+  createGrassTuftGeometry,
+  createLayeredCanopyGeometry,
+  createOctagonalTieredRim,
+} from './geometryCraft';
 import {
   colorizeGeometry,
   MaterialPalette,
@@ -716,10 +723,9 @@ export function registerKidapawanPlazaLandmarks(
       gazeboGroup.position.set(-26, 0.48, -26);
 
       const gazBaseStep = new THREE.Mesh(
-        colorizeGeometry(new THREE.CylinderGeometry(5.32, 5.52, 0.14, 8), 0xe6d4b7, 0.02, registry),
+        createBeveledPlinth(5.55, 5.28, 0.16, 8, 2, 0xe6d4b7, registry),
         palette.stone
       );
-      gazBaseStep.position.y = 0.07;
       gazBaseStep.rotation.y = Math.PI / 8;
       gazBaseStep.receiveShadow = true;
       gazeboGroup.add(gazBaseStep);
@@ -743,17 +749,18 @@ export function registerKidapawanPlazaLandmarks(
         gazPosts.push([px, pz, ang]);
 
         const plinth = new THREE.Mesh(
-          colorizeGeometry(new THREE.CylinderGeometry(0.29, 0.36, 0.92, 10), 0xead8bc, 0.02, registry),
+          createBeveledPlinth(0.38, 0.29, 0.96, 8, 2, 0xead8bc, registry),
           palette.stone
         );
-        plinth.position.set(px, 0.72, pz);
+        plinth.position.set(px, 0.24, pz);
         plinth.castShadow = true;
         plinth.receiveShadow = true;
         const plinthCap = new THREE.Mesh(
-          colorizeGeometry(new THREE.CylinderGeometry(0.34, 0.34, 0.12, 10), 0xf5e8d1, 0.02, registry),
+          createBeveledBox(0.68, 0.14, 0.68, 0.03, 2, 0xf5e8d1, 0.02, registry),
           palette.stone
         );
-        plinthCap.position.set(px, 1.22, pz);
+        plinthCap.position.set(px, 1.24, pz);
+        plinthCap.rotation.y = -ang;
         const post = new THREE.Mesh(
           colorizeGeometry(new THREE.CylinderGeometry(0.16, 0.19, 3.0, 10), 0x8d5837, 0.03, registry),
           palette.wood
@@ -761,7 +768,7 @@ export function registerKidapawanPlazaLandmarks(
         post.position.set(px, 2.68, pz);
         post.castShadow = true;
         const capital = new THREE.Mesh(
-          colorizeGeometry(new THREE.BoxGeometry(0.46, 0.18, 0.46), 0x794a2e, 0.02, registry),
+          createBeveledBox(0.48, 0.18, 0.48, 0.03, 2, 0x794a2e, 0.02, registry),
           palette.wood
         );
         capital.position.set(px, 4.14, pz);
@@ -819,7 +826,7 @@ export function registerKidapawanPlazaLandmarks(
       for (let b = 0; b < 3; b++) {
         const ba = (b * Math.PI * 2) / 3 + 0.3;
         const bSeat = new THREE.Mesh(
-          colorizeGeometry(new THREE.BoxGeometry(2.1, 0.22, 0.68), 0x99633c, 0.03, registry),
+          createBeveledBox(2.1, 0.22, 0.68, 0.035, 2, 0x99633c, 0.03, registry),
           palette.wood
         );
         bSeat.position.set(Math.cos(ba) * 2.55, 0.62, Math.sin(ba) * 2.55);
@@ -845,6 +852,7 @@ export function registerKidapawanPlazaLandmarks(
         palette.lanternGlow
       );
       gazFinial.position.y = 6.98;
+      gazFinial.layers.enable(RENDER_LAYERS.ATTACK_FX);
       const gazChain = new THREE.Mesh(
         colorizeGeometry(new THREE.CylinderGeometry(0.03, 0.03, 0.85, 6), 0x3b4f45, 0.02, registry),
         palette.metal
@@ -855,6 +863,7 @@ export function registerKidapawanPlazaLandmarks(
         palette.lanternGlow
       );
       gazLantern.position.y = 3.42;
+      gazLantern.layers.enable(RENDER_LAYERS.ATTACK_FX);
       gazeboGroup.add(gazRoofLower, gazRoofUpper, gazFinial, gazChain, gazLantern);
       return { root: gazeboGroup };
     },
@@ -1261,7 +1270,7 @@ export function registerKidapawanPlazaLandmarks(
   ): void => {
     const lamps = lampPosBucket.getByCoords(cx, cz);
     if (lamps && lamps.length > 0) {
-      const lampPlinthGeo = colorizeGeometry(new THREE.CylinderGeometry(0.36, 0.48, 0.36, 10), 0xead8ba, 0.02, chunkRegistry);
+      const lampPlinthGeo = createBeveledPlinth(0.48, 0.34, 0.38, 8, 2, 0xead8ba, chunkRegistry);
       const lampCapGeo = colorizeGeometry(new THREE.ConeGeometry(0.42, 0.24, 12), 0x3b4f45, 0.02, chunkRegistry);
       const lampPlinthInst = new THREE.InstancedMesh(lampPlinthGeo, palette.stone, lamps.length);
       const lampCapInst = new THREE.InstancedMesh(lampCapGeo, palette.metal, lamps.length);
@@ -1269,7 +1278,7 @@ export function registerKidapawanPlazaLandmarks(
       lampPlinthInst.receiveShadow = true;
       lampCapInst.castShadow = true;
       lamps.forEach((l, i) => {
-        dummy.position.set(l.lx, 0.48 + 0.16, l.lz);
+        dummy.position.set(l.lx, 0.48, l.lz);
         dummy.rotation.set(0, l.ang, 0);
         dummy.scale.setScalar(1);
         dummy.updateMatrix();
@@ -1372,7 +1381,7 @@ export function registerKidapawanPlazaLandmarks(
 
     const shrubs = shrubBucket.getByCoords(cx, cz);
     if (shrubs && shrubs.length > 0) {
-      const shrubLeafGeo = colorizeGeometry(new THREE.SphereGeometry(0.74, 14, 10), 0x4ca13a, 0.03, chunkRegistry);
+      const shrubLeafGeo = createLayeredCanopyGeometry(0.68, 0x6ec94b, 0x2d7a36, cx * 31 + cz * 17 + 7, chunkRegistry);
       const shrubBloomGeo = colorizeGeometry(new THREE.SphereGeometry(0.18, 8, 6), 0xffffff, 0.02, chunkRegistry);
       const shrubLeaves = new THREE.InstancedMesh(shrubLeafGeo, palette.foliage, shrubs.length);
       const shrubBlooms = new THREE.InstancedMesh(shrubBloomGeo, palette.blossomFoliage, shrubs.length * 3);
@@ -1438,12 +1447,12 @@ export function registerKidapawanPlazaLandmarks(
 
     const stones = stepStoneBucket.getByCoords(cx, cz);
     if (stones && stones.length > 0) {
-      const stepStoneGeo = colorizeGeometry(new THREE.CylinderGeometry(0.88, 0.96, 0.12, 9), 0xebd9bc, 0.022, chunkRegistry);
+      const stepStoneGeo = createBeveledPlinth(0.96, 0.86, 0.13, 8, 2, 0xebd9bc, chunkRegistry);
       const stepStoneInst = new THREE.InstancedMesh(stepStoneGeo, palette.stone, stones.length);
       stepStoneInst.name = 'plaza_tile';
       stepStoneInst.receiveShadow = true;
       stones.forEach(([sx, sz, sc, rot], i) => {
-        dummy.position.set(sx, 0.48 + 0.05, sz);
+        dummy.position.set(sx, 0.48, sz);
         dummy.rotation.set(0, rot, 0);
         dummy.scale.set(sc * 1.08, 1.0, sc * 0.86);
         dummy.updateMatrix();
@@ -1456,7 +1465,7 @@ export function registerKidapawanPlazaLandmarks(
 
     const wells = treeWellBucket.getByCoords(cx, cz);
     if (wells && wells.length > 0) {
-      const treeWellRimGeo = colorizeGeometry(new THREE.TorusGeometry(1.18, 0.14, 8, 18).rotateX(Math.PI / 2), 0xe6d3b4, 0.025, chunkRegistry);
+      const treeWellRimGeo = createOctagonalTieredRim(1.32, 1.04, 0.16, 0.035, 8, 0xe6d3b4, chunkRegistry);
       const treeWellMulchGeo = colorizeGeometry(new THREE.CylinderGeometry(1.12, 1.14, 0.08, 16), 0x6b4f38, 0.03, chunkRegistry);
       const treeWellRims = new THREE.InstancedMesh(treeWellRimGeo, palette.stone, wells.length);
       const treeWellMulch = new THREE.InstancedMesh(treeWellMulchGeo, palette.wood, wells.length);
@@ -1464,7 +1473,7 @@ export function registerKidapawanPlazaLandmarks(
       treeWellRims.receiveShadow = true;
       treeWellMulch.receiveShadow = true;
       wells.forEach(([tx, tz, ts, origIdx], i) => {
-        dummy.position.set(tx, 0.48 + 0.08, tz);
+        dummy.position.set(tx, 0.48, tz);
         dummy.rotation.set(0, origIdx * 0.6, 0);
         dummy.scale.setScalar(ts);
         dummy.updateMatrix();
@@ -1483,17 +1492,17 @@ export function registerKidapawanPlazaLandmarks(
 
     const tufts = tuftBucket.getByCoords(cx, cz);
     if (tufts && tufts.length > 0) {
-      const tuftGeo = colorizeGeometry(new THREE.ConeGeometry(0.28, 0.42, 6), 0x5cb242, 0.04, chunkRegistry);
+      const tuftGeo = createGrassTuftGeometry(3, 0.16, 0.44, 0x3b7d31, 0x8ee055, chunkRegistry);
       const tuftInst = new THREE.InstancedMesh(tuftGeo, palette.foliage, tufts.length);
       tuftInst.name = 'tree_foliage';
       tuftInst.receiveShadow = true;
       const tCol = new THREE.Color();
-      const tuftTints = [0x63b846, 0x76c84d, 0x4ea13b];
+      const tuftTints = [0x9ae070, 0xb2ea80, 0x82cc58];
       tufts.forEach(([gx, gz, origIdx], i) => {
-        const sc = 0.8 + (origIdx % 4) * 0.14;
-        dummy.position.set(gx, 0.48 + 0.18 * sc, gz);
-        dummy.rotation.set((origIdx % 3 - 1) * 0.08, origIdx * 1.1, ((origIdx + 1) % 3 - 1) * 0.08);
-        dummy.scale.set(sc * 1.15, sc * 0.85, sc * 1.15);
+        const sc = 0.85 + (origIdx % 4) * 0.14;
+        dummy.position.set(gx, 0.48, gz);
+        dummy.rotation.set((origIdx % 3 - 1) * 0.06, origIdx * 1.1, ((origIdx + 1) % 3 - 1) * 0.06);
+        dummy.scale.set(sc * 1.15, sc, sc * 1.15);
         dummy.updateMatrix();
         tuftInst.setMatrixAt(i, dummy.matrix);
         tCol.setHex(tuftTints[origIdx % tuftTints.length]);

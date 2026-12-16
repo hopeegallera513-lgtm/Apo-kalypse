@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CharacterRig, HumanoidBoneName } from './characterRig';
+import { applyRigRestPose, CharacterRig, HumanoidBoneName } from './characterRig';
 import { MaterialPalette, ResourceRegistry } from './materials';
 
 export type CharacterMatBucket = 'skin' | 'hair' | 'cloth' | 'leather' | 'armor' | 'trim';
@@ -601,9 +601,9 @@ export class CharacterTopologyBuilder {
         hex: chestHex,
         jitter: 0.0,
         rings: [
-          { center: [cPos.x, cPos.y, cPos.z], rx: 0.086 * lr, rz: 0.094 * lr, axisX: axX, axisZ: axZ, weights: [{ bone: 'Chest', weight: 0.65 }, { bone: cBone, weight: 0.35 }] },
-          { center: [uPos.x, uPos.y, uPos.z], rx: 0.074 * lr, rz: 0.082 * lr, axisX: axX, axisZ: axZ, weights: [{ bone: cBone, weight: 0.45 }, { bone: uBone, weight: 0.55 }] },
-          { center: [sockEnd.x, sockEnd.y, sockEnd.z], rx: 0.064 * lr, rz: 0.066 * lr, axisX: axX, axisZ: axZ, weights: [{ bone: uBone, weight: 0.92 }, { bone: cBone, weight: 0.08 }] },
+          { center: [cPos.x, cPos.y, cPos.z], rx: 0.086 * lr, rz: 0.094 * lr, axisX: axX, axisZ: axZ, weights: [{ bone: 'Chest', weight: 0.55 }, { bone: cBone, weight: 0.45 }] },
+          { center: [uPos.x, uPos.y, uPos.z], rx: 0.074 * lr, rz: 0.082 * lr, axisX: axX, axisZ: axZ, weights: [{ bone: 'Chest', weight: 0.15 }, { bone: cBone, weight: 0.45 }, { bone: uBone, weight: 0.40 }] },
+          { center: [sockEnd.x, sockEnd.y, sockEnd.z], rx: 0.064 * lr, rz: 0.066 * lr, axisX: axX, axisZ: axZ, weights: [{ bone: uBone, weight: 0.82 }, { bone: cBone, weight: 0.18 }] },
         ],
       });
     }
@@ -700,7 +700,7 @@ export class CharacterTopologyBuilder {
             rz: 0.072 * lr,
             axisX: [uRight.x, uRight.y, uRight.z],
             axisZ: [uFwd.x, uFwd.y, uFwd.z],
-            weights: [{ bone: cBone, weight: 0.28 }, { bone: uBone, weight: 0.72 }],
+            weights: [{ bone: cBone, weight: 0.34 }, { bone: uBone, weight: 0.66 }],
           },
           {
             center: [pBicep.x, pBicep.y, pBicep.z],
@@ -708,7 +708,7 @@ export class CharacterTopologyBuilder {
             rz: 0.066 * lr,
             axisX: [uRight.x, uRight.y, uRight.z],
             axisZ: [uFwd.x, uFwd.y, uFwd.z],
-            weights: [{ bone: uBone, weight: 1 }],
+            weights: [{ bone: uBone, weight: 0.94 }, { bone: cBone, weight: 0.06 }],
           },
           {
             center: [pAboveElbow.x, pAboveElbow.y, pAboveElbow.z],
@@ -749,6 +749,12 @@ export class CharacterTopologyBuilder {
           rz: 0.054 * lr,
           axisX: [midRight.x, midRight.y, midRight.z],
           axisZ: [midFwd.x, midFwd.y, midFwd.z],
+          bendShift: {
+            axis: [elbowAxis.x, elbowAxis.y, elbowAxis.z],
+            bendNormal: [midFwd.x, midFwd.y, midFwd.z],
+            innerOffset: 0.004 * h,
+            outerOffset: -0.01 * h,
+          },
           weights: [{ bone: uBone, weight: 0.5 }, { bone: fBone, weight: 0.5 }],
         },
         {
@@ -837,7 +843,7 @@ export class CharacterTopologyBuilder {
         hex: opts.thighHex,
         jitter: 0.0,
         rings: [
-          { center: [pHipJoint.x, pHipJoint.y, pHipJoint.z], rx: 0.094 * lr, rz: 0.096 * lr, weights: [{ bone: 'Hips', weight: 0.45 }, { bone: thBone, weight: 0.55 }] },
+          { center: [pHipJoint.x, pHipJoint.y, pHipJoint.z], rx: 0.094 * lr, rz: 0.096 * lr, weights: [{ bone: 'Hips', weight: 0.50 }, { bone: thBone, weight: 0.50 }] },
           { center: [pMidThigh.x, pMidThigh.y, pMidThigh.z], rx: 0.084 * lr, rz: 0.088 * lr, weights: [{ bone: thBone, weight: 1 }] },
           {
             center: [pAboveKnee.x, pAboveKnee.y, pAboveKnee.z],
@@ -873,7 +879,18 @@ export class CharacterTopologyBuilder {
         hex: opts.shinHex,
         jitter: 0.0,
         rings: [
-          { center: [pKnee.x, pKnee.y, pKnee.z], rx: 0.064 * lr, rz: 0.068 * lr, weights: [{ bone: thBone, weight: 0.5 }, { bone: shBone, weight: 0.5 }] },
+          {
+            center: [pKnee.x, pKnee.y, pKnee.z],
+            rx: 0.064 * lr,
+            rz: 0.068 * lr,
+            bendShift: {
+              axis: [0, 1, 0],
+              bendNormal: [0, 0, -1],
+              innerOffset: 0.0,
+              outerOffset: 0.008 * h,
+            },
+            weights: [{ bone: thBone, weight: 0.5 }, { bone: shBone, weight: 0.5 }],
+          },
           {
             center: [pBelowKnee.x, pBelowKnee.y, pBelowKnee.z],
             rx: 0.068 * lr,
@@ -1340,6 +1357,7 @@ export class CharacterTopologyBuilder {
       }
     }
 
+    applyRigRestPose(this.rig);
     return { parts, totalTriangles };
   }
 }

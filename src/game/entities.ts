@@ -19,12 +19,14 @@ import { computePoiseDecay, computePoiseHit, PoiseHitResult } from './combatMath
 import slamDecalUrl from '../assets/vfx/telegraph_slam_ring.png';
 import chargeDecalUrl from '../assets/vfx/telegraph_charge_lane.png';
 import cataclysmDecalUrl from '../assets/vfx/telegraph_cataclysm_nova.png';
-import { buildServantClassMesh } from './characterModels';
+import { buildServantClassMesh, WORLD_RIG_SCALE } from './characterModels';
 import { CHARACTER_MOVESETS } from './characterMovesets';
 import {
+  AttackAnimPhase,
   buildHumanoidRig,
   CharacterRig,
   CharacterRigAnimator,
+  RigSockets,
 } from './characterRig';
 import {
   ENEMY_TIER_MODS,
@@ -34,13 +36,14 @@ import {
   RENDER_LAYERS,
   ZombieKind,
 } from './constants';
-import { setHierarchyLayer } from './layerBloomPass';
+import { getLodConfigForTier, QualityTier, setHierarchyLayer } from './layerBloomPass';
 import { ElementType, ServantClass } from './loadout';
 import { colorizeGeometry, MaterialPalette, ResourceRegistry } from './materials';
 import {
   applyPolarArcUVs,
   createArcaneRuneCircleShaderMaterial,
   createSlashTrailShaderMaterial,
+  createTelegraphDecalShaderMaterial,
 } from './shaders';
 import { wasmKernels } from './wasmKernels';
 
@@ -74,9 +77,11 @@ export interface PlayerRig {
   bodyParts: Array<{ mesh: THREE.Mesh; defaultMat: THREE.Material }>;
   triangleCount: number;
   classTriangleCounts: Record<ServantClass, number>;
+  getActiveSockets: () => RigSockets;
   setWeaponClass: (cls: ServantClass, elementHex: number, element?: ElementType) => void;
   setGlowEnabled: (enabled: boolean) => void;
   playAttackClip: (clipName: string, durationSec?: number) => void;
+  setAttackPhase: (phase: AttackAnimPhase, progress: number) => void;
   playSkillClip: (slot: 'skill1' | 'skill2') => void;
   playHitReact: () => void;
   playEmote: (emote: string) => void;
@@ -273,7 +278,7 @@ export function createPlayerRig(palette: MaterialPalette, registry: ResourceRegi
   };
 
   const elementalAuraGroup = new THREE.Group();
-  elementalAuraGroup.position.y = 1.38;
+  elementalAuraGroup.position.y = 0.08;
   elementalAuraGroup.visible = false;
   const elementOrbMeshes: THREE.Mesh[] = [];
   for (let i = 0; i < 3; i++) {
@@ -308,6 +313,7 @@ export function createPlayerRig(palette: MaterialPalette, registry: ResourceRegi
       elementalTrimMat.emissiveIntensity = enabled ? 3.8 : 0;
       elementalAuraGroup.visible = enabled;
     },
+    getActiveSockets: () => classBundles[activeClass].rig.sockets,
     setWeaponClass: (cls: ServantClass, elementHex: number, element?: ElementType) => {
       activeClass = cls;
       elementalTrimMat.color.setHex(elementHex);
@@ -326,6 +332,9 @@ export function createPlayerRig(palette: MaterialPalette, registry: ResourceRegi
           bodyParts.length = 0;
           bodyParts.push(...bundle.parts);
           bundle.animator.setShowcasePose(activeShowcasePose);
+          bundle.rig.sockets.aura_root.add(elementalAuraGroup);
+          elementalAuraGroup.scale.setScalar(1 / WORLD_RIG_SCALE);
+          elementalAuraGroup.position.set(0, 0.08, 0);
         }
       }
 
@@ -349,6 +358,9 @@ export function createPlayerRig(palette: MaterialPalette, registry: ResourceRegi
     },
     playAttackClip: (clipName: string, durationSec?: number) => {
       classBundles[activeClass].animator.playOneShot(clipName, durationSec);
+    },
+    setAttackPhase: (phase: AttackAnimPhase, progress: number) => {
+      classBundles[activeClass].animator.setAttackPhase(phase, progress);
     },
     playSkillClip: (slot: 'skill1' | 'skill2') => {
       const clipName = CHARACTER_MOVESETS[activeClass].skills[slot].animClip;
@@ -427,7 +439,7 @@ export function createPlayerRig(palette: MaterialPalette, registry: ResourceRegi
   setHierarchyLayer(battleAuraMesh, RENDER_LAYERS.ATTACK_FX);
   setHierarchyLayer(elementalAuraGroup, RENDER_LAYERS.ATTACK_FX);
 
-  group.add(slashMesh, battleAuraMesh, elementalAuraGroup);
+  group.add(slashMesh, battleAuraMesh);
 
   return {
     ...result,
@@ -459,9 +471,9 @@ export interface ZombieTemplateSet {
 }
 
 export function createZombieTemplates(registry: ResourceRegistry): ZombieTemplateSet {
-  const huskRing = registry.trackGeo(new THREE.RingGeometry(2.6, 3.2, 24).rotateX(-Math.PI / 2));
-  const bloatRing = registry.trackGeo(new THREE.RingGeometry(3.3, 4.1, 28).rotateX(-Math.PI / 2));
-  const wailRing = registry.trackGeo(new THREE.RingGeometry(4.8, 5.5, 32).rotateX(-Math.PI / 2));
+  const huskRing = registry.trackGeo(new THREE.PlaneGeometry(6.4, 6.4).rotateX(-Math.PI / 2));
+  const bloatRing = registry.trackGeo(new THREE.PlaneGeometry(8.2, 8.2).rotateX(-Math.PI / 2));
+  const wailRing = registry.trackGeo(new THREE.PlaneGeometry(11.0, 11.0).rotateX(-Math.PI / 2));
   const bossRing = registry.trackGeo(new THREE.RingGeometry(4.8, 5.8, 36).rotateX(-Math.PI / 2));
 
   // 1. SHAMBLER: Smooth painterly hunched coat + sculpted limbs + expressive head
@@ -759,6 +771,12 @@ export interface ZombieEntity {
   bossSummonedHalf?: boolean;
   bossSkillToggle?: boolean;
   group: THREE.Group;
+  hips: THREE.Group;
+  baseHipsY: number;
+  hipL: THREE.Group;
+  hipR: THREE.Group;
+  shoulderL: THREE.Group;
+  shoulderR: THREE.Group;
   leftLeg: THREE.Group;
   rightLeg: THREE.Group;
   leftArm: THREE.Mesh;
@@ -817,6 +835,7 @@ interface EntitySharedCache {
   wailRingMat: THREE.MeshBasicMaterial;
   bossRingMat: THREE.MeshBasicMaterial;
   telegraphDecalGeo: THREE.BufferGeometry;
+  stalkerLaneGeo: THREE.BufferGeometry;
   bossSlamDecalMat: THREE.MeshBasicMaterial;
   bossChargeDecalMat: THREE.MeshBasicMaterial;
   bossCataclysmDecalMat: THREE.MeshBasicMaterial;
@@ -877,6 +896,9 @@ function getEntityCache(registry: ResourceRegistry): EntitySharedCache {
         side: THREE.DoubleSide,
         depthWrite: false,
         toneMapped: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
       })
     );
   };
@@ -918,6 +940,7 @@ function getEntityCache(registry: ResourceRegistry): EntitySharedCache {
       })
     ),
     telegraphDecalGeo: registry.trackGeo(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2)),
+    stalkerLaneGeo: registry.trackGeo(new THREE.PlaneGeometry(1.7, 5.2).rotateX(-Math.PI / 2).translate(0, 0, 2.6)),
     bossSlamDecalMat: createBossDecalMat(slamDecalUrl, 0xff0055),
     bossChargeDecalMat: createBossDecalMat(chargeDecalUrl, 0xf97316),
     bossCataclysmDecalMat: createBossDecalMat(cataclysmDecalUrl, 0xd946ef),
@@ -1094,9 +1117,14 @@ export function createZombieEntity(
   const armSpread = isHusk ? 0.92 : isBloat ? 0.74 : isShrieker ? 0.5 : 0.48;
   const headY = (isHusk ? 2.55 : isBloat ? 2.26 : isShrieker ? 2.38 : 2.02) + hoverOffset;
 
+  const baseHipsY = legTopY + hoverOffset;
+  const hips = new THREE.Group();
+  hips.position.set(0, baseHipsY, 0);
+
   const makeZLeg = (ox: number) => {
+    const hip = new THREE.Group();
+    hip.position.set(ox, 0, 0);
     const lg = new THREE.Group();
-    lg.position.set(ox, legTopY + hoverOffset, 0);
     const lMesh = new THREE.Mesh(tpl.leg, palette.zombieCloth);
     lMesh.position.y = -legTopY * 0.5;
     lMesh.castShadow = !isShrieker;
@@ -1104,30 +1132,37 @@ export function createZombieEntity(
     bMesh.position.set(0, -legTopY + 0.08, isShrieker ? 0 : 0.06);
     bMesh.castShadow = !isShrieker;
     lg.add(lMesh, bMesh);
-    return { lg, lMesh };
+    hip.add(lg);
+    hips.add(hip);
+    return { hip, lg, lMesh };
   };
 
-  const { lg: leftLeg, lMesh: lLegMesh } = makeZLeg(-legSpread);
-  const { lg: rightLeg, lMesh: rLegMesh } = makeZLeg(legSpread);
+  const { hip: hipL, lg: leftLeg, lMesh: lLegMesh } = makeZLeg(-legSpread);
+  const { hip: hipR, lg: rightLeg, lMesh: rLegMesh } = makeZLeg(legSpread);
 
   const torso = new THREE.Mesh(tpl.torso, isHusk ? palette.zombieBone : palette.zombieCloth);
-  torso.position.set(0, torsoY, 0);
+  torso.position.set(0, torsoY - baseHipsY, 0);
   if (isStalker) torso.rotation.x = 0.28;
   else if (kind === 'shambler') torso.rotation.x = 0.16;
   torso.castShadow = true;
+  hips.add(torso);
 
+  const shoulderL = new THREE.Group();
+  shoulderL.position.set(-armSpread, armY - torsoY, 0.1);
   const leftArm = new THREE.Mesh(tpl.arm, isHusk ? palette.zombieBone : palette.zombieFlesh);
   leftArm.rotation.x = isStalker ? -1.1 : isShrieker ? -0.95 : -1.35;
-  leftArm.position.set(-armSpread, armY, 0.1);
   leftArm.castShadow = true;
+  shoulderL.add(leftArm);
 
+  const shoulderR = new THREE.Group();
+  shoulderR.position.set(armSpread, armY - torsoY, 0.1);
   const rightArm = new THREE.Mesh(tpl.arm, isHusk ? palette.zombieBone : palette.zombieFlesh);
   rightArm.rotation.x = isStalker ? -1.1 : isShrieker ? -0.95 : -1.35;
-  rightArm.position.set(armSpread, armY, 0.1);
   rightArm.castShadow = true;
+  shoulderR.add(rightArm);
 
   const head = new THREE.Mesh(tpl.head, isHusk ? palette.zombieBone : isShrieker ? palette.zombieCloth : palette.zombieFlesh);
-  head.position.set(0, headY, isStalker ? 0.22 : isBloat ? 0.16 : 0.08);
+  head.position.set(0, headY - torsoY, isStalker ? 0.22 : isBloat ? 0.16 : 0.08);
   head.castShadow = true;
 
   const accentMat = isBloat
@@ -1141,23 +1176,26 @@ export function createZombieEntity(
     : palette.zombieCloth;
   const accent = new THREE.Mesh(tpl.accent, accentMat);
   if (isBloat) {
-    accent.position.set(0, torsoY, 0);
+    accent.position.set(0, 0, 0);
   } else if (isShrieker) {
-    accent.position.set(0, armY - 0.12, 0.85);
+    accent.position.set(0, armY - 0.12 - torsoY, 0.85);
   } else if (isBoss) {
     accent.rotation.x = Math.PI / 2;
-    accent.position.set(0, headY + 0.45, 0);
+    accent.position.set(0, headY + 0.45 - torsoY, 0);
   } else if (kind === 'shambler') {
-    accent.position.set(0, torsoY + 0.44, 0.04);
+    accent.position.set(0, 0.44, 0.04);
   } else {
-    accent.position.set(0, torsoY + 0.12, 0);
+    accent.position.set(0, 0.12, 0);
   }
   accent.castShadow = !isBloat && !isShrieker;
+  torso.add(shoulderL, shoulderR, head, accent);
 
   let telegraphRing: THREE.Mesh | null = null;
-  if (isHusk || isBloat || isShrieker) {
+  if (isHusk || isBloat || isShrieker || isStalker) {
     const ringGeo = isBoss
       ? cache.telegraphDecalGeo
+      : isStalker
+      ? cache.stalkerLaneGeo
       : isBloat
       ? templates.bloat.ring
       : isShrieker
@@ -1165,17 +1203,16 @@ export function createZombieEntity(
       : templates.husk.ring;
     const ringMat = isBoss
       ? cache.bossSlamDecalMat
-      : isBloat
-      ? cache.bloatRingMat
-      : isShrieker
-      ? cache.wailRingMat
-      : cache.huskRingMat;
+      : registry.trackMat(
+          createTelegraphDecalShaderMaterial(
+            isStalker ? 0xf97316 : isBloat ? 0x84cc16 : isShrieker ? 0xa855f7 : 0xef4444,
+            isStalker
+          )
+        );
     telegraphRing = new THREE.Mesh(ringGeo, ringMat);
     telegraphRing.position.y = isBoss ? 0.09 : 0.08;
-    if (isBoss) {
-      telegraphRing.renderOrder = 2;
-      setHierarchyLayer(telegraphRing, RENDER_LAYERS.ATTACK_FX);
-    }
+    telegraphRing.renderOrder = 2;
+    setHierarchyLayer(telegraphRing, RENDER_LAYERS.ATTACK_FX);
     telegraphRing.visible = false;
     group.add(telegraphRing);
   }
@@ -1233,16 +1270,10 @@ export function createZombieEntity(
     group.add(overheadBars);
   }
 
-  setHierarchyLayer(leftLeg, RENDER_LAYERS.CHARACTERS);
-  setHierarchyLayer(rightLeg, RENDER_LAYERS.CHARACTERS);
-  setHierarchyLayer(torso, RENDER_LAYERS.CHARACTERS);
-  setHierarchyLayer(leftArm, RENDER_LAYERS.CHARACTERS);
-  setHierarchyLayer(rightArm, RENDER_LAYERS.CHARACTERS);
-  setHierarchyLayer(head, RENDER_LAYERS.CHARACTERS);
-  setHierarchyLayer(accent, RENDER_LAYERS.CHARACTERS);
+  setHierarchyLayer(hips, RENDER_LAYERS.CHARACTERS);
   setHierarchyLayer(staggerHalo, RENDER_LAYERS.ATTACK_FX);
 
-  group.add(leftLeg, rightLeg, torso, leftArm, rightArm, head, accent);
+  group.add(hips);
   group.scale.setScalar(baseScale);
 
   // Calibrated baseline stats per archetype (grounded tactical pace)
@@ -1282,6 +1313,12 @@ export function createZombieEntity(
     bossSummonedHalf: false,
     bossSkillToggle: false,
     group,
+    hips,
+    baseHipsY,
+    hipL,
+    hipR,
+    shoulderL,
+    shoulderR,
     leftLeg,
     rightLeg,
     leftArm,
@@ -1402,7 +1439,10 @@ export function reconfigureZombieEntity(
   z.group.position.set(x, 0, posZ);
   z.group.rotation.set(0, 0, 0);
   z.group.scale.setScalar(baseScale);
+  z.hips.position.set(0, z.baseHipsY, 0);
+  z.hips.rotation.set(0, 0, 0);
   z.torso.scale.setScalar(1);
+  z.torso.rotation.set(isStalker ? 0.28 : kind === 'shambler' ? 0.16 : 0, 0, 0);
   z.accent.scale.setScalar(1);
   z.head.rotation.set(0, 0, 0);
   z.leftArm.rotation.set(isStalker ? -1.1 : isShrieker ? -0.95 : -1.35, 0, 0);
@@ -1872,6 +1912,11 @@ export function updateZombieAnimation(
   z.leftArm.rotation.z = 0;
   z.rightArm.rotation.z = 0;
   z.head.rotation.x = 0;
+  z.head.rotation.y = 0;
+  z.hips.position.y = z.baseHipsY;
+  z.hips.rotation.set(0, 0, 0);
+  z.shoulderL.rotation.set(0, 0, 0);
+  z.shoulderR.rotation.set(0, 0, 0);
 
   // Boss Phase Transition roar: both arms raised overhead + pulsing scale & aura
   if (isBoss && z.bossFsm?.state === 'phase_transition') {
@@ -1914,17 +1959,15 @@ export function updateZombieAnimation(
   // Spectral hover & shroud ribbon wave for Wraith Shrieker
   if (isShrieker) {
     const hoverWave = Math.sin(elapsed * 2.4 + z.id) * 0.14;
-    z.torso.position.y = 1.48 + z.hoverOffset + hoverWave;
-    z.head.position.y = 2.38 + z.hoverOffset + hoverWave;
-    z.leftArm.position.y = 1.82 + z.hoverOffset + hoverWave;
-    z.rightArm.position.y = 1.82 + z.hoverOffset + hoverWave;
-    z.accent.position.y = 1.7 + z.hoverOffset + hoverWave;
+    z.hips.position.y = z.baseHipsY + hoverWave;
     z.accent.rotation.z = elapsed * 1.8;
     z.leftLeg.rotation.x = 0.28 + Math.sin(elapsed * 2.8 + z.id) * 0.2;
     z.rightLeg.rotation.x = 0.28 + Math.cos(elapsed * 2.8 + z.id) * 0.2;
     if (z.state === 'windup') {
       z.leftArm.rotation.x = -2.45;
       z.rightArm.rotation.x = -2.45;
+      z.shoulderL.rotation.z = 0.24;
+      z.shoulderR.rotation.z = -0.24;
       z.accent.scale.setScalar(1.35 + Math.sin(elapsed * 14) * 0.16);
     } else {
       z.leftArm.rotation.x = -1.05 + Math.sin(elapsed * 2.2) * 0.12;
@@ -1936,6 +1979,11 @@ export function updateZombieAnimation(
 
   // Windup / Charge poses
   if (z.state === 'windup') {
+    z.hips.position.y = z.baseHipsY - 0.085;
+    z.torso.rotation.y = -0.22;
+    z.shoulderL.rotation.z = 0.24;
+    z.shoulderR.rotation.z = -0.24;
+    z.head.rotation.x = 0.16;
     if (isBloat) {
       const pulse = 1 + Math.sin(elapsed * 22) * 0.14;
       z.torso.scale.set(pulse, 1.08, pulse);
@@ -1968,9 +2016,12 @@ export function updateZombieAnimation(
   }
 
   if (z.state === 'charge') {
+    z.hips.position.y = z.baseHipsY + 0.055;
+    z.shoulderR.rotation.x = -0.32;
     if (isStalker) {
       // Mid-air stretched talon leap
       z.torso.rotation.x = 0.65;
+      z.torso.rotation.y = 0.32;
       z.leftArm.rotation.x = -2.15;
       z.rightArm.rotation.x = -2.15;
       z.leftLeg.rotation.x = 0.7;
@@ -1979,9 +2030,11 @@ export function updateZombieAnimation(
       // Heavy shoulder-check ram
       if (isBoss) z.torso.scale.setScalar(1);
       z.torso.rotation.x = 0.35;
-      z.torso.rotation.y = 0.35;
+      z.torso.rotation.y = 0.32;
       z.leftArm.rotation.x = -1.6;
       z.rightArm.rotation.x = -0.4;
+    } else {
+      z.torso.rotation.y = 0.32;
     }
     return;
   }
@@ -1999,6 +2052,12 @@ export function updateZombieAnimation(
     const swing = Math.sin(z.walkPhase) * (isStalker ? 0.78 : isHusk ? 0.42 : 0.54);
     z.leftLeg.rotation.x = swing;
     z.rightLeg.rotation.x = -swing;
+
+    const strideBob = Math.abs(Math.sin(z.walkPhase)) * (isStalker ? 0.09 : isHusk ? 0.065 : 0.055);
+    z.hips.position.y = z.baseHipsY + strideBob - 0.03;
+    z.hips.rotation.y = Math.sin(z.walkPhase) * 0.11;
+    z.hips.rotation.z = Math.cos(z.walkPhase) * 0.05;
+    z.head.rotation.y = -z.hips.rotation.y * 0.6;
 
     if (isStalker) {
       z.torso.rotation.x = 0.34;
@@ -2031,10 +2090,24 @@ export function updateZombieAnimation(
     z.torso.rotation.x = isStalker ? 0.28 : z.kind === 'shambler' ? 0.16 : 0.06;
     z.leftArm.rotation.x = isStalker ? -1.1 : -1.3;
     z.rightArm.rotation.x = isStalker ? -1.1 : -1.3;
+
+    const breath = Math.sin(elapsed * 2.4 + z.id);
+    z.hips.position.y = z.baseHipsY + breath * 0.026;
+    z.torso.scale.set(1 + breath * 0.018, 1 + breath * 0.034, 1 + breath * 0.018);
+    z.shoulderL.rotation.z = breath * 0.05;
+    z.shoulderR.rotation.z = -breath * 0.05;
+    z.head.rotation.y = Math.sin(elapsed * 1.3 + z.id) * 0.14;
+  }
+
+  if (z.state === 'recovery') {
+    z.hips.position.y -= 0.05;
+    z.torso.rotation.x += 0.14;
+    z.shoulderL.rotation.x += 0.14;
+    z.shoulderR.rotation.x += 0.14;
   }
 
   // Smoothly recover squash/stretch and apply visceral hit recoil snap
-  const restScale = isBoss ? z.baseScale : 1;
+  const restScale = z.baseScale;
   if (
     Math.abs(z.group.scale.x - restScale) > 0.004 ||
     Math.abs(z.group.scale.y - restScale) > 0.004
@@ -2048,8 +2121,11 @@ export function updateZombieAnimation(
     z.hitRecoilTimer = Math.max(0, z.hitRecoilTimer - dt);
     const recoil = Math.min(1, z.hitRecoilTimer / 0.16);
     const dir = z.hitRecoilDir ?? 1;
+    z.hips.rotation.x -= 0.16 * recoil;
     z.torso.rotation.x -= 0.46 * recoil;
     z.torso.rotation.z += 0.24 * recoil * dir;
+    z.shoulderL.rotation.x -= 0.28 * recoil;
+    z.shoulderR.rotation.x -= 0.28 * recoil;
     z.head.rotation.x -= 0.38 * recoil;
   }
 }
@@ -2496,8 +2572,15 @@ export function createTargetReticle(registry: ResourceRegistry): TargetReticle {
 export class ParticlePool {
   public readonly mesh: THREE.InstancedMesh;
   private readonly capacity = 240;
+  private effectiveCapacity = 240;
+  private particleScale = 1;
   private activeCount = 0;
   private readonly colorScratch = new THREE.Color();
+
+  public setLodLevel(tier: QualityTier): void {
+    this.particleScale = getLodConfigForTier(tier).particleScale;
+    this.effectiveCapacity = Math.max(16, Math.floor(this.capacity * this.particleScale));
+  }
 
   constructor(scene: THREE.Scene, registry: ResourceRegistry) {
     const geo = registry.trackGeo(new THREE.SphereGeometry(0.2, 10, 8));
@@ -2536,6 +2619,7 @@ export class ParticlePool {
   }
 
   public burst(x: number, y: number, z: number, colorHex: number, count = 10, speed = 7): void {
+    const targetCount = Math.max(1, Math.round(count * this.particleScale));
     let spawned = 0;
     const {
       pActive,
@@ -2553,7 +2637,7 @@ export class ParticlePool {
     } = wasmKernels;
 
     this.colorScratch.setHex(colorHex);
-    for (let i = 0; i < this.capacity && spawned < count; i++) {
+    for (let i = 0; i < this.effectiveCapacity && spawned < targetCount; i++) {
       if (pActive[i] === 0) {
         pActive[i] = 1;
         this.activeCount++;
@@ -2592,11 +2676,12 @@ export class ParticlePool {
     count = 10,
     speed = 9
   ): void {
+    const targetCount = Math.max(1, Math.round(count * this.particleScale));
     let spawned = 0;
     const { pActive, pLife, pMaxLife, pX, pY, pZ, pVx, pVy, pVz, pScale, pRx, pRy } = wasmKernels;
     const baseAngle = Math.atan2(dirZ, dirX);
     this.colorScratch.setHex(colorHex);
-    for (let i = 0; i < this.capacity && spawned < count; i++) {
+    for (let i = 0; i < this.effectiveCapacity && spawned < targetCount; i++) {
       if (pActive[i] === 0) {
         pActive[i] = 1;
         this.activeCount++;
@@ -2636,7 +2721,7 @@ export class ParticlePool {
     life = 0.28
   ): void {
     const { pActive, pLife, pMaxLife, pX, pY, pZ, pVx, pVy, pVz, pScale, pRx, pRy } = wasmKernels;
-    for (let i = 0; i < this.capacity; i++) {
+    for (let i = 0; i < this.effectiveCapacity; i++) {
       if (pActive[i] === 0) {
         pActive[i] = 1;
         this.activeCount++;
@@ -2697,6 +2782,8 @@ interface SparkSlot {
 export class SparkStreakPool {
   public readonly mesh: THREE.InstancedMesh;
   private readonly capacity = 128;
+  private effectiveCapacity = 128;
+  private particleScale = 1;
   private readonly slots: SparkSlot[] = [];
   private activeCount = 0;
   private readonly posVec = new THREE.Vector3();
@@ -2757,10 +2844,15 @@ export class SparkStreakPool {
     scene.add(this.mesh);
   }
 
+  public setLodLevel(tier: QualityTier): void {
+    this.particleScale = getLodConfigForTier(tier).particleScale;
+    this.effectiveCapacity = Math.max(24, Math.floor(this.capacity * this.particleScale));
+  }
+
   private acquireSlot(): number {
     let oldestIdx = 0;
     let lowestLife = Infinity;
-    for (let i = 0; i < this.capacity; i++) {
+    for (let i = 0; i < this.effectiveCapacity; i++) {
       if (!this.slots[i].active) return i;
       if (this.slots[i].life < lowestLife) {
         lowestLife = this.slots[i].life;
@@ -2820,9 +2912,10 @@ export class SparkStreakPool {
     life = 0.26,
     gravity = -9
   ): void {
+    const effCount = Math.max(1, Math.round(count * this.particleScale));
     const baseAngle = Math.atan2(dirZ, dirX);
     this.colorScratch.setHex(colorHex);
-    for (let k = 0; k < count; k++) {
+    for (let k = 0; k < effCount; k++) {
       const idx = this.acquireSlot();
       const s = this.slots[idx];
       if (!s.active) this.activeCount++;
@@ -2857,12 +2950,13 @@ export class SparkStreakPool {
     life = 0.34,
     gravity = -12
   ): void {
+    const effCount = Math.max(1, Math.round(count * this.particleScale));
     this.colorScratch.setHex(colorHex);
-    for (let k = 0; k < count; k++) {
+    for (let k = 0; k < effCount; k++) {
       const idx = this.acquireSlot();
       const s = this.slots[idx];
       if (!s.active) this.activeCount++;
-      const a = (k / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+      const a = (k / effCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
       const spd = speed * (0.65 + Math.random() * 0.65);
       s.active = true;
       s.life = life * (0.8 + Math.random() * 0.45);
@@ -2892,8 +2986,9 @@ export class SparkStreakPool {
     count = 8,
     life = 0.32
   ): void {
+    const effCount = Math.max(1, Math.round(count * this.particleScale));
     this.colorScratch.setHex(colorHex);
-    for (let k = 0; k < count; k++) {
+    for (let k = 0; k < effCount; k++) {
       const idx = this.acquireSlot();
       const s = this.slots[idx];
       if (!s.active) this.activeCount++;
@@ -2935,8 +3030,9 @@ export class SparkStreakPool {
     speed = 32,
     life = 0.42
   ): void {
+    const effCount = Math.max(1, Math.round(count * this.particleScale));
     this.colorScratch.setHex(colorHex);
-    for (let k = 0; k < count; k++) {
+    for (let k = 0; k < effCount; k++) {
       const idx = this.acquireSlot();
       const s = this.slots[idx];
       if (!s.active) this.activeCount++;
@@ -3219,6 +3315,8 @@ export class DashAfterimagePool {
   private dummy: THREE.Object3D;
   private colorScratch: THREE.Color;
   private capacity = 16;
+  private effectiveCapacity = 16;
+  private particleScale = 1;
   private slots: AfterimageSlot[] = [];
 
   constructor(scene: THREE.Scene, registry: ResourceRegistry) {
@@ -3273,10 +3371,15 @@ export class DashAfterimagePool {
     scene.add(this.mesh);
   }
 
+  public setLodLevel(tier: QualityTier): void {
+    this.particleScale = getLodConfigForTier(tier).particleScale;
+    this.effectiveCapacity = Math.max(4, Math.floor(this.capacity * this.particleScale));
+  }
+
   public spawn(x: number, y: number, z: number, yaw: number, hex: number, scale = 1.0, life = 0.26): void {
     let slotIdx = -1;
     let lowestLife = Infinity;
-    for (let i = 0; i < this.capacity; i++) {
+    for (let i = 0; i < this.effectiveCapacity; i++) {
       if (!this.slots[i].active) {
         slotIdx = i;
         break;

@@ -9,6 +9,7 @@ import {
 export type HumanoidBoneName =
   | 'Root'
   | 'Hips'
+  | 'Aura_Root'
   | 'Spine'
   | 'Chest'
   | 'Neck'
@@ -180,11 +181,21 @@ export const CLASS_RIG_PROPORTIONS: Record<CharacterClassId, ClassRigProportions
   },
 };
 
+export interface RigSockets {
+  weapon_R: THREE.Object3D;
+  weapon_L: THREE.Object3D;
+  back_mount: THREE.Object3D;
+  aura_root: THREE.Object3D;
+  weapon_base_R: THREE.Object3D;
+  weapon_tip_R: THREE.Object3D;
+}
+
 export interface CharacterRig {
   classId: CharacterClassId;
   root: THREE.Group;
   skeleton: THREE.Skeleton;
   bones: Record<HumanoidBoneName, THREE.Bone>;
+  sockets: RigSockets;
   restQuaternions: Record<HumanoidBoneName, THREE.Quaternion>;
   restPositions: Record<HumanoidBoneName, THREE.Vector3>;
   clips: Record<string, THREE.AnimationClip>;
@@ -220,6 +231,7 @@ export function buildHumanoidRig(classId: CharacterClassId): CharacterRig {
 
   const rootBone = createBone('Root', null, [0, 0, 0]);
   const hips = createBone('Hips', rootBone, [0, 0.92 * h, 0]);
+  const auraRootBone = createBone('Aura_Root', hips, [0, 0, 0]);
   const spine = createBone('Spine', hips, [0, 0.14 * h, 0]);
   const chest = createBone('Chest', spine, [0, 0.22 * h, 0]);
   const neck = createBone('Neck', chest, [0, 0.22 * h, 0]);
@@ -231,7 +243,7 @@ export function buildHumanoidRig(classId: CharacterClassId): CharacterRig {
   const upperArmL = createBone('UpperArm_L', clavL, [0.13 * w, 0, 0]);
   const forearmL = createBone('Forearm_L', upperArmL, [0, -0.26 * h, 0]);
   const handL = createBone('Hand_L', forearmL, [0, -0.24 * h, 0]);
-  createBone('Weapon_L', handL, [0, -0.06 * h, 0.04]);
+  const weaponL = createBone('Weapon_L', handL, [0, -0.06 * h, 0.04]);
 
   const clavR = createBone('Clavicle_R', chest, [-0.06 * w, 0.18 * h, 0]);
   const upperArmR = createBone('UpperArm_R', clavR, [-0.13 * w, 0, 0]);
@@ -240,7 +252,7 @@ export function buildHumanoidRig(classId: CharacterClassId): CharacterRig {
   const weaponR = createBone('Weapon_R', handR, [0, -0.06 * h, 0.04]);
 
   createBone('Staff_Crystal', weaponR, [0, 0.0, 0.98 * h]);
-  createBone('Back_Mount', chest, [0, 0.1 * h, -0.15 * w]);
+  const backMountBone = createBone('Back_Mount', chest, [0, 0.1 * h, -0.15 * w]);
 
   const cloakL1 = createBone('Cloak_L', chest, [0.16 * w, 0.16 * h, -0.1 * w]);
   const cloakL2 = createBone('Cloak_L_2', cloakL1, [0.04 * w, -0.29 * h, -0.04 * w]);
@@ -276,39 +288,73 @@ export function buildHumanoidRig(classId: CharacterClassId): CharacterRig {
   const footR = createBone('Foot_R', shinR, [0, -0.4 * h, 0]);
   createBone('Toe_R', footR, [0, -0.06 * h, 0.12 * h]);
 
-  for (const [boneKey, euler] of Object.entries(profile.restPose)) {
-    const b = bones[boneKey as HumanoidBoneName];
-    if (b && euler) {
-      b.rotation.set(euler[0], euler[1], euler[2]);
-    }
-  }
-
-  const boneList = Object.values(bones);
-  for (const b of boneList) {
-    const key = b.name as HumanoidBoneName;
-    restQuaternions[key] = b.quaternion.clone();
-    restPositions[key] = b.position.clone();
-  }
-
+  // Compute clean neutral T/A bind-pose inverses BEFORE applying profile.restPose
   const root = new THREE.Group();
   root.name = `RigRoot_${classId}`;
   root.add(rootBone);
   root.updateMatrixWorld(true);
 
+  const boneList = Object.values(bones);
   const skeleton = new THREE.Skeleton(boneList);
   skeleton.calculateInverses();
+
+  const tmpEuler = new THREE.Euler();
+  for (const b of boneList) {
+    const key = b.name as HumanoidBoneName;
+    const euler = profile.restPose[key];
+    if (euler) {
+      tmpEuler.set(euler[0], euler[1], euler[2]);
+      restQuaternions[key] = new THREE.Quaternion().setFromEuler(tmpEuler);
+    } else {
+      restQuaternions[key] = b.quaternion.clone();
+    }
+    restPositions[key] = b.position.clone();
+  }
+
+  const makeSocket = (socketName: string, parent: THREE.Object3D): THREE.Object3D => {
+    const anchor = new THREE.Object3D();
+    anchor.name = socketName;
+    parent.add(anchor);
+    return anchor;
+  };
+  const weapon_R = makeSocket('socket_weapon_R', weaponR);
+  const weapon_L = makeSocket('socket_weapon_L', weaponL);
+  const back_mount = makeSocket('socket_back_mount', backMountBone);
+  const aura_root = makeSocket('socket_aura_root', auraRootBone);
+  const weapon_base_R = makeSocket('socket_weapon_base_R', weapon_R);
+  const weapon_tip_R = makeSocket('socket_weapon_tip_R', weapon_R);
+  weapon_tip_R.position.set(0, 0, 1.0 * h);
 
   const rig: CharacterRig = {
     classId,
     root,
     skeleton,
     bones,
+    sockets: {
+      weapon_R,
+      weapon_L,
+      back_mount,
+      aura_root,
+      weapon_base_R,
+      weapon_tip_R,
+    },
     restQuaternions,
     restPositions,
     clips: {},
   };
   rig.clips = compileCharacterAnimationClips(rig);
   return rig;
+}
+
+/** Applies each class's initial stance pose AFTER neutral-pose skinning/binding completes. */
+export function applyRigRestPose(rig: CharacterRig): void {
+  for (const [key, b] of Object.entries(rig.bones)) {
+    const q = rig.restQuaternions[key as HumanoidBoneName];
+    if (b && q) {
+      b.quaternion.copy(q);
+    }
+  }
+  rig.root.updateMatrixWorld(true);
 }
 
 export function attachPartToBone(
@@ -1745,6 +1791,8 @@ const SN_SKIRT_F2 = 16;
 const SN_HAIR_1 = 17;
 const SN_HAIR_2 = 18;
 
+export type AttackAnimPhase = 'none' | 'windup' | 'active' | 'recovery';
+
 export class CharacterRigAnimator {
   public readonly rig: CharacterRig;
   public readonly mixer: THREE.AnimationMixer;
@@ -1756,7 +1804,10 @@ export class CharacterRigAnimator {
   private elapsed = 0;
   private smoothBankZ = 0;
   private smoothSpeedNorm = 0;
+  private smoothTurnYaw = 0;
   private combatPulse = 0;
+  private attackPhase: AttackAnimPhase = 'none';
+  private attackPhaseProgress = 0;
   private prevHipsY = 0;
   private smoothHipVelY = 0;
 
@@ -1765,9 +1816,11 @@ export class CharacterRigAnimator {
   private readonly springPitchVel = new Float32Array(SPRING_NODE_COUNT);
   private readonly springRoll = new Float32Array(SPRING_NODE_COUNT);
   private readonly springRollVel = new Float32Array(SPRING_NODE_COUNT);
+  private readonly activeSecondarySet: Set<HumanoidBoneName>;
 
   constructor(rig: CharacterRig) {
     this.rig = rig;
+    this.activeSecondarySet = new Set<HumanoidBoneName>(CLASS_RIG_PROPORTIONS[rig.classId].secondaryBones);
     this.mixer = new THREE.AnimationMixer(rig.root);
     this.prevHipsY = rig.bones.Hips ? rig.bones.Hips.position.y : 0;
     this.play('Idle', 0.1, true);
@@ -1811,6 +1864,11 @@ export class CharacterRigAnimator {
     this.play(clipName, 0.035, false, THREE.MathUtils.clamp(scale, 0.55, 2.8));
   }
 
+  public setAttackPhase(phase: AttackAnimPhase, progress: number): void {
+    this.attackPhase = phase;
+    this.attackPhaseProgress = THREE.MathUtils.clamp(progress, 0, 1);
+  }
+
   public playEmote(emote: string): void {
     const clipName = `Emote_${emote}`;
     const clip = this.rig.clips[clipName];
@@ -1846,13 +1904,17 @@ export class CharacterRigAnimator {
     damping: number,
     dt: number
   ): void {
-    const pForce = (targetPitch - this.springPitch[idx]) * stiffness - this.springPitchVel[idx] * damping;
-    this.springPitchVel[idx] += pForce * dt;
-    this.springPitch[idx] = THREE.MathUtils.clamp(this.springPitch[idx] + this.springPitchVel[idx] * dt, -1.25, 1.45);
+    const clampedDt = Math.min(0.05, Math.max(0.0001, dt));
+    const subDt = clampedDt * 0.5;
+    for (let s = 0; s < 2; s++) {
+      const pForce = (targetPitch - this.springPitch[idx]) * stiffness - this.springPitchVel[idx] * damping;
+      this.springPitchVel[idx] = THREE.MathUtils.clamp(this.springPitchVel[idx] + pForce * subDt, -18, 18);
+      this.springPitch[idx] = THREE.MathUtils.clamp(this.springPitch[idx] + this.springPitchVel[idx] * subDt, -1.25, 1.45);
 
-    const rForce = (targetRoll - this.springRoll[idx]) * stiffness - this.springRollVel[idx] * damping;
-    this.springRollVel[idx] += rForce * dt;
-    this.springRoll[idx] = THREE.MathUtils.clamp(this.springRoll[idx] + this.springRollVel[idx] * dt, -1.15, 1.15);
+      const rForce = (targetRoll - this.springRoll[idx]) * stiffness - this.springRollVel[idx] * damping;
+      this.springRollVel[idx] = THREE.MathUtils.clamp(this.springRollVel[idx] + rForce * subDt, -18, 18);
+      this.springRoll[idx] = THREE.MathUtils.clamp(this.springRoll[idx] + this.springRollVel[idx] * subDt, -1.15, 1.15);
+    }
   }
 
   public update(deltaSec: number, planarSpeed = 0, isDashing = false, yawDeltaRad = 0): void {
@@ -1869,6 +1931,9 @@ export class CharacterRigAnimator {
 
     if (this.oneShotRemaining > 0) {
       this.oneShotRemaining -= dt;
+    } else if (this.attackPhase !== 'none') {
+      this.attackPhase = 'none';
+      this.attackPhaseProgress = 0;
     }
 
     if (this.oneShotRemaining <= 0 && !this.loopingEmote) {
@@ -1890,28 +1955,89 @@ export class CharacterRigAnimator {
 
     this.mixer.update(dt);
 
-    // Smooth procedural turn banking & inertia lean on Hips
+    // Smooth procedural turn banking, weighted run bounce, idle breathing & attack phase articulation
     const rawSpeedNorm = isDashing ? 1.18 : Math.min(1, planarSpeed / 11.5);
     this.smoothSpeedNorm = THREE.MathUtils.damp(this.smoothSpeedNorm, rawSpeedNorm, 10, dt);
     const turnRate = THREE.MathUtils.clamp(yawDeltaRad / dt, -12, 12);
     const targetBank = -turnRate * 0.022 * (0.35 + this.smoothSpeedNorm * 0.65);
     this.smoothBankZ = THREE.MathUtils.damp(this.smoothBankZ, targetBank, 12, dt);
+    this.smoothTurnYaw = THREE.MathUtils.damp(
+      this.smoothTurnYaw,
+      THREE.MathUtils.clamp(turnRate * 0.032, -0.26, 0.26),
+      12,
+      dt
+    );
 
     const hips = this.rig.bones.Hips;
+    const spine = this.rig.bones.Spine;
+    const chest = this.rig.bones.Chest;
+    const head = this.rig.bones.Head;
+    const upperArmR = this.rig.bones.UpperArm_R;
+    const clavL = this.rig.bones.Clavicle_L;
+    const clavR = this.rig.bones.Clavicle_R;
+
     if (hips) {
+      if (!this.loopingEmote) {
+        if (this.smoothSpeedNorm > 0.15 && !isDashing) {
+          hips.position.y -= Math.abs(Math.sin(this.elapsed * 11.5)) * 0.024 * this.smoothSpeedNorm;
+          if (spine) {
+            spine.rotation.x += 0.075 * this.smoothSpeedNorm;
+            spine.rotation.z += this.smoothBankZ * 0.72;
+          }
+          if (chest) chest.rotation.z += this.smoothBankZ * 0.48;
+          if (head) {
+            head.rotation.z -= this.smoothBankZ * 1.15;
+            head.rotation.y += this.smoothTurnYaw;
+          }
+        } else if (this.smoothSpeedNorm <= 0.15 && this.oneShotRemaining <= 0) {
+          const breath = Math.sin(this.elapsed * 2.35);
+          if (chest) chest.rotation.x -= 0.026 * breath;
+          if (clavL) clavL.rotation.z += 0.022 * breath;
+          if (clavR) clavR.rotation.z -= 0.022 * breath;
+          if (head) head.rotation.x += 0.016 * breath;
+        }
+
+        if (this.attackPhase !== 'none') {
+          const p = this.attackPhaseProgress;
+          if (this.attackPhase === 'windup') {
+            const c = p * p;
+            hips.position.y -= 0.048 * c;
+            if (spine) spine.rotation.y -= 0.22 * c;
+            if (chest) {
+              chest.rotation.y -= 0.28 * c;
+              chest.rotation.x -= 0.12 * c;
+            }
+            if (upperArmR) upperArmR.rotation.x -= 0.24 * c;
+          } else if (this.attackPhase === 'active') {
+            const s = Math.sin(p * Math.PI);
+            hips.position.z += 0.055 * s;
+            if (spine) spine.rotation.y += 0.28 * s;
+            if (chest) {
+              chest.rotation.y += 0.36 * s;
+              chest.rotation.x += 0.18 * s;
+            }
+            if (upperArmR) upperArmR.rotation.x += 0.26 * s;
+          } else if (this.attackPhase === 'recovery') {
+            const r = (1 - p) * (1 - p);
+            if (spine) spine.rotation.y += 0.14 * r;
+            if (chest) chest.rotation.x += 0.09 * r;
+          }
+        }
+
+        hips.rotation.z = Math.abs(this.smoothBankZ) > 0.0005 ? this.smoothBankZ : 0;
+      }
+
       const hipY = hips.position.y;
       const rawHipVelY = THREE.MathUtils.clamp((hipY - this.prevHipsY) / dt, -6, 6);
       this.prevHipsY = hipY;
       this.smoothHipVelY = THREE.MathUtils.damp(this.smoothHipVelY, rawHipVelY, 16, dt);
-      if (!this.loopingEmote) {
-        hips.rotation.z = Math.abs(this.smoothBankZ) > 0.0005 ? this.smoothBankZ : 0;
-      }
     }
 
     this.updateSecondaryBones(dt, this.smoothSpeedNorm, isDashing, turnRate);
   }
 
   private updateSecondaryBones(dt: number, speedNorm: number, isDashing: boolean, turnRate: number): void {
+    if (this.activeSecondarySet.size === 0) return;
     const burstSnap = this.combatPulse * 0.34;
     const freq = 3.2 + speedNorm * 5.2 + this.combatPulse * 4.5;
     const gust = Math.sin(this.elapsed * freq) * (0.045 + speedNorm * 0.105 + this.combatPulse * 0.09);
@@ -1920,40 +2046,44 @@ export class CharacterRigAnimator {
     const swayZ = Math.cos(this.elapsed * 2.4) * (0.03 + speedNorm * 0.065) + this.smoothBankZ * 1.55 + turnRoll;
 
     // 3-tier back cloak damped spring wave
-    this.stepSpring(SN_CLOAK_B1, windPitch, swayZ * 0.55, 88, 12.5, dt);
-    this.stepSpring(SN_CLOAK_B2, this.springPitch[SN_CLOAK_B1] * 0.62 + gust * 1.15, swayZ * 0.72, 64, 10.0, dt);
-    this.stepSpring(SN_CLOAK_B3, this.springPitch[SN_CLOAK_B2] * 0.58 - gust * 0.95, swayZ * 0.85, 48, 8.2, dt);
+    if (this.activeSecondarySet.has('Cloak_B')) {
+      this.stepSpring(SN_CLOAK_B1, windPitch, swayZ * 0.55, 88, 12.5, dt);
+      this.stepSpring(SN_CLOAK_B2, this.springPitch[SN_CLOAK_B1] * 0.62 + gust * 1.15, swayZ * 0.72, 64, 10.0, dt);
+      this.stepSpring(SN_CLOAK_B3, this.springPitch[SN_CLOAK_B2] * 0.58 - gust * 0.95, swayZ * 0.85, 48, 8.2, dt);
 
-    const cloakB1 = this.rig.bones.Cloak_B;
-    const cloakB2 = this.rig.bones.Cloak_B_2;
-    const cloakB3 = this.rig.bones.Cloak_B_3;
-    if (cloakB1) cloakB1.rotation.set(this.springPitch[SN_CLOAK_B1], 0, this.springRoll[SN_CLOAK_B1]);
-    if (cloakB2) cloakB2.rotation.set(this.springPitch[SN_CLOAK_B2], 0, this.springRoll[SN_CLOAK_B2]);
-    if (cloakB3) cloakB3.rotation.set(this.springPitch[SN_CLOAK_B3], 0, this.springRoll[SN_CLOAK_B3]);
+      const cloakB1 = this.rig.bones.Cloak_B;
+      const cloakB2 = this.rig.bones.Cloak_B_2;
+      const cloakB3 = this.rig.bones.Cloak_B_3;
+      if (cloakB1) cloakB1.rotation.set(this.springPitch[SN_CLOAK_B1], 0, this.springRoll[SN_CLOAK_B1]);
+      if (cloakB2) cloakB2.rotation.set(this.springPitch[SN_CLOAK_B2], 0, this.springRoll[SN_CLOAK_B2]);
+      if (cloakB3) cloakB3.rotation.set(this.springPitch[SN_CLOAK_B3], 0, this.springRoll[SN_CLOAK_B3]);
+    }
 
     // 3-tier left/right cloak flares
     const sideFlare = 0.11 + speedNorm * 0.18 + this.combatPulse * 0.12;
-    this.stepSpring(SN_CLOAK_L1, windPitch * 0.85, sideFlare + swayZ, 86, 12.5, dt);
-    this.stepSpring(SN_CLOAK_L2, this.springPitch[SN_CLOAK_L1] * 0.55 + gust * 0.9, sideFlare * 0.45 + swayZ * 0.65, 62, 10.0, dt);
-    this.stepSpring(SN_CLOAK_L3, this.springPitch[SN_CLOAK_L2] * 0.5 - gust * 0.75, sideFlare * 0.25 + swayZ * 0.7, 46, 8.0, dt);
+    if (this.activeSecondarySet.has('Cloak_L')) {
+      this.stepSpring(SN_CLOAK_L1, windPitch * 0.85, sideFlare + swayZ, 86, 12.5, dt);
+      this.stepSpring(SN_CLOAK_L2, this.springPitch[SN_CLOAK_L1] * 0.55 + gust * 0.9, sideFlare * 0.45 + swayZ * 0.65, 62, 10.0, dt);
+      this.stepSpring(SN_CLOAK_L3, this.springPitch[SN_CLOAK_L2] * 0.5 - gust * 0.75, sideFlare * 0.25 + swayZ * 0.7, 46, 8.0, dt);
+      const cloakL1 = this.rig.bones.Cloak_L;
+      const cloakL2 = this.rig.bones.Cloak_L_2;
+      const cloakL3 = this.rig.bones.Cloak_L_3;
+      if (cloakL1) cloakL1.rotation.set(this.springPitch[SN_CLOAK_L1], 0, this.springRoll[SN_CLOAK_L1]);
+      if (cloakL2) cloakL2.rotation.set(this.springPitch[SN_CLOAK_L2], 0, this.springRoll[SN_CLOAK_L2]);
+      if (cloakL3) cloakL3.rotation.set(this.springPitch[SN_CLOAK_L3], 0, this.springRoll[SN_CLOAK_L3]);
+    }
 
-    this.stepSpring(SN_CLOAK_R1, windPitch * 0.85, -sideFlare + swayZ, 86, 12.5, dt);
-    this.stepSpring(SN_CLOAK_R2, this.springPitch[SN_CLOAK_R1] * 0.55 + gust * 0.9, -sideFlare * 0.45 + swayZ * 0.65, 62, 10.0, dt);
-    this.stepSpring(SN_CLOAK_R3, this.springPitch[SN_CLOAK_R2] * 0.5 - gust * 0.75, -sideFlare * 0.25 + swayZ * 0.7, 46, 8.0, dt);
-
-    const cloakL1 = this.rig.bones.Cloak_L;
-    const cloakL2 = this.rig.bones.Cloak_L_2;
-    const cloakL3 = this.rig.bones.Cloak_L_3;
-    if (cloakL1) cloakL1.rotation.set(this.springPitch[SN_CLOAK_L1], 0, this.springRoll[SN_CLOAK_L1]);
-    if (cloakL2) cloakL2.rotation.set(this.springPitch[SN_CLOAK_L2], 0, this.springRoll[SN_CLOAK_L2]);
-    if (cloakL3) cloakL3.rotation.set(this.springPitch[SN_CLOAK_L3], 0, this.springRoll[SN_CLOAK_L3]);
-
-    const cloakR1 = this.rig.bones.Cloak_R;
-    const cloakR2 = this.rig.bones.Cloak_R_2;
-    const cloakR3 = this.rig.bones.Cloak_R_3;
-    if (cloakR1) cloakR1.rotation.set(this.springPitch[SN_CLOAK_R1], 0, this.springRoll[SN_CLOAK_R1]);
-    if (cloakR2) cloakR2.rotation.set(this.springPitch[SN_CLOAK_R2], 0, this.springRoll[SN_CLOAK_R2]);
-    if (cloakR3) cloakR3.rotation.set(this.springPitch[SN_CLOAK_R3], 0, this.springRoll[SN_CLOAK_R3]);
+    if (this.activeSecondarySet.has('Cloak_R')) {
+      this.stepSpring(SN_CLOAK_R1, windPitch * 0.85, -sideFlare + swayZ, 86, 12.5, dt);
+      this.stepSpring(SN_CLOAK_R2, this.springPitch[SN_CLOAK_R1] * 0.55 + gust * 0.9, -sideFlare * 0.45 + swayZ * 0.65, 62, 10.0, dt);
+      this.stepSpring(SN_CLOAK_R3, this.springPitch[SN_CLOAK_R2] * 0.5 - gust * 0.75, -sideFlare * 0.25 + swayZ * 0.7, 46, 8.0, dt);
+      const cloakR1 = this.rig.bones.Cloak_R;
+      const cloakR2 = this.rig.bones.Cloak_R_2;
+      const cloakR3 = this.rig.bones.Cloak_R_3;
+      if (cloakR1) cloakR1.rotation.set(this.springPitch[SN_CLOAK_R1], 0, this.springRoll[SN_CLOAK_R1]);
+      if (cloakR2) cloakR2.rotation.set(this.springPitch[SN_CLOAK_R2], 0, this.springRoll[SN_CLOAK_R2]);
+      if (cloakR3) cloakR3.rotation.set(this.springPitch[SN_CLOAK_R3], 0, this.springRoll[SN_CLOAK_R3]);
+    }
 
     // 2-tier skirt & trench-coat spring chains with thigh clearance
     const thighL = this.rig.bones.Thigh_L;
@@ -1962,63 +2092,73 @@ export class CharacterRigAnimator {
     const legLiftR = thighR ? Math.max(0, -thighR.rotation.x) : 0;
     const maxLegLift = Math.max(legLiftL, legLiftR);
 
-    this.stepSpring(SN_SKIRT_B1, windPitch * 0.65, swayZ * 0.35, 96, 13.5, dt);
-    this.stepSpring(SN_SKIRT_B2, this.springPitch[SN_SKIRT_B1] * 0.52 + gust * 0.75, swayZ * 0.45, 70, 10.8, dt);
-
-    this.stepSpring(SN_SKIRT_L1, windPitch * 0.35 - legLiftL * 0.25, 0.08 + speedNorm * 0.12 + legLiftL * 0.28 + swayZ * 0.3, 102, 14.0, dt);
-    this.stepSpring(SN_SKIRT_L2, this.springPitch[SN_SKIRT_L1] * 0.48, 0.05 + legLiftL * 0.16 + swayZ * 0.35, 72, 11.0, dt);
-
-    this.stepSpring(SN_SKIRT_R1, windPitch * 0.35 - legLiftR * 0.25, -0.08 - speedNorm * 0.12 - legLiftR * 0.28 + swayZ * 0.3, 102, 14.0, dt);
-    this.stepSpring(SN_SKIRT_R2, this.springPitch[SN_SKIRT_R1] * 0.48, -0.05 - legLiftR * 0.16 + swayZ * 0.35, 72, 11.0, dt);
-
-    this.stepSpring(SN_SKIRT_F1, -maxLegLift * 0.62 - speedNorm * 0.08, swayZ * 0.2, 110, 14.5, dt);
-    this.stepSpring(SN_SKIRT_F2, -maxLegLift * 0.35 + gust * 0.5, swayZ * 0.3, 76, 11.0, dt);
-
-    const skirtB1 = this.rig.bones.Skirt_B;
-    const skirtB2 = this.rig.bones.Skirt_B_2;
-    if (skirtB1) skirtB1.rotation.set(this.springPitch[SN_SKIRT_B1], 0, this.springRoll[SN_SKIRT_B1]);
-    if (skirtB2) skirtB2.rotation.set(this.springPitch[SN_SKIRT_B2], 0, this.springRoll[SN_SKIRT_B2]);
-
-    const skirtL1 = this.rig.bones.Skirt_L;
-    const skirtL2 = this.rig.bones.Skirt_L_2;
-    if (skirtL1) skirtL1.rotation.set(this.springPitch[SN_SKIRT_L1], 0, this.springRoll[SN_SKIRT_L1]);
-    if (skirtL2) skirtL2.rotation.set(this.springPitch[SN_SKIRT_L2], 0, this.springRoll[SN_SKIRT_L2]);
-
-    const skirtR1 = this.rig.bones.Skirt_R;
-    const skirtR2 = this.rig.bones.Skirt_R_2;
-    if (skirtR1) skirtR1.rotation.set(this.springPitch[SN_SKIRT_R1], 0, this.springRoll[SN_SKIRT_R1]);
-    if (skirtR2) skirtR2.rotation.set(this.springPitch[SN_SKIRT_R2], 0, this.springRoll[SN_SKIRT_R2]);
-
-    const skirtF1 = this.rig.bones.Skirt_F;
-    const skirtF2 = this.rig.bones.Skirt_F_2;
-    if (skirtF1) skirtF1.rotation.set(this.springPitch[SN_SKIRT_F1], 0, this.springRoll[SN_SKIRT_F1]);
-    if (skirtF2) skirtF2.rotation.set(this.springPitch[SN_SKIRT_F2], 0, this.springRoll[SN_SKIRT_F2]);
-
-    // 2-tier rear hair / ribbon / mane spring chain
-    const hairTargetPitch = speedNorm * 0.34 + burstSnap * 0.72 + gust * 0.85 - Math.min(0.28, Math.max(-0.28, this.smoothHipVelY * 0.09));
-    this.stepSpring(SN_HAIR_1, hairTargetPitch, swayZ * 0.55, 115, 13.5, dt);
-    this.stepSpring(SN_HAIR_2, this.springPitch[SN_HAIR_1] * 0.65 - gust * 0.65, swayZ * 0.75, 78, 10.5, dt);
-
-    const hair1 = this.rig.bones.Hair_B_1;
-    const hair2 = this.rig.bones.Hair_B_2;
-    if (hair1) hair1.rotation.set(this.springPitch[SN_HAIR_1], 0, this.springRoll[SN_HAIR_1]);
-    if (hair2) hair2.rotation.set(this.springPitch[SN_HAIR_2], 0, this.springRoll[SN_HAIR_2]);
-
-    const backMount = this.rig.bones.Back_Mount;
-    if (backMount) {
-      const baseM = this.rig.restPositions.Back_Mount;
-      const packBounce = (isDashing ? 1 : speedNorm) * Math.abs(Math.sin(this.elapsed * freq * 0.5)) * 0.036;
-      backMount.position.set(baseM.x, baseM.y + packBounce, baseM.z);
-      backMount.rotation.set(-speedNorm * 0.09 + swayZ * 0.28, 0, swayZ * 0.38);
+    if (this.activeSecondarySet.has('Skirt_B')) {
+      this.stepSpring(SN_SKIRT_B1, windPitch * 0.65, swayZ * 0.35, 96, 13.5, dt);
+      this.stepSpring(SN_SKIRT_B2, this.springPitch[SN_SKIRT_B1] * 0.52 + gust * 0.75, swayZ * 0.45, 70, 10.8, dt);
+      const skirtB1 = this.rig.bones.Skirt_B;
+      const skirtB2 = this.rig.bones.Skirt_B_2;
+      if (skirtB1) skirtB1.rotation.set(this.springPitch[SN_SKIRT_B1], 0, this.springRoll[SN_SKIRT_B1]);
+      if (skirtB2) skirtB2.rotation.set(this.springPitch[SN_SKIRT_B2], 0, this.springRoll[SN_SKIRT_B2]);
     }
 
-    const crystal = this.rig.bones.Staff_Crystal;
-    if (crystal) {
-      const baseP = this.rig.restPositions.Staff_Crystal;
-      const orbAmp = 0.045 + this.combatPulse * 0.06;
-      crystal.position.set(baseP.x, baseP.y + Math.sin(this.elapsed * 3.8) * orbAmp, baseP.z);
-      const spinSpeed = 2.3 + this.combatPulse * 6.5;
-      crystal.rotation.set(Math.sin(this.elapsed * 1.9) * 0.16, this.elapsed * spinSpeed, Math.cos(this.elapsed * 1.6) * 0.12);
+    if (this.activeSecondarySet.has('Skirt_L')) {
+      this.stepSpring(SN_SKIRT_L1, windPitch * 0.35 - legLiftL * 0.25, 0.08 + speedNorm * 0.12 + legLiftL * 0.28 + swayZ * 0.3, 102, 14.0, dt);
+      this.stepSpring(SN_SKIRT_L2, this.springPitch[SN_SKIRT_L1] * 0.48, 0.05 + legLiftL * 0.16 + swayZ * 0.35, 72, 11.0, dt);
+      const skirtL1 = this.rig.bones.Skirt_L;
+      const skirtL2 = this.rig.bones.Skirt_L_2;
+      if (skirtL1) skirtL1.rotation.set(this.springPitch[SN_SKIRT_L1], 0, this.springRoll[SN_SKIRT_L1]);
+      if (skirtL2) skirtL2.rotation.set(this.springPitch[SN_SKIRT_L2], 0, this.springRoll[SN_SKIRT_L2]);
+    }
+
+    if (this.activeSecondarySet.has('Skirt_R')) {
+      this.stepSpring(SN_SKIRT_R1, windPitch * 0.35 - legLiftR * 0.25, -0.08 - speedNorm * 0.12 - legLiftR * 0.28 + swayZ * 0.3, 102, 14.0, dt);
+      this.stepSpring(SN_SKIRT_R2, this.springPitch[SN_SKIRT_R1] * 0.48, -0.05 - legLiftR * 0.16 + swayZ * 0.35, 72, 11.0, dt);
+      const skirtR1 = this.rig.bones.Skirt_R;
+      const skirtR2 = this.rig.bones.Skirt_R_2;
+      if (skirtR1) skirtR1.rotation.set(this.springPitch[SN_SKIRT_R1], 0, this.springRoll[SN_SKIRT_R1]);
+      if (skirtR2) skirtR2.rotation.set(this.springPitch[SN_SKIRT_R2], 0, this.springRoll[SN_SKIRT_R2]);
+    }
+
+    if (this.activeSecondarySet.has('Skirt_F')) {
+      this.stepSpring(SN_SKIRT_F1, -maxLegLift * 0.62 - speedNorm * 0.08, swayZ * 0.2, 110, 14.5, dt);
+      this.stepSpring(SN_SKIRT_F2, -maxLegLift * 0.35 + gust * 0.5, swayZ * 0.3, 76, 11.0, dt);
+      const skirtF1 = this.rig.bones.Skirt_F;
+      const skirtF2 = this.rig.bones.Skirt_F_2;
+      if (skirtF1) skirtF1.rotation.set(this.springPitch[SN_SKIRT_F1], 0, this.springRoll[SN_SKIRT_F1]);
+      if (skirtF2) skirtF2.rotation.set(this.springPitch[SN_SKIRT_F2], 0, this.springRoll[SN_SKIRT_F2]);
+    }
+
+    // 2-tier rear hair / ribbon / mane spring chain
+    if (this.activeSecondarySet.has('Hair_B_1')) {
+      const hairTargetPitch = speedNorm * 0.34 + burstSnap * 0.72 + gust * 0.85 - Math.min(0.28, Math.max(-0.28, this.smoothHipVelY * 0.09));
+      this.stepSpring(SN_HAIR_1, hairTargetPitch, swayZ * 0.55, 115, 13.5, dt);
+      this.stepSpring(SN_HAIR_2, this.springPitch[SN_HAIR_1] * 0.65 - gust * 0.65, swayZ * 0.75, 78, 10.5, dt);
+
+      const hair1 = this.rig.bones.Hair_B_1;
+      const hair2 = this.rig.bones.Hair_B_2;
+      if (hair1) hair1.rotation.set(this.springPitch[SN_HAIR_1], 0, this.springRoll[SN_HAIR_1]);
+      if (hair2) hair2.rotation.set(this.springPitch[SN_HAIR_2], 0, this.springRoll[SN_HAIR_2]);
+    }
+
+    if (this.activeSecondarySet.has('Back_Mount')) {
+      const backMount = this.rig.bones.Back_Mount;
+      if (backMount) {
+        const baseM = this.rig.restPositions.Back_Mount;
+        const packBounce = (isDashing ? 1 : speedNorm) * Math.abs(Math.sin(this.elapsed * freq * 0.5)) * 0.036;
+        backMount.position.set(baseM.x, baseM.y + packBounce, baseM.z);
+        backMount.rotation.set(-speedNorm * 0.09 + swayZ * 0.28, 0, swayZ * 0.38);
+      }
+    }
+
+    if (this.activeSecondarySet.has('Staff_Crystal')) {
+      const crystal = this.rig.bones.Staff_Crystal;
+      if (crystal) {
+        const baseP = this.rig.restPositions.Staff_Crystal;
+        const orbAmp = 0.045 + this.combatPulse * 0.06;
+        crystal.position.set(baseP.x, baseP.y + Math.sin(this.elapsed * 3.8) * orbAmp, baseP.z);
+        const spinSpeed = 2.3 + this.combatPulse * 6.5;
+        crystal.rotation.set(Math.sin(this.elapsed * 1.9) * 0.16, this.elapsed * spinSpeed, Math.cos(this.elapsed * 1.6) * 0.12);
+      }
     }
   }
 }

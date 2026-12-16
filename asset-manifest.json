@@ -273,6 +273,40 @@
       }
     },
     {
+      "id": "procedural-geometry-craft",
+      "role": "3D procedural beveled architectural stonework, tiled roofs, layered foliage canopies, and grass tufts",
+      "path": "src/game/geometryCraft.ts",
+      "status": "approved",
+      "technical": {
+        "dimensions": "procedural-3d",
+        "alpha": false,
+        "anchor": "base-center",
+        "frames": 1,
+        "filtering": "vertex-color-gradient"
+      },
+      "visual_locks": [
+        "palette",
+        "silhouette",
+        "beveled-architecture",
+        "top-to-bottom-foliage-gradient"
+      ],
+      "source": {
+        "kind": "procedural-code",
+        "url_or_tool": "Three.js r187 BufferGeometry + BufferGeometryUtils",
+        "creator": "technical-artist",
+        "created_at": "2026-12-15",
+        "license": "project-proprietary",
+        "attribution": "",
+        "prompt_or_source_record": "Procedural beveled geometry builders and static matrix freezer in src/game/geometryCraft.ts"
+      },
+      "verification": {
+        "native_scale_reviewed": true,
+        "in_engine_reviewed": true,
+        "technical_checks_passed": true,
+        "approved_by": "art-director"
+      }
+    },
+    {
       "id": "telegraph-slam-ring",
       "role": "boss ground telegraph decal — circular shockwave warning ring",
       "path": "src/assets/vfx/telegraph_slam_ring.png",

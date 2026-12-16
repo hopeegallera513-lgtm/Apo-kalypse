@@ -372,7 +372,7 @@ export class WorldChunkManager {
     }
   }
 
-  public updateStreaming(focusX: number, focusZ: number, aspect: number): void {
+  public updateStreaming(focusX: number, focusZ: number, aspect: number): boolean {
     this.lastFocusX = focusX;
     this.lastFocusZ = focusZ;
     this.lastAspect = Math.max(0.5, Math.min(3.2, Number.isFinite(aspect) ? aspect : 16 / 9));
@@ -591,6 +591,7 @@ export class WorldChunkManager {
     if (changed) {
       this.rebuildActiveCaches();
     }
+    return changed;
   }
 
   private rebuildActiveCaches(): void {

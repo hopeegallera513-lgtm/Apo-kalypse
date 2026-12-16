@@ -1653,8 +1653,8 @@ export function loadSavedProfile(): SavedProfile {
     currentWave: 1,
     shakeStrength: 1,
     reducedMotion: false,
-    bloomStrength: 0,
-    bloomRadius: 2.0,
+    bloomStrength: 0.85,
+    bloomRadius: 1.2,
     safeZoneThirdPerson: true,
   };
   if (typeof window === 'undefined') return fallback;
@@ -1677,8 +1677,8 @@ export function loadSavedProfile(): SavedProfile {
       currentWave,
       shakeStrength: typeof parsed.shakeStrength === 'number' ? Math.max(0, Math.min(1, parsed.shakeStrength)) : 1,
       reducedMotion: Boolean(parsed.reducedMotion),
-      bloomStrength: typeof parsed.bloomStrength === 'number' ? Math.max(0, Math.min(2, parsed.bloomStrength)) : 0,
-      bloomRadius: typeof parsed.bloomRadius === 'number' ? Math.max(0.1, Math.min(2, parsed.bloomRadius)) : 2.0,
+      bloomStrength: typeof parsed.bloomStrength === 'number' ? Math.max(0, Math.min(2, parsed.bloomStrength)) : 0.85,
+      bloomRadius: typeof parsed.bloomRadius === 'number' ? Math.max(0.1, Math.min(2, parsed.bloomRadius)) : 1.2,
       safeZoneThirdPerson: typeof parsed.safeZoneThirdPerson === 'boolean' ? parsed.safeZoneThirdPerson : true,
     };
   } catch {
@@ -1711,8 +1711,8 @@ export function resetSavedProfile(): SavedProfile {
     currentWave: 1,
     shakeStrength: 1,
     reducedMotion: false,
-    bloomStrength: 0,
-    bloomRadius: 2.0,
+    bloomStrength: 0.85,
+    bloomRadius: 1.2,
     safeZoneThirdPerson: true,
   };
 }

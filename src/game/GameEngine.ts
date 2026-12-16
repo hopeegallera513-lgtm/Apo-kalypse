@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
@@ -91,7 +90,14 @@ import {
   ZombieTemplateSet,
   ZombieThreatIndicators,
 } from './entities';
-import { CLASS_FX_PALETTE, CombatEntityPools, FxKind, FxPool, FxSpawnOptions } from './fxPool';
+import {
+  CLASS_FX_PALETTE,
+  CombatEntityPools,
+  FxKind,
+  FxPool,
+  FxSpawnOptions,
+  TaperedRibbonTrail,
+} from './fxPool';
 import {
   colorizeGeometry,
   createMaterialPalette,
@@ -100,6 +106,7 @@ import {
   ResourceRegistry,
 } from './materials';
 import {
+  createDioramaTiltShiftShader,
   createEnergySphereShaderMaterial,
   createRollingMistOverlayShader,
   createStaminaCurveShaderMaterial,
@@ -150,8 +157,10 @@ import { buildKidapawanWorld, WorldBuildResult } from './worldBuilder';
 import {
   applyRealisticSceneVisuals,
   configureRealisticRendererAndLighting,
+  createOutdoorDioramaEnvironment,
   REALISTIC_VISUAL_CONFIG,
   RealisticVisualsController,
+  updateShadowQualityForTier,
 } from './realisticVisuals';
 import { RemotePlayerManager } from './remotePlayers';
 import {
@@ -302,8 +311,6 @@ const _sunDirVec = new THREE.Vector3(
 const _sunRightVec = new THREE.Vector3(0, 1, 0).cross(_sunDirVec).normalize();
 const _sunUpVec = new THREE.Vector3().crossVectors(_sunDirVec, _sunRightVec).normalize();
 const _shadowSnapVec = new THREE.Vector3();
-const _shadowTexelSize =
-  (REALISTIC_VISUAL_CONFIG.shadowFrustumHalf * 2) / REALISTIC_VISUAL_CONFIG.shadowMapSize;
 
 // Pre-allocated Zone Atmosphere Color Presets (Mystical Magical Plaza vs. Apocalyptic Monster-Overrun Combat Zone)
 const _parkFogColor = new THREE.Color(0xdbeafe);
@@ -315,7 +322,7 @@ const _parkHemiGround = new THREE.Color(REALISTIC_VISUAL_CONFIG.hemiGroundColor)
 const _battleHemiGround = new THREE.Color(0x1b1311);
 const _parkKeyColor = new THREE.Color(REALISTIC_VISUAL_CONFIG.sunColor);
 const _battleKeyColor = new THREE.Color(0xdc8856);
-const _parkRimColor = new THREE.Color(0xc084fc);
+const _parkRimColor = new THREE.Color(0xb8e2f8);
 const _battleRimColor = new THREE.Color(0xf97316);
 const _parkMistColor = new THREE.Color(0xdcf0f4);
 const _parkMistShadow = new THREE.Color(0x9bc4cf);
@@ -327,6 +334,7 @@ const _pvpMistColor = new THREE.Color(0xe4f3fc);
 const _pvpMistShadow = new THREE.Color(0xa6cfe8);
 const _pvpMistHigh = new THREE.Color(0xffffff);
 
+import { CHARACTER_MOVESETS } from './characterMovesets';
 import {
   advanceComboChain,
   ATTACK_CHAINS,
@@ -458,8 +466,11 @@ export class KidapawanGameEngine {
   private charBloomPass!: LayerBloomPass;
   private fxBloomPass!: LayerBloomPass;
   private mistOverlayPass: ShaderPass | null = null;
+  private tiltShiftPass: ShaderPass | null = null;
   private bloomSharedTarget!: THREE.WebGLRenderTarget;
   private outputPass!: OutputPass;
+  private shadowTexelSize =
+    (REALISTIC_VISUAL_CONFIG.shadowFrustumHalf * 2) / REALISTIC_VISUAL_CONFIG.shadowMapSize;
   private lastChunkFocusX = PLAZA_SPAWN_X;
   private lastChunkFocusZ = PLAZA_SPAWN_Z;
   private currentMistStrength = 0;
@@ -493,6 +504,10 @@ export class KidapawanGameEngine {
   private afterimages!: DashAfterimagePool;
   private threatIndicators!: ZombieThreatIndicators;
   private fxPool!: FxPool;
+  private weaponRibbonTrail!: TaperedRibbonTrail;
+  private dashRibbonTrail!: TaperedRibbonTrail;
+  private readonly ribbonBaseScratch = new THREE.Vector3();
+  private readonly ribbonTipScratch = new THREE.Vector3();
   private entityPools!: CombatEntityPools;
   private remotePlayers!: RemotePlayerManager;
   private pickRaycaster = new THREE.Raycaster();
@@ -573,10 +588,8 @@ export class KidapawanGameEngine {
   private keys: Record<string, boolean> = {};
   private joyVec = { x: 0, y: 0 };
   private moveDir = new THREE.Vector3(0, 0, 1);
-  private attackBuffered = false;
   private attackHeld = false;
   private attackChargeTimer = 0;
-  private dashBuffered = false;
   private readonly inputBuffer = new InputBuffer(150);
   private lockedTargetId: number | null = null;
   private hardLockedTargetId: number | null = null;
@@ -617,6 +630,16 @@ export class KidapawanGameEngine {
   private chainIdx = 0;
   private chainTimer = 0;
   private curStep: AttackStep | null = null;
+  private activeAttackState: {
+    step: AttackStep;
+    stepIndex: number;
+    isCounterStrike: boolean;
+    windupSec: number;
+    activeSec: number;
+    recoverySec: number;
+    elapsedSec: number;
+    impactFired: boolean;
+  } | null = null;
   private statuses = new Map<ZombieEntity, ZombieStatus>();
   private skillCd = 0;
   private energy = 0; // 0..100
@@ -907,7 +930,7 @@ export class KidapawanGameEngine {
         this.container.clientHeight || window.innerHeight
       );
       this.renderer.shadowMap.enabled = useShadows;
-      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      this.renderer.shadowMap.type = THREE.PCFShadowMap;
       this.renderer.domElement.style.display = 'block';
       this.renderer.domElement.style.width = '100%';
       this.renderer.domElement.style.height = '100%';
@@ -915,14 +938,10 @@ export class KidapawanGameEngine {
       this.container.appendChild(this.renderer.domElement);
       this.timer.connect(document);
 
-      // Soft Daylight Environment Map for subtle sheen on water, bronze & weapons without harsh studio glare
-      const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
-      const roomEnv = new RoomEnvironment();
-      this.envRenderTarget = pmremGenerator.fromScene(roomEnv, 0.06);
+      // Golden-hour outdoor sky/ground environment map for warm specular sheen on water, bronze & weapons
+      this.envRenderTarget = createOutdoorDioramaEnvironment(this.renderer);
       this.scene.environment = this.envRenderTarget.texture;
-      this.scene.environmentIntensity = 0.34;
-      roomEnv.dispose();
-      pmremGenerator.dispose();
+      this.scene.environmentIntensity = 0.42;
 
       Object.assign(window, {
         renderer: this.renderer,
@@ -1090,15 +1109,15 @@ export class KidapawanGameEngine {
         this.bloomSharedTarget,
         true
       );
-      this.charBloomPass.enabled = false;
+      this.charBloomPass.setUserEnabled(false);
       this.composer.addPass(this.charBloomPass);
 
-      // Attack FX, Projectiles, Drops & Crystals Bloom: strength 0.5, radius 0.60, threshold 1.0
+      // Attack FX, Fountain Jets, Portals, Drops & Crystals Bloom: strength 0.42, radius 0.55, threshold 0.90
       this.fxBloomPass = new LayerBloomPass(
         new THREE.Vector2(width * composerDpr, height * composerDpr),
-        0.5,
-        0.60,
-        1.0,
+        0.42,
+        0.55,
+        0.90,
         RENDER_LAYERS.ATTACK_FX,
         this.scene,
         this.camera,
@@ -1109,6 +1128,14 @@ export class KidapawanGameEngine {
       // Rolling mist cloud ring masking unloaded areas outside the 0.7x streamed window
       this.mistOverlayPass = new ShaderPass(createRollingMistOverlayShader());
       this.composer.addPass(this.mistOverlayPass);
+
+      // Lightweight diorama tilt-shift & depth framing pass
+      this.tiltShiftPass = new ShaderPass(createDioramaTiltShiftShader());
+      (this.tiltShiftPass.uniforms.uResolution.value as THREE.Vector2).set(
+        width * composerDpr,
+        height * composerDpr
+      );
+      this.composer.addPass(this.tiltShiftPass);
 
       // OutputPass handles sRGB output and ACES tone mapping
       this.outputPass = new OutputPass();
@@ -1300,6 +1327,8 @@ export class KidapawanGameEngine {
       this.afterimages = new DashAfterimagePool(this.scene, this.registry);
       this.threatIndicators = new ZombieThreatIndicators(this.scene, this.registry);
       this.fxPool = new FxPool(this.scene, this.registry);
+      this.weaponRibbonTrail = new TaperedRibbonTrail(this.scene, this.registry, 20, 0x38bdf8, 0xfef9c3);
+      this.dashRibbonTrail = new TaperedRibbonTrail(this.scene, this.registry, 16, 0x38bdf8, 0xe0f2fe);
       this.entityPools = new CombatEntityPools(
         this.scene,
         this.zombieTemplates,
@@ -1317,11 +1346,14 @@ export class KidapawanGameEngine {
       this.applyAtmosphereVisuals(0);
       if (useShadows) {
         this.worldCtrl.setActiveZone('combat_zone', COMBAT_SPAWN_POS.x, COMBAT_SPAWN_POS.z, aspect);
+        this.realisticVisuals?.applyToSubtree(this.scene);
         this.renderer.compile(this.scene, this.camera);
         this.worldCtrl.setActiveZone('park_lobby', PLAZA_SPAWN_X, PLAZA_SPAWN_Z, aspect);
+        this.realisticVisuals?.applyToSubtree(this.scene);
         this.renderer.compile(this.scene, this.camera);
       } else {
         this.worldCtrl.setActiveZone('park_lobby', PLAZA_SPAWN_X, PLAZA_SPAWN_Z, aspect);
+        this.realisticVisuals?.applyToSubtree(this.scene);
       }
       this.lastChunkFocusX = PLAZA_SPAWN_X;
       this.lastChunkFocusZ = PLAZA_SPAWN_Z;
@@ -1375,6 +1407,12 @@ export class KidapawanGameEngine {
     }
   }
 
+  private updateWorldStreaming(focusX: number, focusZ: number, aspect: number): void {
+    if (this.worldCtrl?.updateStreaming(focusX, focusZ, aspect)) {
+      this.realisticVisuals?.applyToSubtree(this.scene);
+    }
+  }
+
   private handleResize(): void {
     if (this.disposed || !this.renderer) return;
     const width = Math.max(1, this.container.clientWidth || window.innerWidth);
@@ -1396,13 +1434,14 @@ export class KidapawanGameEngine {
     if (this.composer) {
       this.composer.setPixelRatio(dpr);
       this.composer.setSize(width, height);
-      this.bloomSharedTarget?.setSize(
-        Math.max(16, Math.round((width * dpr) / 2)),
-        Math.max(16, Math.round((height * dpr) / 2))
+      this.fxBloomPass?.updateSharedTargetSize(width * dpr, height * dpr);
+      (this.tiltShiftPass?.uniforms.uResolution.value as THREE.Vector2 | undefined)?.set(
+        width * dpr,
+        height * dpr
       );
     }
     this.worldCtrl?.setPixelRatio(this.renderer.getPixelRatio());
-    this.worldCtrl?.updateStreaming(this.lastChunkFocusX, this.lastChunkFocusZ, aspect);
+    this.updateWorldStreaming(this.lastChunkFocusX, this.lastChunkFocusZ, aspect);
     if (this.scene && this.camera && !this.contextLost) {
       const gl = this.renderer.getContext();
       if (!gl.isContextLost()) {
@@ -1461,20 +1500,20 @@ export class KidapawanGameEngine {
         return;
       }
       if (e.code === 'KeyE') {
-        this.castSkill();
+        this.bufferInput('skill1');
         return;
       }
       if (e.code === 'KeyQ') {
-        this.castBurst();
+        this.bufferInput('ultimate');
         return;
       }
       if (e.code === 'Space' || e.code === 'KeyJ') {
         e.preventDefault();
-        this.attackBuffered = true;
+        this.bufferInput('attack');
         this.attackHeld = true;
       }
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyK') {
-        this.dashBuffered = true;
+        this.bufferInput('dodge');
       }
     }
   }
@@ -1632,8 +1671,6 @@ export class KidapawanGameEngine {
     if (this.fountainFocus === focused) return;
     this.fountainFocus = focused;
     this.attackHeld = false;
-    this.attackBuffered = false;
-    this.dashBuffered = false;
     this.inputBuffer.clear();
     this.joyVec.x = 0;
     this.joyVec.y = 0;
@@ -1656,7 +1693,7 @@ export class KidapawanGameEngine {
         const viewAspect = this.camera.right / Math.max(0.01, this.camera.top);
         this.lastChunkFocusX = 0;
         this.lastChunkFocusZ = 0;
-        this.worldCtrl.updateStreaming(0, 0, viewAspect);
+        this.updateWorldStreaming(0, 0, viewAspect);
       }
 
       if (this.reducedMotion) {
@@ -1675,7 +1712,7 @@ export class KidapawanGameEngine {
         const viewAspect = this.camera.right / Math.max(0.01, this.camera.top);
         this.lastChunkFocusX = this.preFountainPos.x;
         this.lastChunkFocusZ = this.preFountainPos.z;
-        this.worldCtrl.updateStreaming(this.preFountainPos.x, this.preFountainPos.z, viewAspect);
+        this.updateWorldStreaming(this.preFountainPos.x, this.preFountainPos.z, viewAspect);
       }
     }
   }
@@ -1750,7 +1787,7 @@ export class KidapawanGameEngine {
     }
 
     if (!moved && e.pointerType === 'mouse' && e.button === 0 && this.phase === 'playing') {
-      this.attackBuffered = true;
+      this.bufferInput('attack');
       this.attackHeld = true;
     }
     if (e.pointerType === 'mouse' && e.button === 0) {
@@ -1884,13 +1921,11 @@ export class KidapawanGameEngine {
   }
 
   public triggerSkill(): void {
-    this.sound.unlock();
-    if (this.phase === 'playing') this.castSkill();
+    this.bufferInput('skill1');
   }
 
   public triggerBurst(): void {
-    this.sound.unlock();
-    if (this.phase === 'playing') this.castBurst();
+    this.bufferInput('ultimate');
   }
 
   public triggerInteract(): void {
@@ -2110,7 +2145,7 @@ export class KidapawanGameEngine {
       this.lastChunkFocusX = me.x;
       this.lastChunkFocusZ = me.z;
       const viewAspect = this.camera ? this.camera.right / Math.max(0.01, this.camera.top) : 16 / 9;
-      this.worldCtrl.updateStreaming(me.x, me.z, viewAspect);
+      this.updateWorldStreaming(me.x, me.z, viewAspect);
     }
     if (opp) {
       this.remotePlayers?.clearAll();
@@ -2211,7 +2246,7 @@ export class KidapawanGameEngine {
     this.activeZone = zone;
     const inPlaza = zone === 'park_lobby';
     if (this.charBloomPass) {
-      this.charBloomPass.enabled = !inPlaza;
+      this.charBloomPass.setUserEnabled(!inPlaza);
     }
     this.palette.characterUniforms.uSelfIllum.value = inPlaza ? 0.0 : 1.0;
     this.playerRig.setGlowEnabled(!inPlaza);
@@ -2225,6 +2260,7 @@ export class KidapawanGameEngine {
     this.lastChunkFocusX = spawnX;
     this.lastChunkFocusZ = spawnZ;
     this.worldCtrl.setActiveZone(zone, spawnX, spawnZ, viewAspect);
+    this.realisticVisuals?.applyToSubtree(this.scene);
     this.scene.background =
       zone === 'pvp_arena'
         ? this.pvpSkyTex
@@ -2255,6 +2291,12 @@ export class KidapawanGameEngine {
     }
     this.cameraController.setTarget(spawnX, spawnY, spawnZ);
     _lookAheadCur.set(0, 0, 0);
+    this.activeAttackState = null;
+    this.playerState.slashTimer = 0;
+    this.playerRig.slashMesh.visible = false;
+    this.playerRig.setAttackPhase('none', 0);
+    this.inputBuffer.clear();
+    this.clearFx();
     this.portalAutoCooldown = 1.6;
     this.worldCtrl.setBeaconPositions(
       zone === 'combat_zone' && this.activeBounty && !this.activeBounty.completed
@@ -2369,17 +2411,14 @@ export class KidapawanGameEngine {
   }
 
   public triggerAttack(): void {
-    this.sound.unlock();
-    if (this.phase === 'playing') {
-      this.attackBuffered = true;
-    }
+    this.bufferInput('attack');
   }
 
   public setAttackHeld(held: boolean): void {
     this.sound.unlock();
     this.attackHeld = held;
     if (held && this.phase === 'playing') {
-      this.attackBuffered = true;
+      this.bufferInput('attack');
     }
   }
 
@@ -2446,15 +2485,15 @@ export class KidapawanGameEngine {
     if (typeof settings.safeZoneThirdPerson === 'boolean') {
       this.setSafeZoneThirdPerson(settings.safeZoneThirdPerson);
     }
-    const bStr = typeof settings.bloomStrength === 'number' ? Math.max(0, Math.min(2, settings.bloomStrength)) : 0;
-    const bRad = typeof settings.bloomRadius === 'number' ? Math.max(0.1, Math.min(2, settings.bloomRadius)) : 2.0;
+    const bStr = typeof settings.bloomStrength === 'number' ? Math.max(0, Math.min(2, settings.bloomStrength)) : 0.85;
+    const bRad = typeof settings.bloomRadius === 'number' ? Math.max(0.1, Math.min(2, settings.bloomRadius)) : 1.2;
     if (this.charBloomPass) {
       this.charBloomPass.strength = 0.25 * bStr;
       this.charBloomPass.radius = 1.0 * bRad;
     }
     if (this.fxBloomPass) {
-      this.fxBloomPass.strength = 0.5 * bStr;
-      this.fxBloomPass.radius = 0.60 * bRad;
+      this.fxBloomPass.strength = 0.42 * bStr;
+      this.fxBloomPass.radius = 0.55 * bRad;
     }
   }
 
@@ -2463,10 +2502,7 @@ export class KidapawanGameEngine {
   }
 
   public triggerDash(): void {
-    this.sound.unlock();
-    if (this.phase === 'playing') {
-      this.dashBuffered = true;
-    }
+    this.bufferInput('dodge');
   }
 
   public resetZoom(): void {
@@ -2510,6 +2546,12 @@ export class KidapawanGameEngine {
 
   private setPhase(next: GamePhase): void {
     this.phase = next;
+    this.activeAttackState = null;
+    this.playerRig?.setAttackPhase('none', 0);
+    if (next !== 'playing') {
+      this.attackHeld = false;
+      this.inputBuffer.clear();
+    }
     this.callbacks.onPhaseChange(next);
     this.syncMusicState();
     this.syncHud(true);
@@ -2568,6 +2610,7 @@ export class KidapawanGameEngine {
     this.rageTimer = 0;
     this.chainIdx = 0;
     this.chainTimer = 0;
+    this.curStep = null;
     this.waveBreatherTimer = 0;
     this.stamina = this.stats.maxStamina || STAMINA_BASE_MAX;
     this.isExhausted = false;
@@ -3235,6 +3278,7 @@ export class KidapawanGameEngine {
         })
       );
       this.cameraController.addZoomPunch(0.14);
+      this.cameraController.addDirectionalPunch(fx / d, fz / d, 0.72);
       this.particles.burst(target.group.position.x, 2.0, target.group.position.z, 0xfbbf24, 26, 11);
       this.sparkStreaks.burstRadial(target.group.position.x, 1.8, target.group.position.z, 0xfef08a, 20, 18, 0.35, -10);
       this.fxPool.spawnExt({
@@ -3259,7 +3303,7 @@ export class KidapawanGameEngine {
         hex: 0xfbbf24,
         life: 0.28,
       });
-      this.spawnFx('ring', target.group.position.x, target.group.position.z, 0, 1.0, 5.2, 0xfbbf24, 0.45);
+      this.spawnFx('impactRing', target.group.position.x, target.group.position.z, 0, 1.0, 5.2, 0xfbbf24, 0.45);
       this.emitFloatText(target.group.position.x, 4.4, target.group.position.z, `EXECUTION -${finDmg}!`, '#fbbf24', 1.38);
       if (target.hp <= 0) this.killZombie(target);
       this.syncHud(true);
@@ -3282,6 +3326,34 @@ export class KidapawanGameEngine {
     const cdMult = this.stats.attackSpeedMult * this.mods.cooldown * ovAtkCdMult;
     const swingDur = step.dur * ovAtkCdMult;
     this.chainTimer = ATTACK_COOLDOWN * cdMult * step.cd + ATTACK_CHAIN_WINDOW;
+    ps.attackCd = ATTACK_COOLDOWN * cdMult * step.cd;
+    ps.slashTimer = swingDur;
+    this.playerRig.playAttackClip(step.animClip, swingDur);
+    this.playerRig.slashMesh.visible = false;
+
+    const movesetSteps = Object.values(CHARACTER_MOVESETS[this.loadout.servantClass].steps);
+    const ms = movesetSteps.find((s) => s.animClip === step.animClip);
+    const windupSec = Math.min(0.085, (ms ? ms.windupMs / 1000 : swingDur * 0.22) * 0.45 * ovAtkCdMult);
+    const activeSec = Math.max(0.06, (ms ? ms.activeMs / 1000 : swingDur * 0.34) * ovAtkCdMult);
+    const recoverySec = Math.max(0.06, swingDur - windupSec - activeSec);
+    this.activeAttackState = {
+      step,
+      stepIndex: chainAdvance.stepIndex,
+      isCounterStrike,
+      windupSec,
+      activeSec,
+      recoverySec,
+      elapsedSec: 0,
+      impactFired: false,
+    };
+    this.playerRig.setAttackPhase('windup', 0);
+  }
+
+  private fireAttackImpact(state: NonNullable<typeof this.activeAttackState>): void {
+    const ps = this.playerState;
+    const { step, stepIndex, isCounterStrike } = state;
+    const target = this.aimTowardTarget();
+
     this.emitFloatText(
       this.playerRig.group.position.x,
       4.4,
@@ -3309,7 +3381,11 @@ export class KidapawanGameEngine {
       this.playerRig.group.position.z += ps.facing.z * Math.max(1.0, step.lunge) * lungeMult;
       this.resolveCollisions(this.playerRig.group.position, PLAYER_RADIUS, false);
     }
-    this.playerRig.playAttackClip(step.animClip, swingDur);
+    this.cameraController.addDirectionalPunch(
+      ps.facing.x,
+      ps.facing.z,
+      step.isFinisher || isCounterStrike ? 0.56 : 0.24
+    );
     const fxSwatch = CLASS_FX_PALETTE[this.loadout.servantClass];
     const slashHex = isCounterStrike ? 0x38bdf8 : ps.overdriveTimer > 0 ? 0xfbbf24 : fxSwatch.primary;
     const slashSecondaryHex = isCounterStrike ? 0xe0f2fe : ps.overdriveTimer > 0 ? 0xfef9c3 : fxSwatch.core;
@@ -3322,8 +3398,6 @@ export class KidapawanGameEngine {
     }
     this.playerRig.slashCoreMat.color.setHex(slashSecondaryHex);
     this.playerRig.slashCoreMat.opacity = step.slash.opacity;
-    ps.attackCd = ATTACK_COOLDOWN * cdMult * step.cd;
-    ps.slashTimer = swingDur;
     this.playerRig.slashMesh.visible = true;
     const slashTiltX = step.slash.tilt?.[0] ?? 0;
     const slashTiltZ = step.slash.tilt?.[1] ?? 0;
@@ -3557,7 +3631,7 @@ export class KidapawanGameEngine {
       );
       this.cameraController.addZoomPunch(FINISHER_ZOOM_PUNCH);
     } else {
-      this.sound.playSlash(chainAdvance.stepIndex);
+      this.sound.playSlash(stepIndex);
       this.sparkStreaks.burstCone(
         this.playerRig.group.position.x + ps.facing.x * 0.9,
         this.playerRig.group.position.y + 1.15,
@@ -3782,9 +3856,47 @@ export class KidapawanGameEngine {
         zSt.primedTimer = 0;
         zSt.primedElement = undefined;
         this.particles.burst(z.group.position.x, 1.8, z.group.position.z, detHex, 16, 9.5);
-        this.spawnFx('ring', z.group.position.x, z.group.position.z, 0, 0.4, 2.2, detHex, 0.24);
+        if (reactionResult) {
+          let chainTarget: typeof z | null = null;
+          let bestDistSq = 56.25;
+          for (let k = 0; k < this.zombies.length; k++) {
+            const other = this.zombies[k];
+            if (other !== z && other.hp > 0) {
+              const cdx = other.group.position.x - z.group.position.x;
+              const cdz = other.group.position.z - z.group.position.z;
+              const cDistSq = cdx * cdx + cdz * cdz;
+              if (cDistSq < bestDistSq) {
+                bestDistSq = cDistSq;
+                chainTarget = other;
+              }
+            }
+          }
+          this.fxPool.spawnElementalReactionVfx(
+            reactionResult.reaction,
+            z.group.position.x,
+            z.group.position.y + 1.2,
+            z.group.position.z,
+            this.particles,
+            this.sparkStreaks,
+            chainTarget?.group.position.x,
+            chainTarget?.group.position.z
+          );
+        } else {
+          this.spawnFx('impactRing', z.group.position.x, z.group.position.z, 0, 0.4, 2.2, detHex, 0.26);
+        }
         const label = reactionResult ? `${reactionResult.reaction.toUpperCase()} -${detDmg}` : `DETONATE -${detDmg}`;
         this.emitFloatText(z.group.position.x, 3.8, z.group.position.z, label, ELEMENTS[el].color, reactionResult ? 1.3 : 1.15);
+        if (reactionResult) {
+          this.triggerHitStop(
+            computeHitStopSec({
+              isCrit: true,
+              isFinisher: reactionResult.multiplier >= 1.5,
+              stepWeight: 1.35,
+            })
+          );
+          this.cameraController.addDirectionalPunch(_dirVec.x, _dirVec.z, 0.48);
+          this.addTrauma(0.32);
+        }
       }
       if (step.elementalAction === 'prime' || step.elementalAction === 'prime_and_detonate') {
         zSt.primedElement = el;
@@ -3815,7 +3927,7 @@ export class KidapawanGameEngine {
         -10
       );
       if (crit || isCounterStrike) {
-        this.spawnFx('ring', z.group.position.x, z.group.position.z, 0, 0.35, 1.85, crit ? 0xfbbf24 : 0x38bdf8, 0.22);
+        this.spawnFx('impactRing', z.group.position.x, z.group.position.z, 0, 0.35, 1.95, crit ? 0xfbbf24 : 0x38bdf8, 0.24);
       }
       this.emitFloatText(
         z.group.position.x,
@@ -3901,7 +4013,7 @@ export class KidapawanGameEngine {
     z.hitFlash = 0.14;
     z.hitRecoilTimer = 0.16;
     z.hitRecoilDir = Math.random() < 0.5 ? -1 : 1;
-    z.group.scale.set(1.18, 0.84, 1.18);
+    z.group.scale.set(z.baseScale * 1.18, z.baseScale * 0.84, z.baseScale * 1.18);
 
     if (z.hp > 0 && staggerAmount > 0) {
       const poiseRes = applyEntityPoiseHit(z, staggerAmount);
@@ -3918,6 +4030,7 @@ export class KidapawanGameEngine {
           1.25
         );
         this.particles.burst(z.group.position.x, 1.8, z.group.position.z, 0xfacc15, 14, 8);
+        this.spawnFx('impactRing', z.group.position.x, z.group.position.z, 0, 0.45, 2.6, 0xfacc15, 0.28);
       }
     }
 
@@ -4129,6 +4242,8 @@ export class KidapawanGameEngine {
     if (this.fxPool) this.fxPool.clear();
     if (this.afterimages) this.afterimages.clear();
     if (this.sparkStreaks) this.sparkStreaks.clear();
+    if (this.weaponRibbonTrail) this.weaponRibbonTrail.clear();
+    if (this.dashRibbonTrail) this.dashRibbonTrail.clear();
   }
 
   private spawnFx(
@@ -4151,6 +4266,8 @@ export class KidapawanGameEngine {
 
   private updateFx(dt: number): void {
     this.fxPool.update(dt);
+    this.weaponRibbonTrail?.update(dt);
+    this.dashRibbonTrail?.update(dt);
   }
 
   /** Damage every zombie matching `test` (offsets relative to the player). Returns hit count. */
@@ -4798,6 +4915,7 @@ export class KidapawanGameEngine {
     this.sound.playSlash();
     this.addTrauma(0.4);
     this.cameraController.addZoomPunch(0.06);
+    this.cameraController.addDirectionalPunch(fx, fz, 0.42);
     this.syncHud(true);
   }
 
@@ -5045,6 +5163,7 @@ export class KidapawanGameEngine {
     );
     this.addTrauma(hits > 0 ? 0.92 : 0.6);
     this.cameraController.addZoomPunch(0.15);
+    this.cameraController.addDirectionalPunch(ps.facing.x, ps.facing.z, 0.75);
     this.syncHud(true);
   }
 
@@ -5053,6 +5172,11 @@ export class KidapawanGameEngine {
     const ps = this.playerState;
     if (ps.dashCd > 0 || ps.dashTimer > 0) return;
     if (this.isExhausted || this.stamina < STAMINA_DODGE_COST * 0.5) return;
+
+    this.activeAttackState = null;
+    this.playerRig.setAttackPhase('none', 0);
+    ps.slashTimer = 0;
+    this.playerRig.slashMesh.visible = false;
 
     if (this.activeZone === 'pvp_arena' && this.pvpMatchId) {
       this.callbacks.onPvpAction?.({
@@ -5232,7 +5356,7 @@ export class KidapawanGameEngine {
       const e = 1 - (1 - t) * (1 - t); // ease-out for snappy strikes
       const lerp = (r: [number, number]) => r[0] + (r[1] - r[0]) * e;
       const rig = this.playerRig;
-      if (st) {
+      if (st && (!this.activeAttackState || this.activeAttackState.impactFired)) {
         if (st.hop && st.hop > 0) {
           attackHopOffset = Math.sin(t * Math.PI) * st.hop;
         }
@@ -5544,10 +5668,28 @@ export class KidapawanGameEngine {
       }
     }
 
-    if (this.dashBuffered) {
-      this.dashBuffered = false;
-      this.executeDash();
+    if (this.activeAttackState) {
+      const st = this.activeAttackState;
+      st.elapsedSec += dt;
+      if (st.elapsedSec < st.windupSec) {
+        this.playerRig.setAttackPhase('windup', st.elapsedSec / Math.max(0.001, st.windupSec));
+      } else if (st.elapsedSec < st.windupSec + st.activeSec) {
+        if (!st.impactFired) {
+          st.impactFired = true;
+          this.fireAttackImpact(st);
+        }
+        this.playerRig.setAttackPhase('active', (st.elapsedSec - st.windupSec) / Math.max(0.001, st.activeSec));
+      } else if (st.elapsedSec < st.windupSec + st.activeSec + st.recoverySec) {
+        this.playerRig.setAttackPhase(
+          'recovery',
+          (st.elapsedSec - st.windupSec - st.activeSec) / Math.max(0.001, st.recoverySec)
+        );
+      } else {
+        this.activeAttackState = null;
+        this.playerRig.setAttackPhase('none', 0);
+      }
     }
+
     if (this.attackHeld) {
       const chargeDef = CHARGE_ATTACKS[this.loadout.servantClass];
       const chargeRune = this.equippedRunes.charge ? SKILL_RUNE_MAP[this.equippedRunes.charge] : undefined;
@@ -5557,10 +5699,12 @@ export class KidapawanGameEngine {
       if (this.attackChargeTimer >= holdSec && ps.attackCd <= 0) {
         this.attackChargeTimer = 0;
         this.chargeVfxTimer = 0;
-        this.attackBuffered = false;
+        this.inputBuffer.clear();
         this.castChargeAttack();
       } else if (ps.attackCd <= 0 && this.attackChargeTimer < 0.16) {
-        this.attackBuffered = true;
+        if (this.inputBuffer.peekLatest(performance.now()) !== 'attack') {
+          this.bufferInput('attack');
+        }
       } else if (this.attackChargeTimer > 0.16) {
         this.chargeVfxTimer -= dt;
         if (this.chargeVfxTimer <= 0) {
@@ -5584,16 +5728,14 @@ export class KidapawanGameEngine {
       this.attackChargeTimer = 0;
       this.chargeVfxTimer = 0;
     }
-    if (this.attackBuffered) {
-      this.attackBuffered = false;
-      this.executeAttack();
-    }
 
     const allowedActions: BufferedActionType[] = [];
     if (ps.dashCd <= 0 && ps.dashTimer <= 0) allowedActions.push('dodge');
-    if (ps.attackCd <= 0 && ps.dashTimer <= 0) allowedActions.push('attack');
+    if (this.energy >= 100 && ps.dashTimer <= 0) allowedActions.push('ultimate');
     if (this.skillCd <= 0 && ps.dashTimer <= 0) allowedActions.push('skill1');
-    if (ps.dashTimer <= 0) allowedActions.push('ultimate');
+    if (ps.attackCd <= 0 && ps.dashTimer <= 0 && (!this.attackHeld || this.attackChargeTimer < 0.16)) {
+      allowedActions.push('attack');
+    }
 
     if (allowedActions.length > 0) {
       const buffered = this.inputBuffer.consume(allowedActions, performance.now());
@@ -5722,6 +5864,25 @@ export class KidapawanGameEngine {
     this.prevPlayerYaw = this.playerRig.group.rotation.y;
     this.playerRig.updateAnimation(dt, moveSpeed, ps.dashTimer > 0, yawDelta);
 
+    const sockets = this.playerRig.getActiveSockets();
+    if (sockets && (this.activeAttackState?.impactFired || ps.slashTimer > 0) && ps.dashTimer <= 0) {
+      const fxSwatch = CLASS_FX_PALETTE[this.loadout.servantClass];
+      this.weaponRibbonTrail?.setColors(
+        ps.overdriveTimer > 0 ? 0xfbbf24 : fxSwatch.primary,
+        ps.overdriveTimer > 0 ? 0xfef9c3 : fxSwatch.core
+      );
+      sockets.weapon_base_R.getWorldPosition(this.ribbonBaseScratch);
+      sockets.weapon_tip_R.getWorldPosition(this.ribbonTipScratch);
+      this.weaponRibbonTrail?.pushEdge(this.ribbonBaseScratch, this.ribbonTipScratch, 0.14);
+    }
+    if (ps.dashTimer > 0 && this.dashRibbonTrail) {
+      const dashHex = this.counterReadySec > 0 ? 0x38bdf8 : ELEMENTS[this.loadout.element].hex;
+      this.dashRibbonTrail.setColors(dashHex, 0xe0f2fe);
+      this.ribbonBaseScratch.copy(this.playerRig.group.position);
+      this.ribbonBaseScratch.y += 1.05;
+      this.dashRibbonTrail.pushCenter(this.ribbonBaseScratch, 0.42, 0.2);
+    }
+
     // Emit local movement/animation state to multiplayer server
     const animState: PlayerAnimState =
       ps.dashTimer > 0
@@ -5778,7 +5939,7 @@ export class KidapawanGameEngine {
     this.playerRig.group.scale.lerp(_unitScale, Math.min(1, dt * 14));
     const feverRatio = ps.overdriveTimer > 0 ? 1 : Math.min(1, ps.combo / 18);
     this.playerRig.elementalAuraGroup.rotation.y += dt * (2.2 + feverRatio * 4.2);
-    this.playerRig.elementalAuraGroup.position.y = 1.45 + Math.sin(this.elapsed * 3.5) * 0.1;
+    this.playerRig.elementalAuraGroup.position.y = 0.1 + Math.sin(this.elapsed * 3.5) * 0.1;
 
     const showBattleAura =
       this.activeZone === 'combat_zone' &&
@@ -6135,9 +6296,19 @@ export class KidapawanGameEngine {
 
         const act = zActionOut[i];
         if (z.telegraphRing) {
-          const teleVis = (act & ZACT_BIT_TELEGRAPH_VIS) !== 0;
+          const isStalkerWindup = z.kind === 'stalker' && z.state === 'windup';
+          const teleVis = (act & ZACT_BIT_TELEGRAPH_VIS) !== 0 || isStalkerWindup;
           z.telegraphRing.visible = teleVis;
-          if (teleVis) z.telegraphRing.scale.setScalar(zTelegraphScale[i]);
+          if (teleVis) {
+            z.telegraphRing.scale.setScalar(z.kind === 'stalker' ? 1 : zTelegraphScale[i]);
+            const mat = z.telegraphRing.material as THREE.ShaderMaterial;
+            if (mat.uniforms?.uTime) mat.uniforms.uTime.value = this.elapsed;
+            if (mat.uniforms?.uProgress) {
+              const windupMax =
+                z.kind === 'bloat' ? 0.75 : z.kind === 'shrieker' ? 0.9 : z.kind === 'stalker' ? 0.55 : 0.85;
+              mat.uniforms.uProgress.value = THREE.MathUtils.clamp(1 - z.windupTimer / windupMax, 0, 1);
+            }
+          }
         }
 
         if ((act & ZACT_BIT_BOSS_SUMMON) !== 0) {
@@ -6682,7 +6853,7 @@ export class KidapawanGameEngine {
     if ((this.characterFocus || this.fountainFocus) && this.phase !== 'title') {
       this.playerRig.updateAnimation(dt, 0, false);
       this.playerRig.elementalAuraGroup.rotation.y += dt * 1.6;
-      this.playerRig.elementalAuraGroup.position.y = 1.42 + Math.sin(this.elapsed * 3.0) * 0.08;
+      this.playerRig.elementalAuraGroup.position.y = 0.08 + Math.sin(this.elapsed * 3.0) * 0.08;
     }
 
     this.menuOrbitBlend = THREE.MathUtils.damp(
@@ -6701,7 +6872,21 @@ export class KidapawanGameEngine {
     );
     const inPlaza = this.activeZone === 'park_lobby';
     if (this.charBloomPass) {
-      this.charBloomPass.enabled = !inPlaza;
+      this.charBloomPass.setUserEnabled(!inPlaza);
+    }
+    if (this.tiltShiftPass) {
+      const tiltEnabled =
+        this.qualityTier !== 'low' &&
+        !this.reducedMotion &&
+        !this.characterFocus &&
+        !this.fountainFocus &&
+        !(this.phase === 'title' && this.titleViewMode === 'hero');
+      this.tiltShiftPass.enabled = tiltEnabled;
+      if (tiltEnabled) {
+        this.tiltShiftPass.uniforms.uBlurAmount.value =
+          this.qualityTier === 'high' ? (inPlaza ? 0.95 : 0.72) : 0.55;
+        this.tiltShiftPass.uniforms.uFocusY.value = this.isLobbyPerspectiveMode() ? 0.44 : 0.48;
+      }
     }
     this.palette.characterUniforms.uSelfIllum.value = inPlaza ? 0.0 : 1.0;
     this.playerRig.setGlowEnabled(!inPlaza);
@@ -6744,7 +6929,7 @@ export class KidapawanGameEngine {
       this.playerRig.group.position.y = spawnGroundY + (heroMode ? 0.24 : 0);
       this.playerRig.updateAnimation(dt, 0, false);
       this.playerRig.elementalAuraGroup.rotation.y += dt * 1.6;
-      this.playerRig.elementalAuraGroup.position.y = 1.42 + Math.sin(this.elapsed * 3.0) * 0.08;
+      this.playerRig.elementalAuraGroup.position.y = 0.08 + Math.sin(this.elapsed * 3.0) * 0.08;
       this.playerRig.group.rotation.y =
         -Math.PI * 0.25 + this.titleHeroYawOffset + Math.sin(this.elapsed * 0.75) * 0.08;
 
@@ -6864,8 +7049,8 @@ export class KidapawanGameEngine {
       const uProj = _shadowSnapVec.dot(_sunRightVec);
       const vProj = _shadowSnapVec.dot(_sunUpVec);
       const wProj = _shadowSnapVec.dot(_sunDirVec);
-      const uSnap = Math.round(uProj / _shadowTexelSize) * _shadowTexelSize;
-      const vSnap = Math.round(vProj / _shadowTexelSize) * _shadowTexelSize;
+      const uSnap = Math.round(uProj / this.shadowTexelSize) * this.shadowTexelSize;
+      const vSnap = Math.round(vProj / this.shadowTexelSize) * this.shadowTexelSize;
       _shadowSnapVec
         .copy(_sunRightVec)
         .multiplyScalar(uSnap)
@@ -6914,8 +7099,8 @@ export class KidapawanGameEngine {
       const uProj = heroPos.dot(_sunRightVec);
       const vProj = heroPos.dot(_sunUpVec);
       const wProj = heroPos.dot(_sunDirVec);
-      const uSnap = Math.round(uProj / _shadowTexelSize) * _shadowTexelSize;
-      const vSnap = Math.round(vProj / _shadowTexelSize) * _shadowTexelSize;
+      const uSnap = Math.round(uProj / this.shadowTexelSize) * this.shadowTexelSize;
+      const vSnap = Math.round(vProj / this.shadowTexelSize) * this.shadowTexelSize;
       _shadowSnapVec
         .copy(_sunRightVec)
         .multiplyScalar(uSnap)
@@ -6935,8 +7120,8 @@ export class KidapawanGameEngine {
       const uProj = _camTarget.dot(_sunRightVec);
       const vProj = _camTarget.dot(_sunUpVec);
       const wProj = _camTarget.dot(_sunDirVec);
-      const uSnap = Math.round(uProj / _shadowTexelSize) * _shadowTexelSize;
-      const vSnap = Math.round(vProj / _shadowTexelSize) * _shadowTexelSize;
+      const uSnap = Math.round(uProj / this.shadowTexelSize) * this.shadowTexelSize;
+      const vSnap = Math.round(vProj / this.shadowTexelSize) * this.shadowTexelSize;
       _shadowSnapVec
         .copy(_sunRightVec)
         .multiplyScalar(uSnap)
@@ -6966,7 +7151,7 @@ export class KidapawanGameEngine {
         if (dx * dx + dz * dz >= 2.25) {
           this.lastChunkFocusX = mx;
           this.lastChunkFocusZ = mz;
-          this.worldCtrl.updateStreaming(mx, mz, viewAspect);
+          this.updateWorldStreaming(mx, mz, viewAspect);
         }
       } else if (this.phase === 'playing' && !this.characterFocus && !this.fountainFocus && this.playerRig) {
         const px = this.playerRig.group.position.x;
@@ -6976,7 +7161,7 @@ export class KidapawanGameEngine {
         if (dx * dx + dz * dz >= 0.0625) {
           this.lastChunkFocusX = px;
           this.lastChunkFocusZ = pz;
-          this.worldCtrl.updateStreaming(px, pz, viewAspect);
+          this.updateWorldStreaming(px, pz, viewAspect);
         }
       }
     }
@@ -7075,9 +7260,10 @@ export class KidapawanGameEngine {
       const dpr = Math.min(window.devicePixelRatio || 1, this.getMaxDpr()) * nextScale;
       this.renderer.setPixelRatio(dpr);
       this.composer?.setPixelRatio(dpr);
-      this.bloomSharedTarget?.setSize(
-        Math.max(16, Math.round((w * dpr) / 2)),
-        Math.max(16, Math.round((h * dpr) / 2))
+      this.fxBloomPass?.updateSharedTargetSize(w * dpr, h * dpr);
+      (this.tiltShiftPass?.uniforms.uResolution.value as THREE.Vector2 | undefined)?.set(
+        w * dpr,
+        h * dpr
       );
       this.worldCtrl?.setPixelRatio(this.renderer.getPixelRatio());
       if (this.autoQualityTier) {
@@ -7098,8 +7284,33 @@ export class KidapawanGameEngine {
   private applyQualityTier(tier: QualityTier): void {
     this.qualityTier = tier;
     this.fxPool?.setLodLevel(tier);
+    this.particles?.setLodLevel(tier);
+    this.sparkStreaks?.setLodLevel(tier);
+    this.afterimages?.setLodLevel(tier);
+    this.weaponRibbonTrail?.setLodLevel(tier);
+    this.dashRibbonTrail?.setLodLevel(tier);
     this.charBloomPass?.setQualityTier(tier);
     this.fxBloomPass?.setQualityTier(tier);
+    if (this.renderer && this.container) {
+      const w = Math.max(1, this.container.clientWidth || window.innerWidth);
+      const h = Math.max(1, this.container.clientHeight || window.innerHeight);
+      const dpr = this.renderer.getPixelRatio();
+      this.fxBloomPass?.updateSharedTargetSize(w * dpr, h * dpr);
+    }
+    if (this.keyLight) {
+      this.shadowTexelSize = updateShadowQualityForTier(
+        this.keyLight,
+        tier,
+        this.renderer ? this.renderer.shadowMap.enabled : false
+      );
+    }
+    if (this.palette?.atmosphereUniforms) {
+      this.palette.atmosphereUniforms.uQualityLevel.value =
+        tier === 'high' ? 1.0 : tier === 'medium' ? 0.5 : 0.0;
+    }
+    if (this.tiltShiftPass && tier === 'low') {
+      this.tiltShiftPass.enabled = false;
+    }
   }
 
   public dispose(): void {
@@ -7135,6 +7346,8 @@ export class KidapawanGameEngine {
       this.fxBloomPass?.dispose();
       this.mistOverlayPass?.dispose();
       this.mistOverlayPass = null;
+      this.tiltShiftPass?.dispose();
+      this.tiltShiftPass = null;
       this.bloomSharedTarget?.dispose();
       this.outputPass?.dispose();
       this.composer.dispose();

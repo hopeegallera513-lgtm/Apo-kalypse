@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { RENDER_LAYERS } from './constants';
 import { MaterialPalette, ResourceRegistry } from './materials';
+import { QualityTier } from './layerBloomPass';
 
 /**
  * Realistic Daylight Lighting, Shadow & Procedural PBR Shader Module
@@ -9,17 +11,17 @@ import { MaterialPalette, ResourceRegistry } from './materials';
 
 export const REALISTIC_VISUAL_CONFIG = {
   toneMappingExposure: 1.04,
-  sunColor: 0xffefd0,
-  sunIntensity: 2.32,
+  sunColor: 0xfff3d6,
+  sunIntensity: 2.38,
   // Warm Golden-Hour / Late Afternoon light from Top-Left -> Bottom-Right
   sunOffset: { x: -20, y: 36, z: -32 },
   shadowMapSize: 2048,
-  shadowBias: -0.0004,
-  shadowNormalBias: 0.025,
-  shadowFrustumHalf: 44,
-  hemiSkyColor: 0xc2d8ff,
-  hemiGroundColor: 0x6f664b,
-  hemiIntensity: 0.85,
+  shadowBias: -0.00035,
+  shadowNormalBias: 0.022,
+  shadowFrustumHalf: 30,
+  hemiSkyColor: 0xb8e2f8,
+  hemiGroundColor: 0x5c6e58,
+  hemiIntensity: 0.92,
 } as const;
 
 export interface ProceduralPbrMapSet {
@@ -28,6 +30,7 @@ export interface ProceduralPbrMapSet {
   travertineRoughness: THREE.CanvasTexture;
   terracottaDiffuse: THREE.CanvasTexture;
   terracottaBump: THREE.CanvasTexture;
+  terracottaRoughness: THREE.CanvasTexture;
   grassDiffuse: THREE.CanvasTexture;
   grassBump: THREE.CanvasTexture;
   foliageDiffuse: THREE.CanvasTexture;
@@ -40,6 +43,7 @@ export interface ProceduralPbrMapSet {
 
 export interface RealisticVisualsController {
   maps: ProceduralPbrMapSet;
+  applyToSubtree: (root: THREE.Object3D) => void;
   update: (elapsed: number) => void;
 }
 
@@ -206,7 +210,7 @@ function buildTravertineMaps(
 function buildTerracottaMaps(
   registry: ResourceRegistry,
   maxAniso: number
-): Pick<ProceduralPbrMapSet, 'terracottaDiffuse' | 'terracottaBump'> {
+): Pick<ProceduralPbrMapSet, 'terracottaDiffuse' | 'terracottaBump' | 'terracottaRoughness'> {
   const size = 512;
   const rand = makePrng(5227);
 
@@ -220,11 +224,18 @@ function buildTerracottaMaps(
   bumpC.height = size;
   const bCtx = bumpC.getContext('2d')!;
 
-  // Weathered mortar bed
+  const roughC = document.createElement('canvas');
+  roughC.width = size;
+  roughC.height = size;
+  const rCtx = roughC.getContext('2d')!;
+
+  // Weathered mortar bed (matte ~0.94 roughness)
   dCtx.fillStyle = '#8b6e59';
   dCtx.fillRect(0, 0, size, size);
   bCtx.fillStyle = '#363636';
   bCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = 'rgb(240, 240, 240)';
+  rCtx.fillRect(0, 0, size, size);
 
   const rows = 8;
   const cols = 4;
@@ -260,6 +271,13 @@ function buildTerracottaMaps(
       bCtx.beginPath();
       bCtx.roundRect(x, y, w, h, 5);
       bCtx.fill();
+
+      // Kiln-fired terracotta tile satin-matte contrast (0.72..0.84 -> 184..214)
+      const rVal = 184 + Math.floor(rand() * 30);
+      rCtx.fillStyle = `rgb(${rVal}, ${rVal}, ${rVal})`;
+      rCtx.beginPath();
+      rCtx.roundRect(x, y, w, h, 5);
+      rCtx.fill();
     }
   }
 
@@ -275,13 +293,19 @@ function buildTerracottaMaps(
     bCtx.globalAlpha = 0.15;
     bCtx.fillStyle = rand() > 0.5 ? '#dcdcdc' : '#585858';
     bCtx.fillRect(px, py, s, s);
+
+    rCtx.globalAlpha = 0.14;
+    rCtx.fillStyle = rand() > 0.5 ? 'rgb(228,228,228)' : 'rgb(176,176,176)';
+    rCtx.fillRect(px, py, s, s);
   }
   dCtx.globalAlpha = 1;
   bCtx.globalAlpha = 1;
+  rCtx.globalAlpha = 1;
 
   return {
     terracottaDiffuse: makeCanvasTexture(diffC, registry, true, maxAniso, 1, 1),
     terracottaBump: makeCanvasTexture(bumpC, registry, false, maxAniso, 1, 1),
+    terracottaRoughness: makeCanvasTexture(roughC, registry, false, maxAniso, 1, 1),
   };
 }
 
@@ -580,6 +604,94 @@ export function createProceduralPbrMaps(
 }
 
 /**
+ * Generates a warm golden-hour outdoor sky-dome & ground-bounce environment map
+ * via PMREMGenerator so water, bronze, armor, and weapons pick up natural daylight sheen
+ * instead of neutral indoor studio reflections.
+ */
+export function createOutdoorDioramaEnvironment(
+  renderer: THREE.WebGLRenderer
+): THREE.WebGLRenderTarget {
+  const envScene = new THREE.Scene();
+
+  const skyGeo = new THREE.SphereGeometry(24, 24, 16);
+  const pos = skyGeo.attributes.position;
+  const cols = new Float32Array(pos.count * 3);
+  const zenithCol = new THREE.Color(0x9fd6f5);
+  const horizonCol = new THREE.Color(0xfff3d6);
+  const groundCol = new THREE.Color(0x5c6e58);
+  const cTmp = new THREE.Color();
+
+  for (let i = 0; i < pos.count; i++) {
+    const ny = THREE.MathUtils.clamp(pos.getY(i) / 24, -1, 1);
+    if (ny >= 0) {
+      cTmp.copy(horizonCol).lerp(zenithCol, Math.pow(ny, 0.72));
+    } else {
+      cTmp.copy(horizonCol).lerp(groundCol, Math.min(1, Math.pow(-ny, 0.55) * 1.25));
+    }
+    cols[i * 3] = cTmp.r;
+    cols[i * 3 + 1] = cTmp.g;
+    cols[i * 3 + 2] = cTmp.b;
+  }
+  skyGeo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  const skyMat = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    side: THREE.BackSide,
+    toneMapped: false,
+  });
+  const skyDome = new THREE.Mesh(skyGeo, skyMat);
+  envScene.add(skyDome);
+
+  // Golden-hour sun disc aligned with REALISTIC_VISUAL_CONFIG.sunOffset
+  const sunGeo = new THREE.SphereGeometry(3.2, 12, 10);
+  const sunMat = new THREE.MeshBasicMaterial({ color: 0xfff6dd, toneMapped: false });
+  const sunMesh = new THREE.Mesh(sunGeo, sunMat);
+  sunMesh.position.set(-20, 36, -32).normalize().multiplyScalar(19);
+  envScene.add(sunMesh);
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const target = pmrem.fromScene(envScene, 0.045);
+
+  skyGeo.dispose();
+  skyMat.dispose();
+  sunGeo.dispose();
+  sunMat.dispose();
+  pmrem.dispose();
+
+  return target;
+}
+
+/**
+ * Adjusts directional shadow map resolution, frustum bounds, and filter radius for QualityTier.
+ * Returns the updated world-space shadow texel size for texel-snapping anti-crawl.
+ */
+export function updateShadowQualityForTier(
+  keyLight: THREE.DirectionalLight,
+  tier: QualityTier,
+  useShadows: boolean
+): number {
+  const mapSize = tier === 'high' ? 2048 : tier === 'medium' ? 1024 : 512;
+  const frustumHalf = tier === 'high' ? 30 : tier === 'medium' ? 24 : 18;
+  const radius = tier === 'high' ? 2.6 : tier === 'medium' ? 2.0 : 1.4;
+
+  keyLight.castShadow = useShadows;
+  if (keyLight.shadow.mapSize.x !== mapSize || keyLight.shadow.mapSize.y !== mapSize) {
+    keyLight.shadow.map?.dispose();
+    keyLight.shadow.map = null;
+    keyLight.shadow.mapSize.set(mapSize, mapSize);
+  }
+  keyLight.shadow.camera.left = -frustumHalf;
+  keyLight.shadow.camera.right = frustumHalf;
+  keyLight.shadow.camera.top = frustumHalf;
+  keyLight.shadow.camera.bottom = -frustumHalf;
+  keyLight.shadow.camera.near = 4;
+  keyLight.shadow.camera.far = 110;
+  keyLight.shadow.radius = radius;
+  keyLight.shadow.camera.updateProjectionMatrix();
+
+  return (frustumHalf * 2) / mapSize;
+}
+
+/**
  * Configures ACES Filmic tone mapping, sRGB color space, soft shadows, and the
  * afternoon directional sun + hemisphere fill rig.
  */
@@ -593,7 +705,7 @@ export function configureRealisticRendererAndLighting(
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = REALISTIC_VISUAL_CONFIG.toneMappingExposure;
   renderer.shadowMap.enabled = useShadows;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
 
   keyLight.color.setHex(REALISTIC_VISUAL_CONFIG.sunColor);
   keyLight.intensity = REALISTIC_VISUAL_CONFIG.sunIntensity;
@@ -602,22 +714,9 @@ export function configureRealisticRendererAndLighting(
     REALISTIC_VISUAL_CONFIG.sunOffset.y,
     REALISTIC_VISUAL_CONFIG.sunOffset.z
   );
-  keyLight.castShadow = useShadows;
-  keyLight.shadow.mapSize.set(
-    REALISTIC_VISUAL_CONFIG.shadowMapSize,
-    REALISTIC_VISUAL_CONFIG.shadowMapSize
-  );
-  const d = REALISTIC_VISUAL_CONFIG.shadowFrustumHalf;
-  keyLight.shadow.camera.left = -d;
-  keyLight.shadow.camera.right = d;
-  keyLight.shadow.camera.top = d;
-  keyLight.shadow.camera.bottom = -d;
-  keyLight.shadow.camera.near = 6;
-  keyLight.shadow.camera.far = 115;
   keyLight.shadow.bias = REALISTIC_VISUAL_CONFIG.shadowBias;
   keyLight.shadow.normalBias = REALISTIC_VISUAL_CONFIG.shadowNormalBias;
-  keyLight.shadow.radius = 2.6;
-  keyLight.shadow.camera.updateProjectionMatrix();
+  updateShadowQualityForTier(keyLight, 'high', useShadows);
 
   hemiLight.color.setHex(REALISTIC_VISUAL_CONFIG.hemiSkyColor);
   hemiLight.groundColor.setHex(REALISTIC_VISUAL_CONFIG.hemiGroundColor);
@@ -651,6 +750,7 @@ export function createRealisticWaterShaderMaterial(
       varying vec2 vUv;
       varying float vWaveH;
       varying vec2 vSlope;
+      varying vec3 vWorldPos;
       uniform float uTime;
       uniform float uCascadeR;
       uniform float uJetR;
@@ -692,6 +792,7 @@ export function createRealisticWaterShaderMaterial(
         } else {
           pos.z += h;
         }
+        vWorldPos = (modelMatrix * vec4(pos, 1.0)).xyz;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
       }
     `,
@@ -704,6 +805,7 @@ export function createRealisticWaterShaderMaterial(
       varying vec2 vUv;
       varying float vWaveH;
       varying vec2 vSlope;
+      varying vec3 vWorldPos;
 
       // Normalized distance (0 at center -> 1 at rim) for the 8-point / 16-wall star fountain pool
       float starPoolNormDist(vec2 c) {
@@ -728,17 +830,21 @@ export function createRealisticWaterShaderMaterial(
         if (uIsStarBasin < 0.5 && dist > 1.0) discard;
         float angle = atan(c.y, c.x);
 
-        // Two scrolling overlapping sine/noise patterns for ripples & shimmering caustics
+        // Dual-layer scrolling cellular ridge caustics
         float patA = sin(c.x * 16.0 + uTime * 1.35 + cos(c.y * 13.5 - uTime * 1.15));
         float patB = cos(c.y * 15.5 - uTime * 1.25 + sin(c.x * 12.5 + uTime * 1.45));
-        float caustics = pow(clamp(0.5 + 0.25 * (patA + patB), 0.0, 1.0), 2.3);
+        float ridge1 = pow(1.0 - clamp(abs(abs(patA) - abs(patB)), 0.0, 1.0), 3.5);
+        float patC = sin(c.x * 23.0 - uTime * 1.8 - cos(c.y * 19.0 + uTime * 1.4));
+        float patD = cos(c.y * 21.5 + uTime * 1.5 + sin(c.x * 18.0 - uTime * 1.3));
+        float ridge2 = pow(1.0 - clamp(abs(abs(patC) - abs(patD)), 0.0, 1.0), 3.5);
+        float caustics = clamp(ridge1 * 0.65 + ridge2 * 0.52, 0.0, 1.0);
 
         // Fine ripple micro-normals aligned with top-left golden afternoon sunlight
         float capX = cos(c.x * 36.0 - uTime * 3.6 + patA * 0.8) * 0.09;
         float capY = sin(c.y * 34.0 + uTime * 3.2 + patB * 0.8) * 0.09;
         vec3 n = normalize(vec3(-(vSlope.x * 1.5 + capX), 1.0, -(vSlope.y * 1.5 + capY)));
-        vec3 sunDir = normalize(vec3(-0.38, 0.70, -0.60));
-        vec3 viewDir = normalize(vec3(-0.55, 0.62, 0.55));
+        vec3 sunDir = normalize(vec3(-0.38, 0.69, -0.61));
+        vec3 viewDir = normalize(cameraPosition - vWorldPos);
         vec3 halfVec = normalize(sunDir + viewDir);
         float sunSpec = pow(max(0.0, dot(n, halfVec)), 68.0);
         float fresnel = pow(1.0 - clamp(dot(n, viewDir), 0.0, 1.0), 3.0);
@@ -756,21 +862,21 @@ export function createRealisticWaterShaderMaterial(
         }
 
         float rimMask = uIsStarBasin > 0.5 ? 1.0 : smoothstep(1.0, 0.90, dist);
-        float outerFoam = smoothstep(0.86, 0.98, edgeNorm) * (0.55 + 0.45 * ringWave);
-        float foam = clamp(caustics * 0.36 + casFoam * 0.85 + jetFoam * 0.92 + outerFoam * 0.56, 0.0, 1.0);
+        float outerFoam = smoothstep(0.86, 0.985, edgeNorm) * (0.58 + 0.42 * ringWave);
+        float foam = clamp(caustics * 0.40 + casFoam * 0.88 + jetFoam * 0.94 + outerFoam * 0.66, 0.0, 1.0);
 
-        // Luminous turquoise-jade shallow pool matching stylized fantasy water
-        vec3 deepTeal = vec3(0.10, 0.52, 0.60);
-        vec3 shallowCyan = vec3(0.36, 0.82, 0.87);
-        vec3 skyTint = vec3(0.80, 0.94, 1.0);
-        vec3 baseWater = mix(deepTeal, shallowCyan, smoothstep(0.12, 0.92, edgeNorm) * 0.80 + clamp(vWaveH * 8.0, -0.1, 0.2));
-        baseWater = mix(baseWater, skyTint, fresnel * 0.40);
-        baseWater += vec3(0.26, 0.58, 0.60) * caustics * 0.50;
+        // Luminous turquoise-aqua pool matching stylized plaza reference
+        vec3 deepTeal = vec3(0.14, 0.56, 0.64);
+        vec3 shallowAqua = vec3(0.42, 0.86, 0.88);
+        vec3 skyTint = vec3(0.82, 0.95, 1.0);
+        vec3 baseWater = mix(deepTeal, shallowAqua, smoothstep(0.12, 0.92, edgeNorm) * 0.78 + clamp(vWaveH * 8.0, -0.1, 0.2));
+        baseWater = mix(baseWater, skyTint, fresnel * 0.42);
+        baseWater += vec3(0.28, 0.64, 0.66) * caustics * 0.52;
 
-        vec3 col = mix(baseWater, vec3(0.96, 0.99, 1.0), foam * 0.78) + vec3(1.0, 0.96, 0.86) * sunSpec * 1.15;
+        vec3 col = mix(baseWater, vec3(0.97, 0.995, 1.0), foam * 0.82) + vec3(1.0, 0.96, 0.86) * sunSpec * 1.15;
         float depthAlpha = mix(0.84, 0.64, smoothstep(0.18, 0.94, edgeNorm));
         float alpha = rimMask * (depthAlpha + foam * 0.24 + fresnel * 0.14 + sunSpec * 0.30);
-        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.94));
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.95));
       }
     `,
   });
@@ -842,20 +948,21 @@ export function createRealisticWaterStreamShaderMaterial(
         vec3 n = normalize(vViewNormal);
         vec3 viewDir = normalize(-vViewPos);
         float fresnel = pow(1.0 - clamp(abs(dot(n, viewDir)), 0.0, 1.0), 2.0);
-        float sunGlint = pow(max(0.0, dot(n, normalize(vec3(-0.34, 0.72, -0.60)))), 28.0);
+        vec3 sunDir = normalize(vec3(-0.38, 0.69, -0.61));
+        float sunGlint = pow(max(0.0, dot(n, sunDir)), 26.0);
 
         float flow1 = 0.5 + 0.5 * sin(vUv.y * 20.0 - uTime * uFlowSpeed * 4.0 + sin(vUv.x * 12.566) * 0.9 + vInstPhase);
         float flow2 = 0.5 + 0.5 * sin(vUv.y * 34.0 - uTime * uFlowSpeed * 5.8 + cos(vUv.x * 25.132) * 0.7 - vInstPhase * 0.7);
-        float droplets = pow(clamp(flow1 * 0.52 + flow2 * 0.48, 0.0, 1.0), 4.0);
-        float mist = smoothstep(0.28, 0.92, flow1 * 0.65 + flow2 * 0.35);
+        float droplets = pow(clamp(flow1 * 0.52 + flow2 * 0.48, 0.0, 1.0), 3.4);
+        float mist = smoothstep(0.24, 0.90, flow1 * 0.64 + flow2 * 0.36);
 
-        vec3 streamCol = mix(vec3(0.32, 0.78, 0.84), vec3(0.94, 0.98, 1.0), clamp(mist * 0.62 + fresnel * 0.35, 0.0, 1.0));
-        streamCol += vec3(1.0, 0.98, 0.94) * (droplets * 0.65 + sunGlint * 0.75);
+        vec3 streamCol = mix(vec3(0.36, 0.82, 0.88), vec3(0.96, 0.99, 1.0), clamp(mist * 0.68 + fresnel * 0.36, 0.0, 1.0));
+        streamCol += vec3(1.0, 0.98, 0.94) * (droplets * 0.72 + sunGlint * 0.82);
 
         float endFade = smoothstep(1.0, 0.80, vUv.y);
         float startFade = smoothstep(0.0, 0.06, vUv.y);
-        float alpha = (0.30 + mist * 0.26 + droplets * 0.24 + fresnel * 0.20) * endFade * (0.65 + 0.35 * startFade);
-        gl_FragColor = vec4(streamCol, clamp(alpha, 0.0, 0.76));
+        float alpha = (0.34 + mist * 0.28 + droplets * 0.26 + fresnel * 0.22) * endFade * (0.68 + 0.32 * startFade);
+        gl_FragColor = vec4(streamCol, clamp(alpha, 0.0, 0.82));
       }
     `,
   });
@@ -974,7 +1081,8 @@ export function applyRealisticSceneVisuals(params: {
   palette.metal.metalness = 0.34;
   palette.metal.needsUpdate = true;
 
-  palette.roof.roughness = 0.78;
+  palette.roof.roughnessMap = maps.terracottaRoughness;
+  palette.roof.roughness = 0.96;
   palette.roof.color.setHex(0xf2e4d6);
   palette.roof.needsUpdate = true;
 
@@ -1018,124 +1126,132 @@ export function applyRealisticSceneVisuals(params: {
     realisticStreamPlumeMat
   );
 
-  // 2. Traverse scene meshes to apply procedural PBR maps, water shaders, and grounding shadows
-  scene.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh) return;
+  const applyToSubtree = (root: THREE.Object3D): void => {
+    root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
 
-    const name = mesh.name || '';
+      const name = mesh.name || '';
 
-    // Upgrade Fountain Water & Jets
-    if (name === 'fountain_water_surface') {
-      mesh.material = realisticLowerWaterMat;
-      mesh.castShadow = false;
-      mesh.receiveShadow = false;
-      return;
-    }
-    if (name === 'fountain_mid_water') {
-      mesh.material = realisticMidWaterMat;
-      mesh.castShadow = false;
-      mesh.receiveShadow = false;
-      return;
-    }
-    if (name === 'fountain_upper_water') {
-      mesh.material = realisticUpperWaterMat;
-      mesh.castShadow = false;
-      mesh.receiveShadow = false;
-      return;
-    }
-    if (name === 'fountain_stream_curtain') {
-      mesh.material = realisticStreamCurtainMat;
-      mesh.castShadow = false;
-      return;
-    }
-    if (name === 'fountain_stream_jet') {
-      mesh.material = realisticStreamJetMat;
-      mesh.castShadow = false;
-      return;
-    }
-    if (name === 'fountain_stream_plume' || name === 'fountain_stream_crown') {
-      mesh.material = realisticStreamPlumeMat;
-      mesh.castShadow = false;
-      return;
-    }
-    if (name === 'stair_step') {
-      mesh.material = stairStoneMat;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      return;
-    }
-
-    const mat = mesh.material as THREE.MeshStandardMaterial;
-    if (mat && mat.isMeshStandardMaterial && !upgradedMatSet.has(mat)) {
-      const mName = mat.name || '';
-      if (mName === 'plaza_paving' || mat.map === palette.textures.courtyardTile) {
-        mat.map = maps.travertineDiffuse;
-        mat.bumpMap = maps.travertineBump;
-        mat.bumpScale = 0.028;
-        mat.roughnessMap = maps.travertineRoughness;
-        mat.roughness = 0.84;
-        mat.metalness = 0.02;
-        mat.color.setHex(0xf4ead8);
-        mat.needsUpdate = true;
-        upgradedMatSet.add(mat);
-      } else if (mName === 'terracotta_walk' || mat.map === palette.textures.terracottaPath) {
-        mat.map = maps.terracottaDiffuse;
-        mat.bumpMap = maps.terracottaBump;
-        mat.bumpScale = 0.03;
-        mat.roughness = 0.84;
-        mat.metalness = 0.02;
-        mat.color.setHex(0xf5e5d6);
-        mat.needsUpdate = true;
-        upgradedMatSet.add(mat);
-      } else if (mName === 'solar_panel') {
-        mat.map = maps.solarDiffuse;
-        mat.roughnessMap = maps.solarRoughness;
-        mat.roughness = 0.14;
-        mat.metalness = 0.58;
-        mat.envMapIntensity = 1.4;
-        mat.needsUpdate = true;
-        upgradedMatSet.add(mat);
-      } else if (mName === 'statue_bronze') {
-        mat.roughness = 0.44;
-        mat.metalness = 0.36;
-        mat.needsUpdate = true;
-        upgradedMatSet.add(mat);
+      // Upgrade Fountain Water & Jets (preserving across zone rebuilds)
+      if (name === 'fountain_water_surface') {
+        mesh.material = realisticLowerWaterMat;
+        mesh.castShadow = false;
+        mesh.receiveShadow = false;
+        return;
       }
-    }
+      if (name === 'fountain_mid_water') {
+        mesh.material = realisticMidWaterMat;
+        mesh.castShadow = false;
+        mesh.receiveShadow = false;
+        return;
+      }
+      if (name === 'fountain_upper_water') {
+        mesh.material = realisticUpperWaterMat;
+        mesh.castShadow = false;
+        mesh.receiveShadow = false;
+        return;
+      }
+      if (name === 'fountain_stream_curtain') {
+        mesh.material = realisticStreamCurtainMat;
+        mesh.castShadow = false;
+        return;
+      }
+      if (name === 'fountain_stream_jet') {
+        mesh.material = realisticStreamJetMat;
+        mesh.layers.enable(RENDER_LAYERS.ATTACK_FX);
+        mesh.castShadow = false;
+        return;
+      }
+      if (name === 'fountain_stream_plume' || name === 'fountain_stream_crown') {
+        mesh.material = realisticStreamPlumeMat;
+        mesh.layers.enable(RENDER_LAYERS.ATTACK_FX);
+        mesh.castShadow = false;
+        return;
+      }
+      if (name === 'stair_step') {
+        mesh.material = stairStoneMat;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        return;
+      }
 
-    // Shadow grounding pass across props, foliage, plaza surfaces & character
-    if (
-      name === 'fountain_rim' ||
-      name === 'fountain_hedge' ||
-      name === 'plaza_bench' ||
-      name === 'lamp_post' ||
-      name === 'flagpole' ||
-      name === 'flagpole_prop' ||
-      name === 'statue_prop' ||
-      name === 'tree_trunk' ||
-      name === 'tree_foliage' ||
-      name === 'palm_tree' ||
-      name === 'palm_prop' ||
-      name === 'solar_panel' ||
-      (mesh as THREE.SkinnedMesh).isSkinnedMesh
-    ) {
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-    } else if (
-      name === 'ground_surface' ||
-      name === 'plaza_tile' ||
-      mat === palette.grass ||
-      mat === palette.stone ||
-      mat?.name === 'plaza_paving' ||
-      mat?.name === 'terracotta_walk'
-    ) {
-      mesh.receiveShadow = true;
-    }
-  });
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      if (mat && mat.isMeshStandardMaterial && !upgradedMatSet.has(mat)) {
+        const mName = mat.name || '';
+        if (mName === 'plaza_paving' || mat.map === palette.textures.courtyardTile) {
+          mat.map = maps.travertineDiffuse;
+          mat.bumpMap = maps.travertineBump;
+          mat.bumpScale = 0.028;
+          mat.roughnessMap = maps.travertineRoughness;
+          mat.roughness = 0.84;
+          mat.metalness = 0.02;
+          mat.color.setHex(0xf4ead8);
+          mat.needsUpdate = true;
+          upgradedMatSet.add(mat);
+        } else if (mName === 'terracotta_walk' || mat.map === palette.textures.terracottaPath) {
+          mat.map = maps.terracottaDiffuse;
+          mat.bumpMap = maps.terracottaBump;
+          mat.bumpScale = 0.032;
+          mat.roughnessMap = maps.terracottaRoughness;
+          mat.roughness = 0.96;
+          mat.metalness = 0.02;
+          mat.color.setHex(0xf5e5d6);
+          mat.needsUpdate = true;
+          upgradedMatSet.add(mat);
+        } else if (mName === 'solar_panel') {
+          mat.map = maps.solarDiffuse;
+          mat.roughnessMap = maps.solarRoughness;
+          mat.roughness = 0.14;
+          mat.metalness = 0.58;
+          mat.envMapIntensity = 1.4;
+          mat.needsUpdate = true;
+          upgradedMatSet.add(mat);
+        } else if (mName === 'statue_bronze') {
+          mat.roughness = 0.44;
+          mat.metalness = 0.36;
+          mat.needsUpdate = true;
+          upgradedMatSet.add(mat);
+        }
+      }
+
+      // Shadow grounding pass across props, foliage, plaza surfaces & character
+      if (
+        name === 'fountain_rim' ||
+        name === 'fountain_hedge' ||
+        name === 'plaza_bench' ||
+        name === 'lamp_post' ||
+        name === 'flagpole' ||
+        name === 'flagpole_prop' ||
+        name === 'statue_prop' ||
+        name === 'tree_trunk' ||
+        name === 'tree_foliage' ||
+        name === 'palm_tree' ||
+        name === 'palm_prop' ||
+        name === 'solar_panel' ||
+        (mesh as THREE.SkinnedMesh).isSkinnedMesh
+      ) {
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+      } else if (
+        name === 'ground_surface' ||
+        name === 'plaza_tile' ||
+        mat === palette.grass ||
+        mat === palette.stone ||
+        mat?.name === 'plaza_paving' ||
+        mat?.name === 'terracotta_walk'
+      ) {
+        mesh.receiveShadow = true;
+      }
+    });
+  };
+
+  // 2. Apply initial upgrades across current scene
+  applyToSubtree(scene);
 
   return {
     maps,
+    applyToSubtree,
     update(elapsed: number) {
       for (let i = 0; i < animatedWaterShaders.length; i++) {
         animatedWaterShaders[i].uniforms.uTime.value = elapsed;

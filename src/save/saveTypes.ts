@@ -93,8 +93,8 @@ export function createDefaultGraphicsSettings(): SaveGraphicsSettings {
     qualityTier: 'high',
     shakeStrength: 1,
     reducedMotion: false,
-    bloomStrength: 0,
-    bloomRadius: 2.0,
+    bloomStrength: 0.85,
+    bloomRadius: 1.2,
     safeZoneThirdPerson: true,
   };
 }
@@ -228,8 +228,8 @@ export function validateAndMigrateSave(raw: unknown, fallbackDeviceId = ''): Mig
       : {};
   const shakeStrength = clamp(rawGraphics.shakeStrength ?? record.shakeStrength, 0, 1, 1);
   const reducedMotion = Boolean(rawGraphics.reducedMotion ?? record.reducedMotion ?? false);
-  const bloomStrength = clamp(rawGraphics.bloomStrength ?? record.bloomStrength, 0, 2, 0);
-  const bloomRadius = clamp(rawGraphics.bloomRadius ?? record.bloomRadius, 0.1, 2, 2.0);
+  const bloomStrength = clamp(rawGraphics.bloomStrength ?? record.bloomStrength, 0, 2, 0.85);
+  const bloomRadius = clamp(rawGraphics.bloomRadius ?? record.bloomRadius, 0.1, 2, 1.2);
   const safeZoneThirdPerson =
     typeof (rawGraphics.safeZoneThirdPerson ?? record.safeZoneThirdPerson) === 'boolean'
       ? Boolean(rawGraphics.safeZoneThirdPerson ?? record.safeZoneThirdPerson)

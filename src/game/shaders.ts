@@ -29,6 +29,7 @@ export function createWaterShaderMaterial(
       varying vec2 vUv;
       varying float vWaveH;
       varying vec2 vSlope;
+      varying vec3 vWorldPos;
       uniform float uTime;
       uniform float uCascadeR;
       uniform float uJetR;
@@ -68,7 +69,12 @@ export function createWaterShaderMaterial(
         vSlope = vec2((hx - h) / eps, (hy - h) / eps);
 
         vec3 pos = position;
-        pos.z += h;
+        if (abs(normal.y) > 0.5) {
+          pos.y += h;
+        } else {
+          pos.z += h;
+        }
+        vWorldPos = (modelMatrix * vec4(pos, 1.0)).xyz;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
       }
     `,
@@ -82,6 +88,7 @@ export function createWaterShaderMaterial(
       varying vec2 vUv;
       varying float vWaveH;
       varying vec2 vSlope;
+      varying vec3 vWorldPos;
 
       void main() {
         vec2 c = (vUv - 0.5) * 2.0;
@@ -91,25 +98,29 @@ export function createWaterShaderMaterial(
         float angle = atan(c.y, c.x);
 
         // Micro-capillary surface normal perturbation for crisp sunlit liquid glints
-        float capX = cos(c.x * 34.0 - uTime * 3.8 + sin(c.y * 20.0) * 0.6) * 0.08;
-        float capY = sin(c.y * 32.0 + uTime * 3.4 + cos(c.x * 22.0) * 0.6) * 0.08;
+        float capX = cos(c.x * 34.0 - uTime * 3.8 + sin(c.y * 20.0) * 0.6) * 0.085;
+        float capY = sin(c.y * 32.0 + uTime * 3.4 + cos(c.x * 22.0) * 0.6) * 0.085;
         vec3 n = normalize(vec3(-(vSlope.x * 1.45 + capX), 1.0, -(vSlope.y * 1.45 + capY)));
-        vec3 sunDir = normalize(vec3(0.45, 0.82, 0.35));
-        vec3 viewDir = normalize(vec3(0.0, 0.82, 0.58));
+        vec3 sunDir = normalize(vec3(-0.38, 0.69, -0.61));
+        vec3 viewDir = normalize(cameraPosition - vWorldPos);
         vec3 halfVec = normalize(sunDir + viewDir);
-        float sunSpec = pow(max(0.0, dot(n, halfVec)), 54.0);
+        float sunSpec = pow(max(0.0, dot(n, halfVec)), 58.0);
         float fresnel = pow(1.0 - clamp(dot(n, viewDir), 0.0, 1.0), 3.0);
 
         // Outward concentric ripples from cascade & jet rings
         float wave1 = 0.5 + 0.5 * sin((dist - uCascadeR) * 26.0 - uTime * 4.4);
         float wave2 = 0.5 + 0.5 * sin(dist * 15.0 + uTime * 1.8 + sin(angle * 6.0) * 0.45);
 
-        // Animated watercolor sunlight caustics refracted on basin floor
-        float caustA = sin(c.x * 13.0 + uTime * 1.45 + cos(c.y * 11.0 - uTime * 1.2));
-        float caustB = cos(c.y * 13.5 - uTime * 1.3 + sin(c.x * 10.5 + uTime * 1.1));
-        float caustics = pow(clamp(0.5 + 0.25 * (caustA + caustB), 0.0, 1.0), 2.5);
+        // Dual-layer scrolling cellular ridge caustics refracted on basin floor
+        float cA1 = abs(sin(c.x * 13.0 + uTime * 1.45 + cos(c.y * 11.0 - uTime * 1.2)));
+        float cA2 = abs(cos(c.y * 13.5 - uTime * 1.3 + sin(c.x * 10.5 + uTime * 1.1)));
+        float ridgeA = pow(1.0 - clamp(abs(cA1 - cA2), 0.0, 1.0), 3.5);
+        float cB1 = abs(sin(c.x * 21.0 - uTime * 1.9 - cos(c.y * 17.5 + uTime * 1.5)));
+        float cB2 = abs(cos(c.y * 19.5 + uTime * 1.6 + sin(c.x * 16.0 - uTime * 1.4)));
+        float ridgeB = pow(1.0 - clamp(abs(cB1 - cB2), 0.0, 1.0), 3.5);
+        float caustics = clamp(ridgeA * 0.65 + ridgeB * 0.55, 0.0, 1.0);
 
-        // Aerated splash foam collars around tier waterfall curtain & 12 jet impact points
+        // Aerated splash foam collars around tier waterfall curtain & jet impact points
         float cascadeCollar = exp(-pow((dist - uCascadeR) / 0.055, 2.0))
           * (0.68 + 0.32 * sin(angle * 16.0 - uTime * 5.2));
         float jetCollar = 0.0;
@@ -123,27 +134,28 @@ export function createWaterShaderMaterial(
 
         float edgeMask = smoothstep(1.0, 0.90, dist);
         float centerBoil = smoothstep(uCascadeR * 0.85, 0.05, dist) * (0.35 + 0.45 * wave1);
-        float outerEdgeFoam = smoothstep(0.88, 0.96, dist) * edgeMask * (0.55 + 0.45 * wave2);
+        float outerEdgeFoam = smoothstep(0.86, 0.97, dist) * edgeMask * (0.58 + 0.42 * wave2);
 
         float foam = clamp(
-          caustics * 0.38 +
-          cascadeCollar * 0.88 +
-          jetCollar * 0.92 +
-          centerBoil * 0.42 +
-          smoothstep(0.78, 0.97, wave1 * wave2) * 0.34 +
-          outerEdgeFoam * 0.52,
+          caustics * 0.40 +
+          cascadeCollar * 0.90 +
+          jetCollar * 0.94 +
+          centerBoil * 0.44 +
+          smoothstep(0.76, 0.96, wave1 * wave2) * 0.34 +
+          outerEdgeFoam * 0.62,
           0.0,
           1.0
         );
 
-        vec3 deepJade = uColor * 0.82;
-        vec3 shallowTurq = vec3(0.42, 0.82, 0.80);
+        vec3 deepTeal = mix(uColor * 0.78, vec3(0.14, 0.56, 0.64), 0.65);
+        vec3 shallowAqua = vec3(0.42, 0.86, 0.88);
         vec3 skyReflect = vec3(0.84, 0.96, 1.0);
-        vec3 waterBase = mix(deepJade, shallowTurq, smoothstep(0.15, 0.92, dist) * 0.62 + clamp(vWaveH * 9.0, -0.15, 0.25));
-        waterBase = mix(waterBase, skyReflect, fresnel * 0.36);
+        vec3 waterBase = mix(deepTeal, shallowAqua, smoothstep(0.12, 0.92, dist) * 0.72 + clamp(vWaveH * 9.0, -0.15, 0.25));
+        waterBase += vec3(0.28, 0.64, 0.66) * caustics * 0.46;
+        waterBase = mix(waterBase, skyReflect, fresnel * 0.38);
 
-        vec3 col = mix(waterBase, uFoamColor, foam * 0.78) + vec3(1.0, 0.99, 0.94) * sunSpec * 0.85;
-        float alpha = edgeMask * (0.56 + foam * 0.32 + fresnel * 0.14 + sunSpec * 0.25);
+        vec3 col = mix(waterBase, uFoamColor, foam * 0.82) + vec3(1.0, 0.97, 0.88) * sunSpec * 1.05;
+        float alpha = edgeMask * (0.60 + foam * 0.30 + fresnel * 0.14 + sunSpec * 0.26);
         gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.95));
       }
     `,
@@ -224,24 +236,26 @@ export function createFountainStreamShaderMaterial(
       void main() {
         vec3 n = normalize(vViewNormal);
         vec3 viewDir = normalize(-vViewPos);
-        float fresnel = pow(1.0 - clamp(abs(dot(n, viewDir)), 0.0, 1.0), 2.1);
-        float sunGlint = pow(max(0.0, dot(n, normalize(vec3(0.4, 0.78, 0.48)))), 22.0);
+        float fresnel = pow(1.0 - clamp(abs(dot(n, viewDir)), 0.0, 1.0), 2.0);
+        vec3 sunDir = normalize(vec3(-0.38, 0.69, -0.61));
+        float sunGlint = pow(max(0.0, dot(n, sunDir)), 24.0);
 
         // Multi-strand flowing water ribbons scrolling down the trajectory
-        float flow1 = 0.5 + 0.5 * sin(vUv.y * 18.0 - uTime * uFlowSpeed * 3.8 + sin(vUv.x * 12.566) * 0.9 + vInstPhase);
-        float flow2 = 0.5 + 0.5 * sin(vUv.y * 30.0 - uTime * uFlowSpeed * 5.4 + cos(vUv.x * 25.132) * 0.7 - vInstPhase * 0.7);
-        float strand = smoothstep(0.32, 0.92, flow1 * 0.62 + flow2 * 0.38);
+        float flow1 = 0.5 + 0.5 * sin(vUv.y * 19.0 - uTime * uFlowSpeed * 3.8 + sin(vUv.x * 12.566) * 0.9 + vInstPhase);
+        float flow2 = 0.5 + 0.5 * sin(vUv.y * 32.0 - uTime * uFlowSpeed * 5.6 + cos(vUv.x * 25.132) * 0.7 - vInstPhase * 0.7);
+        float strand = smoothstep(0.28, 0.90, flow1 * 0.62 + flow2 * 0.38);
+        float droplets = pow(clamp(flow1 * 0.52 + flow2 * 0.48, 0.0, 1.0), 3.6);
 
         // Liquid gets more aerated & frothy near apex and splash entry
         float aeration = smoothstep(0.08, 0.82, vUv.y) * 0.55 + strand * 0.45;
-        vec3 col = mix(uBaseColor, uFoamColor, clamp(aeration * 0.78 + fresnel * 0.35, 0.0, 1.0));
-        col += vec3(1.0) * sunGlint * 0.55;
+        vec3 col = mix(uBaseColor, uFoamColor, clamp(aeration * 0.80 + fresnel * 0.38, 0.0, 1.0));
+        col += vec3(1.0, 0.98, 0.92) * (droplets * 0.58 + sunGlint * 0.68);
 
         // Soft entry & nozzle taper so streams never show sharp polygon cuts
         float entryFade = smoothstep(1.0, 0.84, vUv.y);
         float launchLock = smoothstep(0.0, 0.08, vUv.y);
-        float alpha = (0.48 + strand * 0.30 + fresnel * 0.24) * entryFade * (0.75 + 0.25 * launchLock);
-        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.90));
+        float alpha = (0.48 + strand * 0.30 + droplets * 0.14 + fresnel * 0.24) * entryFade * (0.75 + 0.25 * launchLock);
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.92));
       }
     `,
   });
@@ -385,8 +399,12 @@ export function createPortalFieldShaderMaterial(
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
       void main() {
         vUv = uv;
+        vWorldPos = (modelMatrix * vec4(position, 1.0)).xyz;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }
     `,
@@ -397,23 +415,34 @@ export function createPortalFieldShaderMaterial(
       uniform float uOpacity;
       uniform float uActive;
       varying vec2 vUv;
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
 
       void main() {
         vec2 p = vUv * 2.0 - 1.0;
         float r = length(p);
+        if (r > 1.02) discard;
         float ang = atan(p.y, p.x);
 
-        float swirl = sin(r * 10.0 - uTime * 3.0 + ang * 3.0);
-        float curtain = 0.5 + 0.5 * sin(vUv.y * 14.0 - uTime * 3.5 + sin(vUv.x * 10.0 + uTime * 1.8) * 0.8);
-        float energy = smoothstep(-0.25, 0.88, swirl * 0.5 + curtain * 0.5);
+        // High-contrast counter-rotating 3-arm spiral vortex matching golden-amber plaza portal
+        float arm1 = sin(ang * 3.0 + r * 11.0 - uTime * 3.6);
+        float arm2 = sin(ang * 3.0 - r * 8.5 + uTime * 2.4);
+        float vortex = smoothstep(-0.15, 0.85, arm1 * 0.65 + arm2 * 0.35);
+        float ribbons = smoothstep(0.25, 0.92, sin(ang * 3.0 + r * 15.0 - uTime * 4.4) * 0.5 + 0.5);
 
-        float edgeFade = smoothstep(1.04, 0.48, r);
-        float rimGlow = smoothstep(0.45, 0.85, r) * smoothstep(1.02, 0.80, r);
-        float coreBright = exp(-r * r * 2.2) * (0.4 + 0.5 * uActive);
+        vec3 nW = normalize(vWorldNormal);
+        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+        float fresnel = pow(1.0 - clamp(abs(dot(nW, viewDir)), 0.0, 1.0), 2.4);
 
-        vec3 col = mix(uColor, uSecondaryColor, clamp(energy * 0.65 + coreBright * 0.55 + rimGlow * 0.35, 0.0, 1.0));
-        float alpha = (edgeFade * (0.28 + 0.52 * energy) + rimGlow * 0.42 + coreBright * 0.30) * uOpacity;
-        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.90));
+        float edgeFade = smoothstep(1.02, 0.52, r);
+        float rimPulse = smoothstep(0.68, 0.90, r) * smoothstep(1.01, 0.86, r) * (0.75 + 0.25 * sin(uTime * 4.2 + ang * 6.0));
+        float coreBright = exp(-r * r * 3.2) * (0.55 + 0.45 * uActive);
+
+        vec3 darkLane = uColor * 0.28;
+        vec3 midGlow = mix(darkLane, uColor * 1.15, vortex);
+        vec3 col = mix(midGlow, uSecondaryColor, clamp(ribbons * 0.55 + coreBright * 0.85 + rimPulse * 0.65 + fresnel * 0.45, 0.0, 1.0));
+        float alpha = (edgeFade * (0.22 + 0.62 * vortex) + rimPulse * 0.48 + coreBright * 0.40 + fresnel * 0.25) * uOpacity;
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.94));
       }
     `,
   });
@@ -1711,5 +1740,250 @@ export function createRollingMistOverlayShader() {
     `,
   };
 }
+
+/**
+ * Lightweight single-pass diorama tilt-shift & depth framing ShaderPass.
+ * Applies a subtle 5-tap bokeh micro-blur in the upper/lower diorama bands plus a
+ * gentle sunlit-diorama edge vignette while preserving razor-sharp center gameplay readability.
+ */
+export function createDioramaTiltShiftShader() {
+  return {
+    name: 'DioramaTiltShiftShader',
+    uniforms: {
+      tDiffuse: { value: null as THREE.Texture | null },
+      uBlurAmount: { value: 0.95 },
+      uFocusY: { value: 0.48 },
+      uBandWidth: { value: 0.24 },
+      uVignette: { value: 0.14 },
+      uResolution: { value: new THREE.Vector2(1280, 720) },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D tDiffuse;
+      uniform float uBlurAmount;
+      uniform float uFocusY;
+      uniform float uBandWidth;
+      uniform float uVignette;
+      uniform vec2 uResolution;
+      varying vec2 vUv;
+
+      void main() {
+        vec4 center = texture2D(tDiffuse, vUv);
+        float distY = abs(vUv.y - uFocusY);
+        float blurMask = smoothstep(uBandWidth * 0.55, uBandWidth * 1.95, distY) * uBlurAmount;
+
+        vec3 rgb = center.rgb;
+        if (blurMask > 0.01) {
+          vec2 texel = (1.65 * blurMask) / max(uResolution, vec2(1.0));
+          vec3 s1 = texture2D(tDiffuse, clamp(vUv + vec2(texel.x * 0.7, texel.y), vec2(0.001), vec2(0.999))).rgb;
+          vec3 s2 = texture2D(tDiffuse, clamp(vUv + vec2(-texel.x * 0.7, texel.y), vec2(0.001), vec2(0.999))).rgb;
+          vec3 s3 = texture2D(tDiffuse, clamp(vUv + vec2(texel.x * 0.7, -texel.y), vec2(0.001), vec2(0.999))).rgb;
+          vec3 s4 = texture2D(tDiffuse, clamp(vUv + vec2(-texel.x * 0.7, -texel.y), vec2(0.001), vec2(0.999))).rgb;
+          vec3 blurred = (rgb + s1 + s2 + s3 + s4) * 0.2;
+          rgb = mix(rgb, blurred, clamp(blurMask * 0.72, 0.0, 0.78));
+        }
+
+        if (uVignette > 0.001) {
+          vec2 p = vUv - 0.5;
+          float vig = smoothstep(0.32, 0.86, dot(p, p) * 1.85);
+          // Warm-to-cool diorama perimeter framing (never muddy black)
+          vec3 edgeTint = vec3(0.84, 0.89, 0.96);
+          rgb = mix(rgb, rgb * edgeTint, vig * uVignette);
+        }
+
+        gl_FragColor = vec4(rgb, center.a);
+      }
+    `,
+  };
+}
+
+/**
+ * Stylized crisp alpha-cutout expanding impact ring with starburst radial notches.
+ */
+export function createImpactRingShaderMaterial(
+  colorHex = 0x38bdf8,
+  secondaryHex = 0xffffff
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+    uniforms: {
+      uTime: { value: 0 },
+      uProgress: { value: 0 },
+      uColor: { value: new THREE.Color(colorHex) },
+      uSecondaryColor: { value: new THREE.Color(secondaryHex) },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uProgress;
+      uniform vec3 uColor;
+      uniform vec3 uSecondaryColor;
+      varying vec2 vUv;
+
+      void main() {
+        vec2 p = (vUv - 0.5) * 2.0;
+        float r = length(p);
+        if (r > 1.0 || r < 0.25) discard;
+        float ang = atan(p.y, p.x);
+
+        float notches = 0.055 * cos(ang * 12.0 + uProgress * 4.5 + uTime * 2.5);
+        float innerEdge = mix(0.46, 0.72, uProgress) + notches * (1.0 - uProgress * 0.5);
+        float outerEdge = mix(0.84, 0.99, uProgress) + notches * 0.6;
+        float ringMask = smoothstep(innerEdge - 0.03, innerEdge + 0.03, r)
+          * smoothstep(outerEdge + 0.03, outerEdge - 0.03, r);
+        float coreBand = smoothstep(innerEdge + 0.01, (innerEdge + outerEdge) * 0.5, r)
+          * smoothstep(outerEdge - 0.01, (innerEdge + outerEdge) * 0.5, r);
+
+        float fade = 1.0 - smoothstep(0.35, 1.0, uProgress);
+        float alpha = ringMask * fade;
+        if (alpha < 0.08) discard;
+
+        vec3 col = mix(uColor * 1.45, uSecondaryColor, clamp(coreBand * 0.85, 0.0, 1.0));
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
+      }
+    `,
+  });
+}
+
+/**
+ * Grounded enemy attack telegraph shader with polygonOffset, fill sweep (uProgress),
+ * and pulsing perimeter warning danger ring or lane rails.
+ */
+export function createTelegraphDecalShaderMaterial(
+  colorHex = 0xef4444,
+  isLane = false
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+    uniforms: {
+      uTime: { value: 0 },
+      uProgress: { value: 0 },
+      uColor: { value: new THREE.Color(colorHex) },
+      uIsLane: { value: isLane ? 1.0 : 0.0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uProgress;
+      uniform vec3 uColor;
+      uniform float uIsLane;
+      varying vec2 vUv;
+
+      void main() {
+        float prog = clamp(uProgress, 0.0, 1.0);
+        float urgency = smoothstep(0.76, 1.0, prog);
+        float strobe = 0.82 + 0.18 * sin(uTime * mix(10.0, 26.0, urgency));
+
+        float fill = 0.0;
+        float border = 0.0;
+        float lead = 0.0;
+
+        if (uIsLane > 0.5) {
+          float xDist = abs(vUv.x - 0.5) * 2.0;
+          if (xDist > 1.0) discard;
+          border = smoothstep(0.80, 0.90, xDist) * smoothstep(1.0, 0.93, xDist);
+          float topCap = smoothstep(0.92, 0.97, vUv.y);
+          border = max(border, topCap * 0.85);
+          fill = smoothstep(prog + 0.02, max(0.0, prog - 0.05), vUv.y) * smoothstep(0.92, 0.78, xDist);
+          lead = exp(-pow((vUv.y - prog) / 0.05, 2.0)) * smoothstep(0.92, 0.75, xDist);
+        } else {
+          vec2 p = (vUv - 0.5) * 2.0;
+          float r = length(p);
+          if (r > 1.0) discard;
+          border = smoothstep(0.87, 0.93, r) * smoothstep(1.0, 0.95, r);
+          fill = smoothstep(prog + 0.02, max(0.0, prog - 0.05), r) * smoothstep(0.96, 0.88, r);
+          lead = exp(-pow((r - prog) / 0.045, 2.0));
+        }
+
+        vec3 baseCol = mix(uColor, vec3(1.0, 0.92, 0.65), clamp(lead * 0.75 + urgency * 0.35, 0.0, 1.0));
+        float alpha = (fill * (0.18 + 0.18 * prog) + border * 0.78 + lead * 0.42) * strobe;
+        if (alpha < 0.03) discard;
+        gl_FragColor = vec4(baseCol * 1.35, clamp(alpha, 0.0, 0.88));
+      }
+    `,
+  });
+}
+
+/**
+ * Tapered weapon slash / dash / portal helix ribbon trail shader with bright center core
+ * and clean alpha-cutout edges.
+ */
+export function createRibbonTrailShaderMaterial(
+  colorHex = 0x38bdf8,
+  secondaryHex = 0xffffff
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+    uniforms: {
+      uTime: { value: 0 },
+      uColor: { value: new THREE.Color(colorHex) },
+      uSecondaryColor: { value: new THREE.Color(secondaryHex) },
+      uOpacity: { value: 0.92 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform vec3 uColor;
+      uniform vec3 uSecondaryColor;
+      uniform float uOpacity;
+      varying vec2 vUv;
+
+      void main() {
+        float across = abs(vUv.y * 2.0 - 1.0);
+        float edgeMask = smoothstep(1.0, 0.28, across);
+        float core = pow(clamp(1.0 - across, 0.0, 1.0), 2.8);
+        float tailFade = pow(clamp(1.0 - vUv.x, 0.0, 1.0), 1.35);
+        float headTaper = smoothstep(0.0, 0.08, vUv.x);
+        float streak = 0.68 + 0.32 * sin(vUv.x * 16.0 - uTime * 12.0 + vUv.y * 4.0);
+
+        float alpha = edgeMask * tailFade * (0.65 + 0.35 * headTaper) * streak * uOpacity;
+        if (alpha < 0.04) discard;
+
+        vec3 col = mix(uColor * 1.35, uSecondaryColor, clamp(core * 0.85, 0.0, 1.0));
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
+      }
+    `,
+  });
+}
+
+
 
 

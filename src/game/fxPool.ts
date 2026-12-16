@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { ElementalReactionType } from './combat';
 import { EnemyTier, getGroundElevation, RENDER_LAYERS, ZombieKind } from './constants';
 import { getLodConfigForTier, QualityTier, setHierarchyLayer } from './layerBloomPass';
 import {
@@ -10,11 +11,13 @@ import {
   createProjectileEntity,
   createZombieEntity,
   ExpOrbEntity,
+  ParticlePool,
   PickupEntity,
   ProjectileEntity,
   reconfigureProjectileEntity,
   reconfigureExpOrbEntity,
   reconfigureZombieEntity,
+  SparkStreakPool,
   ZombieEntity,
   ZombieTemplateSet,
 } from './entities';
@@ -26,8 +29,10 @@ import {
   createCrystalSpireShaderMaterial,
   createEnergyBeamShaderMaterial,
   createImpactDomeShaderMaterial,
+  createImpactRingShaderMaterial,
   createLightPillarShaderMaterial,
   createMagmaSpikeShaderMaterial,
+  createRibbonTrailShaderMaterial,
   createShadowDomeShaderMaterial,
   createShockwaveRippleShaderMaterial,
   createSlashTrailShaderMaterial,
@@ -36,6 +41,7 @@ import {
 
 export type FxKind =
   | 'ring'
+  | 'impactRing'
   | 'beam'
   | 'rune'
   | 'dome'
@@ -193,6 +199,7 @@ export class FxPool {
   private readonly registry: ResourceRegistry;
   private readonly pools: Record<FxKind, PooledFxSlot[]> = {
     ring: [],
+    impactRing: [],
     beam: [],
     rune: [],
     dome: [],
@@ -219,6 +226,7 @@ export class FxPool {
     );
     this.geos = {
       ring: flatDisc,
+      impactRing: flatDisc,
       rune: flatDisc,
       beam: registry.trackGeo(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5)),
       dome: domeGeo,
@@ -242,6 +250,9 @@ export class FxPool {
     for (let i = 0; i < prewarmPerKind; i++) {
       this.pools.ring.push(this.createSlot('ring'));
       this.pools.beam.push(this.createSlot('beam'));
+      if (i < 8) {
+        this.pools.impactRing.push(this.createSlot('impactRing'));
+      }
       if (i < 6) {
         this.pools.rune.push(this.createSlot('rune'));
         this.pools.dome.push(this.createSlot('dome'));
@@ -264,6 +275,9 @@ export class FxPool {
   private createMatForKind(kind: FxKind): THREE.ShaderMaterial {
     let mat: THREE.ShaderMaterial;
     switch (kind) {
+      case 'impactRing':
+        mat = createImpactRingShaderMaterial();
+        break;
       case 'rune':
         mat = createArcaneRuneCircleShaderMaterial();
         break;
@@ -463,11 +477,117 @@ export class FxPool {
     this.activeSlots.length = 0;
   }
 
+  public spawnElementalReactionVfx(
+    reaction: ElementalReactionType,
+    x: number,
+    y: number,
+    z: number,
+    particles?: ParticlePool,
+    sparkStreaks?: SparkStreakPool,
+    targetX?: number,
+    targetZ?: number
+  ): void {
+    switch (reaction) {
+      case 'vaporize':
+        this.spawnExt({ kind: 'impactRing', x, z, s0: 0.45, s1: 3.4, hex: 0x38bdf8, secondaryHex: 0xfef08a, life: 0.34 });
+        this.spawnExt({ kind: 'dome', x, z, s0: 0.5, s1: 2.3, hex: 0xfef3c7, life: 0.3 });
+        particles?.burst(x, y, z, 0xe0f2fe, 14, 9.5);
+        sparkStreaks?.burstRadial(x, y, z, 0xfbbf24, 14, 14, 0.28, -6);
+        break;
+      case 'overload':
+        this.spawnExt({ kind: 'impactRing', x, z, s0: 0.65, s1: 4.5, hex: 0xf97316, secondaryHex: 0xfef08a, life: 0.4 });
+        this.spawnExt({ kind: 'dome', x, z, s0: 0.6, s1: 3.1, hex: 0xea580c, life: 0.34 });
+        this.spawnExt({ kind: 'magmaSpike', x, z, s0: 0.4, s1: 1.35, width: 1.15, hex: 0xf43f5e, secondaryHex: 0xfef08a, life: 0.45 });
+        particles?.burst(x, y, z, 0xf97316, 18, 12);
+        sparkStreaks?.burstRadial(x, y, z, 0xfb7185, 22, 18, 0.32, -8);
+        break;
+      case 'superconduct':
+        this.spawnExt({ kind: 'impactRing', x, z, s0: 0.5, s1: 4.0, hex: 0x67e8f9, secondaryHex: 0xc084fc, life: 0.36 });
+        this.spawnExt({ kind: 'rune', x, z, s0: 0.8, s1: 3.2, hex: 0xa855f7, life: 0.48, spinY: 3.2 });
+        this.spawnExt({ kind: 'crystalSpire', x, z, s0: 0.3, s1: 1.05, width: 0.9, hex: 0xa5f3fc, secondaryHex: 0xe9d5ff, life: 0.42 });
+        particles?.burst(x, y, z, 0xa5f3fc, 14, 10.5);
+        sparkStreaks?.burstRadial(x, y, z, 0xc084fc, 16, 16, 0.3, -4);
+        break;
+      case 'shatter':
+        this.spawnExt({ kind: 'impactRing', x, z, s0: 0.55, s1: 3.8, hex: 0xe0f2fe, secondaryHex: 0xfbbf24, life: 0.36 });
+        this.spawnExt({ kind: 'crystalSpire', x: x + 0.3, z, rotY: 0.5, s0: 0.35, s1: 1.25, width: 0.95, hex: 0xbae6fd, secondaryHex: 0xffffff, life: 0.46 });
+        this.spawnExt({ kind: 'crystalSpire', x: x - 0.3, z, rotY: -0.7, s0: 0.3, s1: 1.1, width: 0.85, hex: 0xd97706, secondaryHex: 0xfef3c7, life: 0.44, delaySec: 0.03 });
+        particles?.burst(x, y, z, 0xbae6fd, 18, 11);
+        sparkStreaks?.burstRadial(x, y, z, 0xfde047, 16, 15, 0.3, -12);
+        break;
+      case 'bloom':
+        this.spawnExt({ kind: 'impactRing', x, z, s0: 0.5, s1: 3.8, hex: 0x22c55e, secondaryHex: 0x86efac, life: 0.4 });
+        this.spawnExt({ kind: 'rune', x, z, s0: 0.85, s1: 3.2, hex: 0x10b981, life: 0.54, spinY: 2.2 });
+        this.spawnExt({ kind: 'dome', x, z, s0: 0.5, s1: 2.5, hex: 0x34d399, life: 0.36 });
+        particles?.burst(x, y, z, 0x4ade80, 16, 9);
+        sparkStreaks?.burstRadial(x, y, z, 0x86efac, 14, 12, 0.34, -4);
+        break;
+      case 'wildfire':
+        this.spawnExt({ kind: 'impactRing', x, z, s0: 0.6, s1: 4.4, hex: 0xef4444, secondaryHex: 0x84cc16, life: 0.4 });
+        this.spawnExt({ kind: 'magmaSpike', x, z, s0: 0.35, s1: 1.2, width: 1.0, hex: 0xf97316, secondaryHex: 0xfef08a, life: 0.46 });
+        this.spawnExt({ kind: 'lightPillar', x, z, s0: 0.9, s1: 3.6, width: 0.65, hex: 0xfbbf24, secondaryHex: 0xfef08a, life: 0.36 });
+        particles?.burst(x, y, z, 0xfb923c, 18, 11.5);
+        sparkStreaks?.burstRadial(x, y, z, 0xa3e635, 18, 16, 0.32, -5);
+        break;
+      case 'electro_charged':
+        this.spawnExt({ kind: 'impactRing', x, z, s0: 0.45, s1: 3.6, hex: 0xa855f7, secondaryHex: 0x38bdf8, life: 0.34 });
+        this.spawnExt({ kind: 'rune', x, z, s0: 0.7, s1: 2.8, hex: 0x818cf8, life: 0.44, spinY: -3.6 });
+        particles?.burst(x, y, z, 0xc084fc, 14, 10);
+        sparkStreaks?.burstRadial(x, y, z, 0x38bdf8, 16, 17, 0.28, -4);
+        if (targetX !== undefined && targetZ !== undefined) {
+          const dx = targetX - x;
+          const dz = targetZ - z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.3) {
+            const rotY = Math.atan2(dx, dz);
+            const nx = -dz / dist;
+            const nz = dx / dist;
+            this.spawnExt({
+              kind: 'beam',
+              x: x + nx * 0.14,
+              y,
+              z: z + nz * 0.14,
+              rotY,
+              s0: dist,
+              s1: dist,
+              width: 0.58,
+              hex: 0xa855f7,
+              secondaryHex: 0xe0f2fe,
+              life: 0.24,
+            });
+            this.spawnExt({
+              kind: 'beam',
+              x: x - nx * 0.14,
+              y: y + 0.12,
+              z: z - nz * 0.14,
+              rotY: rotY + 0.04,
+              s0: dist * 0.96,
+              s1: dist,
+              width: 0.38,
+              hex: 0x38bdf8,
+              secondaryHex: 0xffffff,
+              life: 0.22,
+              delaySec: 0.03,
+            });
+            this.spawnExt({ kind: 'impactRing', x: targetX, z: targetZ, s0: 0.35, s1: 2.3, hex: 0xc084fc, secondaryHex: 0xe0f2fe, life: 0.26, delaySec: 0.03 });
+          }
+        }
+        break;
+      case 'swirl':
+        this.spawnExt({ kind: 'impactRing', x, z, s0: 0.55, s1: 4.2, hex: 0x5eead4, secondaryHex: 0xffffff, life: 0.38 });
+        this.spawnExt({ kind: 'rune', x, z, s0: 0.8, s1: 3.4, hex: 0x2dd4bf, life: 0.46, spinY: 4.8 });
+        sparkStreaks?.burstImplode(x, y, z, 3.0, 0x99f6e4, 12, 0.24);
+        particles?.burst(x, y, z, 0x5eead4, 16, 11);
+        break;
+    }
+  }
+
   public getStats(): { active: number; pooled: number } {
     return {
       active: this.activeSlots.length,
       pooled:
         this.pools.ring.length +
+        this.pools.impactRing.length +
         this.pools.beam.length +
         this.pools.rune.length +
         this.pools.dome.length +
@@ -478,6 +598,225 @@ export class FxPool {
         this.pools.shadowDome.length +
         this.pools.spectralSteed.length,
     };
+  }
+}
+
+interface RibbonSlice {
+  ax: number;
+  ay: number;
+  az: number;
+  bx: number;
+  by: number;
+  bz: number;
+  life: number;
+  maxLife: number;
+}
+
+/**
+ * Zero-GC pooled tapered ribbon mesh for weapon swing arcs and dash trails.
+ */
+export class TaperedRibbonTrail {
+  public readonly mesh: THREE.Mesh;
+  public readonly mat: THREE.ShaderMaterial;
+  private readonly geo: THREE.BufferGeometry;
+  private readonly posAttr: THREE.BufferAttribute;
+  private readonly uvAttr: THREE.BufferAttribute;
+  private readonly positions: Float32Array;
+  private readonly uvs: Float32Array;
+  private readonly maxPoints: number;
+  private effectiveMaxPoints: number;
+  private readonly slices: RibbonSlice[] = [];
+  private activeCount = 0;
+  private elapsed = 0;
+  private lastCenterX = 0;
+  private lastCenterZ = 0;
+  private hasLastCenter = false;
+
+  constructor(
+    scene: THREE.Scene,
+    registry: ResourceRegistry,
+    maxSegments = 20,
+    colorHex = 0x38bdf8,
+    secondaryHex = 0xffffff
+  ) {
+    this.maxPoints = Math.max(4, maxSegments + 1);
+    this.effectiveMaxPoints = this.maxPoints;
+    const vertCount = this.maxPoints * 2;
+    this.positions = new Float32Array(vertCount * 3);
+    this.uvs = new Float32Array(vertCount * 2);
+
+    const indices: number[] = [];
+    for (let i = 0; i < this.maxPoints - 1; i++) {
+      const a = i * 2;
+      const b = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      indices.push(a, b, c, b, d, c);
+    }
+
+    this.geo = registry.trackGeo(new THREE.BufferGeometry());
+    this.posAttr = new THREE.BufferAttribute(this.positions, 3);
+    this.posAttr.setUsage(THREE.DynamicDrawUsage);
+    this.uvAttr = new THREE.BufferAttribute(this.uvs, 2);
+    this.uvAttr.setUsage(THREE.DynamicDrawUsage);
+    this.geo.setAttribute('position', this.posAttr);
+    this.geo.setAttribute('uv', this.uvAttr);
+    this.geo.setIndex(indices);
+    this.geo.setDrawRange(0, 0);
+
+    this.mat = registry.trackMat(createRibbonTrailShaderMaterial(colorHex, secondaryHex));
+    this.mesh = new THREE.Mesh(this.geo, this.mat);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 7;
+    this.mesh.visible = false;
+    setHierarchyLayer(this.mesh, RENDER_LAYERS.ATTACK_FX);
+    scene.add(this.mesh);
+
+    for (let i = 0; i < this.maxPoints; i++) {
+      this.slices.push({ ax: 0, ay: 0, az: 0, bx: 0, by: 0, bz: 0, life: 0, maxLife: 0.16 });
+    }
+  }
+
+  public setColors(primaryHex: number, secondaryHex = 0xffffff): void {
+    this.mat.uniforms.uColor.value.setHex(primaryHex);
+    this.mat.uniforms.uSecondaryColor.value.setHex(secondaryHex);
+  }
+
+  public setLodLevel(tier: QualityTier): void {
+    const scale = getLodConfigForTier(tier).particleScale;
+    this.effectiveMaxPoints = Math.max(6, Math.min(this.maxPoints, Math.round(this.maxPoints * scale)));
+    if (this.activeCount > this.effectiveMaxPoints) {
+      this.activeCount = this.effectiveMaxPoints;
+    }
+  }
+
+  public pushEdge(base: THREE.Vector3, tip: THREE.Vector3, lifeSec = 0.16): void {
+    const maxLife = Math.max(0.04, lifeSec);
+    if (this.activeCount > 0) {
+      const head = this.slices[0];
+      const db = Math.hypot(base.x - head.ax, base.y - head.ay, base.z - head.az);
+      const dt = Math.hypot(tip.x - head.bx, tip.y - head.by, tip.z - head.bz);
+      if (db < 0.03 && dt < 0.03) {
+        head.life = maxLife;
+        return;
+      }
+    }
+
+    const cap = Math.min(this.activeCount, this.effectiveMaxPoints - 1);
+    const tail = this.slices[cap];
+    for (let i = cap; i > 0; i--) {
+      this.slices[i] = this.slices[i - 1];
+    }
+    tail.ax = base.x;
+    tail.ay = base.y;
+    tail.az = base.z;
+    tail.bx = tip.x;
+    tail.by = tip.y;
+    tail.bz = tip.z;
+    tail.life = maxLife;
+    tail.maxLife = maxLife;
+    this.slices[0] = tail;
+    if (this.activeCount < this.effectiveMaxPoints) {
+      this.activeCount++;
+    }
+  }
+
+  public pushCenter(pos: THREE.Vector3, halfWidth = 0.42, lifeSec = 0.22): void {
+    let dirX = 0;
+    let dirZ = 1;
+    if (this.hasLastCenter) {
+      const dx = pos.x - this.lastCenterX;
+      const dz = pos.z - this.lastCenterZ;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.02) {
+        dirX = dx / d;
+        dirZ = dz / d;
+      }
+    }
+    this.lastCenterX = pos.x;
+    this.lastCenterZ = pos.z;
+    this.hasLastCenter = true;
+    const px = -dirZ * halfWidth;
+    const pz = dirX * halfWidth;
+
+    const maxLife = Math.max(0.04, lifeSec);
+    const cap = Math.min(this.activeCount, this.effectiveMaxPoints - 1);
+    const tail = this.slices[cap];
+    for (let i = cap; i > 0; i--) {
+      this.slices[i] = this.slices[i - 1];
+    }
+    tail.ax = pos.x - px;
+    tail.ay = pos.y;
+    tail.az = pos.z - pz;
+    tail.bx = pos.x + px;
+    tail.by = pos.y;
+    tail.bz = pos.z + pz;
+    tail.life = maxLife;
+    tail.maxLife = maxLife;
+    this.slices[0] = tail;
+    if (this.activeCount < this.effectiveMaxPoints) {
+      this.activeCount++;
+    }
+  }
+
+  public update(dt: number): void {
+    this.elapsed += dt;
+    this.mat.uniforms.uTime.value = this.elapsed;
+
+    let writeIdx = 0;
+    for (let i = 0; i < this.activeCount; i++) {
+      const s = this.slices[i];
+      s.life -= dt;
+      if (s.life > 0) {
+        writeIdx = i + 1;
+      }
+    }
+    this.activeCount = writeIdx;
+
+    if (this.activeCount < 2) {
+      this.mesh.visible = false;
+      this.geo.setDrawRange(0, 0);
+      return;
+    }
+
+    const denom = Math.max(1, this.activeCount - 1);
+    for (let i = 0; i < this.activeCount; i++) {
+      const s = this.slices[i];
+      const u = i / denom;
+      const lifeRatio = Math.max(0, Math.min(1, s.life / s.maxLife));
+      const widthScale = (1.0 - 0.85 * u) * (0.25 + 0.75 * lifeRatio);
+      const mx = (s.ax + s.bx) * 0.5;
+      const my = (s.ay + s.by) * 0.5;
+      const mz = (s.az + s.bz) * 0.5;
+      const hx = (s.bx - mx) * widthScale;
+      const hy = (s.by - my) * widthScale;
+      const hz = (s.bz - mz) * widthScale;
+
+      const v = i * 2;
+      this.positions[v * 3] = mx - hx;
+      this.positions[v * 3 + 1] = my - hy;
+      this.positions[v * 3 + 2] = mz - hz;
+      this.positions[(v + 1) * 3] = mx + hx;
+      this.positions[(v + 1) * 3 + 1] = my + hy;
+      this.positions[(v + 1) * 3 + 2] = mz + hz;
+
+      this.uvs[v * 2] = u;
+      this.uvs[v * 2 + 1] = 0;
+      this.uvs[(v + 1) * 2] = u;
+      this.uvs[(v + 1) * 2 + 1] = 1;
+    }
+
+    this.posAttr.needsUpdate = true;
+    this.uvAttr.needsUpdate = true;
+    this.geo.setDrawRange(0, (this.activeCount - 1) * 6);
+    this.mesh.visible = true;
+  }
+
+  public clear(): void {
+    this.activeCount = 0;
+    this.hasLastCenter = false;
+    this.mesh.visible = false;
+    this.geo.setDrawRange(0, 0);
   }
 }
 
