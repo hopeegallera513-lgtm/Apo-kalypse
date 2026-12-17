@@ -164,7 +164,7 @@ export const SkillTreeGraph: React.FC<SkillTreeGraphProps> = ({ rpg, onRpg }) =>
   return (
     <div
       onPointerDown={(e) => e.stopPropagation()}
-      className="pointer-events-auto relative z-40 mt-[clamp(34px,7.5dvh,48px)] flex h-[82dvh] flex-1 flex-col justify-between overflow-hidden rounded-2xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 px-4 py-3 text-[#3a3126] shadow-2xl backdrop-blur-md"
+      className="pointer-events-auto relative z-40 mt-[clamp(34px,7.5dvh,48px)] flex h-[82dvh] flex-1 flex-col justify-between overflow-hidden rounded-2xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 px-4 py-3 text-[#3a3126] shadow-2xl"
     >
       {/* Top Header Strip */}
       <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 border-b border-[#cbbba0] pb-2">

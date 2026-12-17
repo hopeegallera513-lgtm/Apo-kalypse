@@ -3,23 +3,31 @@ import { Device } from '@capacitor/device';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import {
+  LEGACY_SAVE_STRING_PREFIX,
   MigrationResult,
   OfflineSaveState,
   SAVE_STRING_PREFIX,
-  SAVE_VERSION,
   validateAndMigrateSave,
 } from './saveTypes';
+import {
+  PreserveLocalPreferences,
+  compactSaveState,
+  expandCompactSavePayload,
+} from './compactSave';
 
 const DEVICE_ID_STORAGE_KEY = 'apokalypse_device_id_v1';
 
-// Deterministic offline key material so exported APO1-... save strings survive
+// Deterministic offline key material so exported APO2-/APO1- save strings survive
 // full app uninstalls, reinstalls, and device transfers with zero backend/internet.
 const APP_CRYPTO_SECRET = 'APO-KALYPSE::KIDAPAWAN-PLAZA::OFFLINE-RECOVERY::V1';
 const APP_CRYPTO_SALT = 'APO-KALYPSE-PBKDF2-SALT-V1';
 const PBKDF2_ITERATIONS = 100_000;
 const IV_BYTE_LENGTH = 12;
 const CHECKSUM_BYTE_LENGTH = 32;
-const FORMAT_VERSION_BYTE = 1;
+const LEGACY_FORMAT_VERSION_BYTE = 1;
+const COMPACT_FORMAT_VERSION_BYTE = 2;
+const CODEC_RAW_UTF8 = 0;
+const CODEC_DEFLATE_RAW = 1;
 
 let cachedDeviceId: string | null = null;
 let cachedAesKeyPromise: Promise<CryptoKey> | null = null;
@@ -171,8 +179,53 @@ function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
   return diff === 0;
 }
 
+async function readAllStreamBytes(stream: ReadableStream<Uint8Array>): Promise<Uint8Array<ArrayBuffer>> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value && value.length > 0) {
+      chunks.push(value);
+      total += value.length;
+    }
+  }
+  const out = new Uint8Array(new ArrayBuffer(total));
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.length;
+  }
+  return out;
+}
+
+async function tryCompressDeflateRaw(input: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer> | null> {
+  if (typeof CompressionStream !== 'function') return null;
+  try {
+    const cs = new CompressionStream('deflate-raw');
+    const writer = cs.writable.getWriter();
+    await writer.write(input);
+    await writer.close();
+    return await readAllStreamBytes(cs.readable);
+  } catch {
+    return null;
+  }
+}
+
+async function decompressDeflateRaw(input: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
+  if (typeof DecompressionStream !== 'function') {
+    throw new Error('This browser cannot decompress APO2 save strings (missing DecompressionStream).');
+  }
+  const ds = new DecompressionStream('deflate-raw');
+  const writer = ds.writable.getWriter();
+  await writer.write(input);
+  await writer.close();
+  return readAllStreamBytes(ds.readable);
+}
+
 /**
- * Extracts a single compact APO1-... save string from either a raw pasted key
+ * Extracts a single compact APO2-... or legacy APO1-... save string from either a raw pasted key
  * or a full exported .txt backup file containing header lines.
  */
 export function extractSaveStringFromText(rawInput: string): string {
@@ -180,71 +233,62 @@ export function extractSaveStringFromText(rawInput: string): string {
   if (!trimmed) {
     throw new Error('Please paste a Recovery Save String or import a backup file.');
   }
-  const match = trimmed.match(/APO1-[A-Za-z0-9_-]+/);
-  if (match) {
-    return match[0];
+  const v2Match = trimmed.match(/APO2-[A-Za-z0-9_-]+/);
+  if (v2Match) {
+    return v2Match[0];
+  }
+  const v1Match = trimmed.match(/APO1-[A-Za-z0-9_-]+/);
+  if (v1Match) {
+    return v1Match[0];
   }
   return trimmed.replace(/\s+/g, '');
 }
 
 /**
- * Serializes and encrypts the full OfflineSaveState (including saveVersion,
- * lastUpdated UTC timestamp, and deviceId) into a compact tamper-resistant
- * `APO1-[Base64URL(formatByte + iv + AES-GCM ciphertext + SHA-256 checksum)]` string.
+ * Serializes, delta-compacts, compresses (deflate-raw), and AES-256-GCM encrypts
+ * the OfflineSaveState (excluding local audio/graphics settings) into a short
+ * `APO2-[Base64URL(codecByte + iv + AES-GCM ciphertext+tag)]` string.
  */
 export async function encodeSaveString(state: OfflineSaveState): Promise<string> {
   const subtle = getSubtleCrypto();
   const key = await getDerivedAesKey();
   const encoder = new TextEncoder();
 
-  const payload = encoder.encode(
-    JSON.stringify({
-      ...state,
-      saveVersion: state.saveVersion ?? SAVE_VERSION,
-      lastUpdated: state.lastUpdated || new Date().toISOString(),
-    })
-  );
+  const compact = compactSaveState(state);
+  const rawUtf8 = encoder.encode(JSON.stringify(compact));
+  const rawBytes = new Uint8Array(new ArrayBuffer(rawUtf8.length));
+  rawBytes.set(rawUtf8);
 
-  const iv = new Uint8Array(IV_BYTE_LENGTH);
+  const compressed = await tryCompressDeflateRaw(rawBytes);
+  const useDeflate = compressed !== null && compressed.length < rawBytes.length;
+  const codecByte = useDeflate ? CODEC_DEFLATE_RAW : CODEC_RAW_UTF8;
+  const plaintext = useDeflate ? compressed : rawBytes;
+
+  const iv = new Uint8Array(new ArrayBuffer(IV_BYTE_LENGTH));
   globalThis.crypto.getRandomValues(iv);
+  const aad = new Uint8Array(new ArrayBuffer(2));
+  aad[0] = COMPACT_FORMAT_VERSION_BYTE;
+  aad[1] = codecByte;
 
-  const ciphertextBuf = await subtle.encrypt({ name: 'AES-GCM', iv }, key, payload);
+  const ciphertextBuf = await subtle.encrypt(
+    { name: 'AES-GCM', iv, additionalData: aad },
+    key,
+    plaintext
+  );
   const ciphertext = new Uint8Array(ciphertextBuf);
 
-  // Body covered by SHA-256 checksum: [formatVersionByte(1) | iv(12) | ciphertext+tag]
-  const body = new Uint8Array(1 + iv.length + ciphertext.length);
-  body[0] = FORMAT_VERSION_BYTE;
-  body.set(iv, 1);
-  body.set(ciphertext, 1 + iv.length);
-
-  const checksumBuf = await subtle.digest('SHA-256', body);
-  const checksum = new Uint8Array(checksumBuf);
-
-  const packet = new Uint8Array(body.length + checksum.length);
-  packet.set(body, 0);
-  packet.set(checksum, body.length);
+  const packet = new Uint8Array(1 + iv.length + ciphertext.length);
+  packet[0] = codecByte;
+  packet.set(iv, 1);
+  packet.set(ciphertext, 1 + iv.length);
 
   return `${SAVE_STRING_PREFIX}${bytesToBase64Url(packet)}`;
 }
 
-/**
- * Decrypts an `APO1-...` save string, verifies its SHA-256 integrity checksum
- * and AES-GCM authentication tag, and runs version migration if needed.
- */
-export async function decodeSaveString(
-  rawInput: string,
-  fallbackDeviceId = ''
+async function decodeLegacyV1SaveString(
+  encodedBody: string,
+  fallbackDeviceId: string
 ): Promise<MigrationResult> {
-  const token = extractSaveStringFromText(rawInput);
-  if (!token.startsWith(SAVE_STRING_PREFIX)) {
-    throw new Error(`Invalid save string format: expected "${SAVE_STRING_PREFIX}..." prefix.`);
-  }
-
-  const encodedBody = token.slice(SAVE_STRING_PREFIX.length);
-  if (!encodedBody) {
-    throw new Error('Save string is empty after prefix.');
-  }
-
   let packet: Uint8Array<ArrayBuffer>;
   try {
     packet = base64UrlToBytes(encodedBody);
@@ -272,7 +316,7 @@ export async function decodeSaveString(
   }
 
   const formatVersion = body[0];
-  if (formatVersion !== FORMAT_VERSION_BYTE) {
+  if (formatVersion !== LEGACY_FORMAT_VERSION_BYTE) {
     throw new Error(`Unsupported recovery envelope format v${formatVersion}.`);
   }
 
@@ -289,6 +333,105 @@ export async function decodeSaveString(
 
   const jsonText = new TextDecoder().decode(plaintextBuf);
   return validateAndMigrateSave(jsonText, fallbackDeviceId);
+}
+
+async function decodeCompactV2SaveString(
+  encodedBody: string,
+  fallbackDeviceId: string,
+  preservePreferences?: PreserveLocalPreferences
+): Promise<MigrationResult> {
+  let packet: Uint8Array<ArrayBuffer>;
+  try {
+    packet = base64UrlToBytes(encodedBody);
+  } catch {
+    throw new Error('Save string contains invalid Base64 characters.');
+  }
+
+  // Minimum: 1 (codec) + 12 (iv) + 16 (GCM auth tag) = 29 bytes
+  const minBytes = 1 + IV_BYTE_LENGTH + 16;
+  if (packet.length < minBytes) {
+    throw new Error('Save string is truncated or corrupted.');
+  }
+
+  const codecByte = packet[0];
+  if (codecByte !== CODEC_RAW_UTF8 && codecByte !== CODEC_DEFLATE_RAW) {
+    throw new Error(`Unsupported compact recovery codec v${codecByte}.`);
+  }
+
+  const iv = packet.subarray(1, 1 + IV_BYTE_LENGTH);
+  const ciphertext = packet.subarray(1 + IV_BYTE_LENGTH);
+  const aad = new Uint8Array(new ArrayBuffer(2));
+  aad[0] = COMPACT_FORMAT_VERSION_BYTE;
+  aad[1] = codecByte;
+
+  const subtle = getSubtleCrypto();
+  const key = await getDerivedAesKey();
+  let decryptedBuf: ArrayBuffer;
+  try {
+    decryptedBuf = await subtle.decrypt(
+      { name: 'AES-GCM', iv, additionalData: aad },
+      key,
+      ciphertext
+    );
+  } catch {
+    throw new Error(
+      'Checksum verification failed (AES-GCM authentication mismatch). The save string may be corrupted, incomplete, or manually altered.'
+    );
+  }
+
+  const decryptedBytes = new Uint8Array(new ArrayBuffer(decryptedBuf.byteLength));
+  decryptedBytes.set(new Uint8Array(decryptedBuf));
+
+  let payloadBytes = decryptedBytes;
+  if (codecByte === CODEC_DEFLATE_RAW) {
+    try {
+      payloadBytes = await decompressDeflateRaw(decryptedBytes);
+    } catch {
+      throw new Error('Save string decompression failed. The payload may be corrupted.');
+    }
+  }
+
+  const jsonText = new TextDecoder().decode(payloadBytes);
+  let compactRaw: unknown;
+  try {
+    compactRaw = JSON.parse(jsonText);
+  } catch {
+    throw new Error('Save data is not valid JSON.');
+  }
+
+  const expanded = expandCompactSavePayload(compactRaw, fallbackDeviceId, preservePreferences);
+  return validateAndMigrateSave(expanded, fallbackDeviceId);
+}
+
+/**
+ * Decrypts either a short `APO2-...` or legacy `APO1-...` save string, verifies its
+ * cryptographic integrity tag/checksum, decompresses if needed, and runs version migration.
+ */
+export async function decodeSaveString(
+  rawInput: string,
+  fallbackDeviceId = '',
+  preservePreferences?: PreserveLocalPreferences
+): Promise<MigrationResult> {
+  const token = extractSaveStringFromText(rawInput);
+  if (token.startsWith(SAVE_STRING_PREFIX)) {
+    const encodedBody = token.slice(SAVE_STRING_PREFIX.length);
+    if (!encodedBody) {
+      throw new Error('Save string is empty after prefix.');
+    }
+    return decodeCompactV2SaveString(encodedBody, fallbackDeviceId, preservePreferences);
+  }
+
+  if (token.startsWith(LEGACY_SAVE_STRING_PREFIX)) {
+    const encodedBody = token.slice(LEGACY_SAVE_STRING_PREFIX.length);
+    if (!encodedBody) {
+      throw new Error('Save string is empty after prefix.');
+    }
+    return decodeLegacyV1SaveString(encodedBody, fallbackDeviceId);
+  }
+
+  throw new Error(
+    `Invalid save string format: expected "${SAVE_STRING_PREFIX}..." or "${LEGACY_SAVE_STRING_PREFIX}..." prefix.`
+  );
 }
 
 export interface ExportBackupResult {
@@ -310,7 +453,7 @@ export function formatBackupFileContents(
     `# Device ID: ${deviceId}`,
     `# Progress: Level ${level} | Wave ${state.currentWave} (Best ${state.bestWave}) | Servants ${state.unlockedServants.length}`,
     '# Keep this file safe outside the app folder before uninstalling.',
-    '# Paste the APO1-... line below (or import this .txt file) in Settings -> Data Management.',
+    '# Paste the APO2-... (or legacy APO1-...) line below (or import this .txt file) in Settings -> Data Management.',
     '',
     saveString,
     '',

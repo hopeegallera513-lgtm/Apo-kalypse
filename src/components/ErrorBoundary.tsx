@@ -30,8 +30,8 @@ export class ErrorBoundary extends Component<Props, State> {
   public render(): ReactNode {
     if (this.state.errorMessage) {
       return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#241d15]/75 p-6 text-[#3a3126] backdrop-blur-[2px]">
-          <div className="w-full max-w-md rounded-xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 p-6 shadow-2xl backdrop-blur-md">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#241d15]/80 p-6 text-[#3a3126]">
+          <div className="w-full max-w-md rounded-xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/95 via-[#e9dfcc]/95 to-[#dfd3bc]/92 p-6 shadow-2xl">
             <h2 className="font-display text-xl font-bold text-rose-700">3D Viewport Interrupted</h2>
             <p className="mt-2 text-sm leading-relaxed text-[#4a3e30]">{this.state.errorMessage}</p>
             <div className="mt-5 flex flex-wrap items-center gap-2.5">

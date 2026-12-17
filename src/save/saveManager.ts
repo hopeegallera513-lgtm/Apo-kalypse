@@ -35,9 +35,12 @@ class OfflineSaveManager {
   private deviceId = '';
   private latestState: OfflineSaveState | null = null;
   private latestRecoveryString = '';
+  private lastScheduledFingerprint = '';
+  private recoveryStringDirty = false;
   private listeners = new Set<RecoveryListener>();
   private syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  private localFlushedFingerprint = '';
   private writeQueue: Promise<void> = Promise.resolve();
   private lifecycleCleanup: (() => void) | null = null;
 
@@ -71,10 +74,25 @@ class OfflineSaveManager {
     }
   }
 
+  private computeFingerprint(state: OfflineSaveState): string {
+    return JSON.stringify({
+      ...state,
+      version: 1,
+      saveVersion: SAVE_VERSION,
+      deviceId: state.deviceId || this.deviceId,
+      lastUpdated: '',
+      shakeStrength: state.graphicsSettings.shakeStrength,
+      reducedMotion: state.graphicsSettings.reducedMotion,
+      bloomStrength: state.graphicsSettings.bloomStrength,
+      bloomRadius: state.graphicsSettings.bloomRadius,
+      safeZoneThirdPerson: state.graphicsSettings.safeZoneThirdPerson ?? true,
+    });
+  }
+
   /**
    * Boots the offline save system: resolves persistent Device ID, loads the newest
    * valid save from localStorage/IndexedDB (self-healing if needed), and generates
-   * the live APO1-... recovery string.
+   * the live APO2-... recovery string.
    */
   public async initialize(fallbackState?: OfflineSaveState): Promise<{
     state: OfflineSaveState;
@@ -103,7 +121,7 @@ class OfflineSaveManager {
     this.latestState = resolvedState;
 
     let recoveryString = loaded.recoveryString || '';
-    if (!recoveryString) {
+    if (!recoveryString || recoveryString.startsWith('APO1-')) {
       recoveryString = await encodeSaveString(resolvedState);
       await saveDual(resolvedState, recoveryString);
     } else if (!loaded.state) {
@@ -111,6 +129,8 @@ class OfflineSaveManager {
     }
 
     this.latestRecoveryString = recoveryString;
+    this.lastScheduledFingerprint = this.computeFingerprint(resolvedState);
+    this.recoveryStringDirty = false;
     this.emitSnapshot();
 
     return {
@@ -143,10 +163,18 @@ class OfflineSaveManager {
   }
 
   /**
-   * Schedules an offline dual-write auto-save. Debounces localStorage writes and
-   * IndexedDB + AES-GCM recovery string regeneration so rapid combat drops stay smooth at 60 FPS.
+   * Schedules a dirty-checked offline dual-write auto-save. Skips redundant writes
+   * when state has not changed and defers heavy APO2 compression/encryption until
+   * pause, background flush, export, or Data Management inspection.
    */
-  public scheduleAutoSave(state: OfflineSaveState, debounceMs = 1200): void {
+  public scheduleAutoSave(state: OfflineSaveState, debounceMs = 2000): void {
+    const fingerprint = this.computeFingerprint(state);
+    if (fingerprint === this.lastScheduledFingerprint) {
+      return;
+    }
+    this.lastScheduledFingerprint = fingerprint;
+    this.recoveryStringDirty = true;
+
     const stamped = this.stampState(state);
     this.latestState = stamped;
 
@@ -155,8 +183,9 @@ class OfflineSaveManager {
         this.syncDebounceTimer = null;
         if (this.latestState) {
           writeLocalStorageSync(this.latestState);
+          this.localFlushedFingerprint = this.lastScheduledFingerprint;
         }
-      }, 600);
+      }, 900);
     }
 
     if (this.debounceTimer) {
@@ -164,13 +193,15 @@ class OfflineSaveManager {
     }
     this.debounceTimer = setTimeout(() => {
       this.debounceTimer = null;
-      void this.enqueueFullWrite(stamped);
+      const latest = this.latestState ?? stamped;
+      const skipLs = this.localFlushedFingerprint === this.lastScheduledFingerprint;
+      void this.enqueueLocalStateWrite(latest, skipLs);
     }, debounceMs);
   }
 
   /**
    * Immediately flushes the state to localStorage + IndexedDB and updates the live
-   * `APO1-...` recovery string in the background.
+   * `APO2-...` recovery string.
    */
   public async saveNow(state: OfflineSaveState): Promise<string> {
     if (this.syncDebounceTimer) {
@@ -183,6 +214,7 @@ class OfflineSaveManager {
     }
     const stamped = this.stampState(state);
     this.latestState = stamped;
+    this.lastScheduledFingerprint = this.computeFingerprint(stamped);
     writeLocalStorageSync(stamped);
     await this.enqueueFullWrite(stamped);
     return this.latestRecoveryString;
@@ -203,6 +235,22 @@ class OfflineSaveManager {
     };
   }
 
+  private enqueueLocalStateWrite(state: OfflineSaveState, skipLocalStorage = false): Promise<void> {
+    const run = async () => {
+      const deviceId = this.deviceId || (await getDeviceId());
+      this.deviceId = deviceId;
+      const finalState: OfflineSaveState = {
+        ...state,
+        deviceId: state.deviceId || deviceId,
+      };
+      await saveDual(finalState, undefined, { skipLocalStorage });
+      this.latestState = finalState;
+      this.emitSnapshot();
+    };
+    this.writeQueue = this.writeQueue.then(run, run);
+    return this.writeQueue;
+  }
+
   private enqueueFullWrite(state: OfflineSaveState): Promise<void> {
     const run = async () => {
       const deviceId = this.deviceId || (await getDeviceId());
@@ -217,6 +265,8 @@ class OfflineSaveManager {
       await saveRecoveryStringDual(recoveryString);
       this.latestState = finalState;
       this.latestRecoveryString = recoveryString;
+      this.lastScheduledFingerprint = this.computeFingerprint(finalState);
+      this.recoveryStringDirty = false;
       this.emitSnapshot();
     };
     this.writeQueue = this.writeQueue.then(run, run);
@@ -224,16 +274,25 @@ class OfflineSaveManager {
   }
 
   /**
-   * Ensures a fresh, current APO1-... recovery string is ready for display/copy/export.
+   * Ensures a fresh, current APO2-... recovery string is ready for display/copy/export.
    */
   public async getLiveRecoveryString(fallbackState?: OfflineSaveState): Promise<string> {
-    if (this.latestRecoveryString) return this.latestRecoveryString;
+    const fp = fallbackState ? this.computeFingerprint(fallbackState) : null;
+    const needsRefresh =
+      !this.latestRecoveryString ||
+      this.recoveryStringDirty ||
+      (fp !== null && fp !== this.lastScheduledFingerprint);
+    if (!needsRefresh) {
+      return this.latestRecoveryString;
+    }
     if (fallbackState) {
       return this.saveNow(fallbackState);
     }
     const base = this.latestState ?? createDefaultOfflineSaveState(await getDeviceId());
     const encoded = await encodeSaveString(base);
     this.latestRecoveryString = encoded;
+    this.lastScheduledFingerprint = this.computeFingerprint(base);
+    this.recoveryStringDirty = false;
     await saveRecoveryStringDual(encoded);
     this.emitSnapshot();
     return encoded;
@@ -262,7 +321,17 @@ class OfflineSaveManager {
     const deviceId = this.deviceId || (await getDeviceId());
     this.deviceId = deviceId;
 
-    const { state: migratedState, migratedFromVersion } = await decodeSaveString(rawInput, deviceId);
+    const preservePreferences = this.latestState
+      ? {
+          audioSettings: this.latestState.audioSettings,
+          graphicsSettings: this.latestState.graphicsSettings,
+        }
+      : undefined;
+    const { state: migratedState, migratedFromVersion } = await decodeSaveString(
+      rawInput,
+      deviceId,
+      preservePreferences
+    );
     const restoredState: OfflineSaveState = {
       ...migratedState,
       deviceId: migratedState.deviceId || deviceId,
@@ -274,6 +343,8 @@ class OfflineSaveManager {
 
     this.latestState = restoredState;
     this.latestRecoveryString = canonicalRecoveryString;
+    this.lastScheduledFingerprint = this.computeFingerprint(restoredState);
+    this.recoveryStringDirty = false;
     this.emitSnapshot();
 
     return buildRestoredSummary(restoredState, migratedFromVersion);
@@ -283,6 +354,10 @@ class OfflineSaveManager {
    * Resets all local save data across localStorage and IndexedDB and generates a fresh save.
    */
   public async resetAllData(): Promise<OfflineSaveState> {
+    if (this.syncDebounceTimer) {
+      clearTimeout(this.syncDebounceTimer);
+      this.syncDebounceTimer = null;
+    }
     if (this.debounceTimer) {
       clearTimeout(this.debounceTimer);
       this.debounceTimer = null;

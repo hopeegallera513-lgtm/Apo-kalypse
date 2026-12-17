@@ -2,7 +2,8 @@ import { ElementType, ServantClass } from '../game/loadout';
 import { RpgState, SavedProfile, createInitialRpg, mergeRpgWithDefaults } from '../game/rpg';
 
 export const SAVE_VERSION = 1;
-export const SAVE_STRING_PREFIX = 'APO1-';
+export const SAVE_STRING_PREFIX = 'APO2-';
+export const LEGACY_SAVE_STRING_PREFIX = 'APO1-';
 
 export const ALL_SERVANT_CLASSES: readonly ServantClass[] = [
   'saber',

@@ -188,7 +188,7 @@ export const PlazaOverlay: React.FC<Props> = ({
         }}
       >
         <div
-          className="flex flex-wrap items-center gap-1 rounded-lg border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 p-1.5 text-[#3a3126] shadow-lg backdrop-blur-md"
+          className="flex flex-wrap items-center gap-1 rounded-lg border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 p-1.5 text-[#3a3126] shadow-lg"
           style={{ width: '146.425px' }}
         >
           {status === 'connected' ? (
@@ -355,7 +355,7 @@ export const PlazaOverlay: React.FC<Props> = ({
 
         {/* Compact Live Party Strip (max 4 members + HP bars) */}
         {party && status === 'connected' && (
-          <div className="w-[clamp(170px,24vw,220px)] rounded-lg border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 p-2 text-[#3a3126] shadow-lg backdrop-blur-md">
+          <div className="w-[clamp(170px,24vw,220px)] rounded-lg border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 p-2 text-[#3a3126] shadow-lg">
             <div className="mb-1 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#0369a1]">
               <span>Party ({party.members.length}/{MAX_PARTY_SIZE})</span>
               <button
@@ -395,7 +395,7 @@ export const PlazaOverlay: React.FC<Props> = ({
 
         {/* Incoming Party Invite Banner */}
         {pendingPartyInvite && (
-          <div className="w-[clamp(210px,30vw,270px)] rounded-lg border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 p-2.5 text-[#3a3126] shadow-xl backdrop-blur-md">
+          <div className="w-[clamp(210px,30vw,270px)] rounded-lg border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 p-2.5 text-[#3a3126] shadow-xl">
             <div className="text-xs font-bold text-[#0369a1]">Party Invitation</div>
             <div className="mt-0.5 text-[11px] text-[#4a3e30]">
               <span className="font-semibold text-[#2e261c]">{pendingPartyInvite.fromName}</span> invited you ({pendingPartyInvite.memberCount}/{MAX_PARTY_SIZE}).
@@ -421,7 +421,7 @@ export const PlazaOverlay: React.FC<Props> = ({
 
         {/* Incoming Plaza Invite Banner */}
         {pendingPlazaInvite && (
-          <div className="w-[clamp(210px,30vw,270px)] rounded-lg border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 p-2.5 text-[#3a3126] shadow-xl backdrop-blur-md">
+          <div className="w-[clamp(210px,30vw,270px)] rounded-lg border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 p-2.5 text-[#3a3126] shadow-xl">
             <div className="flex items-center justify-between text-xs font-bold text-amber-800">
               <span>Plaza Invitation</span>
               <button type="button" onClick={onDismissPlazaInvite} className="text-[#5c4f3d] hover:text-[#2e261c]">
@@ -436,7 +436,7 @@ export const PlazaOverlay: React.FC<Props> = ({
 
         {/* Active Social Drawer */}
         {status === 'connected' && drawer === 'emotes' && (
-          <div className="w-[clamp(230px,34vw,300px)] max-w-[90vw] rounded-lg border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 p-2.5 text-[#3a3126] shadow-2xl backdrop-blur-md">
+          <div className="w-[clamp(230px,34vw,300px)] max-w-[90vw] rounded-lg border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 p-2.5 text-[#3a3126] shadow-2xl">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-amber-800">
                 Plaza Emotes
@@ -464,7 +464,7 @@ export const PlazaOverlay: React.FC<Props> = ({
         )}
 
         {status === 'connected' && drawer === 'players' && (
-          <div className="w-[clamp(230px,34vw,300px)] max-w-[90vw] rounded-lg border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 p-2.5 text-[#3a3126] shadow-2xl backdrop-blur-md">
+          <div className="w-[clamp(230px,34vw,300px)] max-w-[90vw] rounded-lg border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 p-2.5 text-[#3a3126] shadow-2xl">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-[#0369a1]">
                 Plaza Players ({onlineCount}/{maxPlayers || MAX_PLAZA_PLAYERS})
@@ -528,7 +528,7 @@ export const PlazaOverlay: React.FC<Props> = ({
         )}
 
         {status === 'connected' && drawer === 'chat' && (
-          <div className="flex w-[clamp(240px,36vw,340px)] max-w-[92vw] flex-col rounded-lg border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 p-2.5 text-[#3a3126] shadow-2xl backdrop-blur-md">
+          <div className="flex w-[clamp(240px,36vw,340px)] max-w-[92vw] flex-col rounded-lg border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 p-2.5 text-[#3a3126] shadow-2xl">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-amber-800">
                 Global Plaza Chat
@@ -587,7 +587,7 @@ export const PlazaOverlay: React.FC<Props> = ({
         )}
 
         {status === 'connected' && drawer === 'friends' && (
-          <div className="w-[clamp(230px,34vw,320px)] max-w-[92vw] rounded-lg border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 p-2.5 text-[#3a3126] shadow-2xl backdrop-blur-md">
+          <div className="w-[clamp(230px,34vw,320px)] max-w-[92vw] rounded-lg border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 p-2.5 text-[#3a3126] shadow-2xl">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-emerald-800">
                 Friends ({friends.length})
@@ -689,7 +689,7 @@ export const PlazaOverlay: React.FC<Props> = ({
         )}
 
         {status === 'connected' && drawer === 'party' && (
-          <div className="w-[clamp(230px,34vw,300px)] max-w-[90vw] rounded-lg border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 p-2.5 text-[#3a3126] shadow-2xl backdrop-blur-md">
+          <div className="w-[clamp(230px,34vw,300px)] max-w-[90vw] rounded-lg border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 p-2.5 text-[#3a3126] shadow-2xl">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-[#0369a1]">
                 Party Management
@@ -749,7 +749,7 @@ export const PlazaOverlay: React.FC<Props> = ({
         )}
 
         {status === 'connected' && drawer === 'pvp_rank' && (
-          <div className="w-[clamp(240px,36vw,340px)] max-w-[92vw] rounded-lg border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 p-3 text-[#3a3126] shadow-2xl backdrop-blur-md">
+          <div className="w-[clamp(240px,36vw,340px)] max-w-[92vw] rounded-lg border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 p-3 text-[#3a3126] shadow-2xl">
             <div className="mb-2 flex items-center justify-between">
               <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-800">
                 <TrophyGobletIcon className="h-3.5 w-3.5" /> 1v1 Sky Arena Ranking
@@ -807,8 +807,8 @@ export const PlazaOverlay: React.FC<Props> = ({
 
       {/* Player Interaction Menu Modal (3D click OR Player List tap) */}
       {selectedPlayer && (
-        <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-[#241d15]/60 backdrop-blur-[2px] modal-safe-inset">
-          <div className="max-h-[88dvh] w-[min(86vw,380px)] overflow-y-auto rounded-xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 p-[clamp(10px,2.8dvh,16px)] text-[#3a3126] shadow-2xl backdrop-blur-md">
+        <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-[#241d15]/75 modal-safe-inset">
+          <div className="max-h-[88dvh] w-[min(86vw,380px)] overflow-y-auto rounded-xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 p-[clamp(10px,2.8dvh,16px)] text-[#3a3126] shadow-2xl">
             <div className="flex items-start justify-between border-b border-[#cbbba0] pb-3">
               <div>
                 <h3 className="text-base font-black text-[#352c21]">{selectedPlayer.username}</h3>

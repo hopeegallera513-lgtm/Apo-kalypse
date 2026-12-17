@@ -1744,6 +1744,22 @@ export function createRollingMistOverlayShader() {
           }
         } else {
           // Combat & PvP zones: world-anchored rolling mist cloud ring around the 0.7x view edge
+          vec2 d = abs(vUv - 0.5) * 2.0;
+          float boxDist = max(d.x, d.y);
+          float radialDist = length(d);
+          float ringCoord = mix(boxDist, radialDist * 0.84, 0.24);
+
+          float zoomScale = clamp(safeZoom / 0.7, 0.76, 1.24);
+          float innerEdge = 0.66 * zoomScale;
+          float outerEdge = 0.94 * zoomScale;
+
+          // billow is strictly in [0.0, 1.0], so perturbation bounds are exact:
+          // perturbedRing <= ringCoord + 0.1296 and borderSeal arg <= boxDist + 0.03
+          if (ringCoord + 0.135 < innerEdge && boxDist + 0.035 < 0.91 * zoomScale) {
+            gl_FragColor = base;
+            return;
+          }
+
           vec2 worldSpan = (vUv - 0.5) * vec2(uAspect, 1.0) * (2.0 * uOrthoSize / safeZoom);
           vec2 worldMeters = worldSpan + uCamOffset;
           vec2 mistUv = worldMeters * 0.068;
@@ -1752,16 +1768,7 @@ export function createRollingMistOverlayShader() {
           nB = fbm4(mistUv * 1.65 - vec2(uTime * 0.062, uTime * 0.038) + nA * 0.65);
           billow = clamp(nA * 0.56 + nB * 0.44, 0.0, 1.0);
 
-          vec2 d = abs(vUv - 0.5) * 2.0;
-          float boxDist = max(d.x, d.y);
-          float radialDist = length(d);
-          float ringCoord = mix(boxDist, radialDist * 0.84, 0.24);
-
-          float zoomScale = clamp(safeZoom / 0.7, 0.76, 1.24);
           float perturbedRing = ringCoord + (billow - 0.46) * 0.24;
-          float innerEdge = 0.66 * zoomScale;
-          float outerEdge = 0.94 * zoomScale;
-
           float ringMask = smoothstep(innerEdge, outerEdge, perturbedRing);
           float borderSeal = smoothstep(0.91 * zoomScale, 0.995 * zoomScale, boxDist + (billow - 0.5) * 0.06);
           mistAlpha = clamp(max(ringMask * (0.86 + 0.14 * nB), borderSeal) * uMistStrength, 0.0, 1.0);

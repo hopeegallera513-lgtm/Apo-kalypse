@@ -37,6 +37,7 @@ import { wasmKernels } from './wasmKernels';
 import {
   CHUNK_SIZE,
   ChunkBucketMap,
+  ChunkStreamingOptions,
   clipRectToChunk,
   makeWorldAlignedBoxGeo,
   WorldChunkManager,
@@ -106,8 +107,10 @@ export interface WorldBuildResult {
     focusX: number,
     focusZ: number,
     aspect: number,
-    onSubtreeBuilt?: (root: THREE.Object3D) => void
+    onSubtreeBuilt?: (root: THREE.Object3D) => void,
+    options?: ChunkStreamingOptions
   ) => boolean;
+  hasPendingStreaming: () => boolean;
   getLoadedChunkCount: () => number;
   setFountainVisualTier: (tier: number) => void;
   triggerFountainPulse: (colorHex?: number) => void;
@@ -4025,9 +4028,14 @@ export function buildKidapawanWorld(
     focusX: number,
     focusZ: number,
     aspect: number,
-    onSubtreeBuilt?: (root: THREE.Object3D) => void
+    onSubtreeBuilt?: (root: THREE.Object3D) => void,
+    options?: ChunkStreamingOptions
   ): boolean {
-    return chunkMgr.updateStreaming(focusX, focusZ, aspect, onSubtreeBuilt);
+    return chunkMgr.updateStreaming(focusX, focusZ, aspect, onSubtreeBuilt, options);
+  }
+
+  function hasPendingStreaming(): boolean {
+    return chunkMgr.hasPendingBuilds();
   }
 
   function getLoadedChunkCount(): number {
@@ -4125,6 +4133,7 @@ export function buildKidapawanWorld(
     lods,
     setActiveZone,
     updateStreaming,
+    hasPendingStreaming,
     getLoadedChunkCount,
     setFountainVisualTier,
     triggerFountainPulse,

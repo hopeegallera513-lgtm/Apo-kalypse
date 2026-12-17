@@ -2989,13 +2989,25 @@ export class ParticlePool {
   public readonly mesh: THREE.InstancedMesh;
   private readonly capacity = 240;
   private effectiveCapacity = 240;
+  private tierScale = 1;
+  private failsafeScale = 1;
   private particleScale = 1;
   private activeCount = 0;
   private readonly colorScratch = new THREE.Color();
 
+  private recomputeBudget(): void {
+    this.particleScale = Math.max(0.15, Math.min(1, this.tierScale * this.failsafeScale));
+    this.effectiveCapacity = Math.max(12, Math.floor(this.capacity * this.particleScale));
+  }
+
   public setLodLevel(tier: QualityTier): void {
-    this.particleScale = getLodConfigForTier(tier).particleScale;
-    this.effectiveCapacity = Math.max(16, Math.floor(this.capacity * this.particleScale));
+    this.tierScale = getLodConfigForTier(tier).particleScale;
+    this.recomputeBudget();
+  }
+
+  public setFailsafeScale(scale: number): void {
+    this.failsafeScale = Math.max(0.2, Math.min(1, scale));
+    this.recomputeBudget();
   }
 
   constructor(scene: THREE.Scene, registry: ResourceRegistry) {
@@ -3247,6 +3259,8 @@ export class SparkStreakPool {
   public readonly mesh: THREE.InstancedMesh;
   private readonly capacity = 128;
   private effectiveCapacity = 128;
+  private tierScale = 1;
+  private failsafeScale = 1;
   private particleScale = 1;
   private readonly slots: SparkSlot[] = [];
   private activeCount = 0;
@@ -3308,9 +3322,19 @@ export class SparkStreakPool {
     scene.add(this.mesh);
   }
 
+  private recomputeBudget(): void {
+    this.particleScale = Math.max(0.15, Math.min(1, this.tierScale * this.failsafeScale));
+    this.effectiveCapacity = Math.max(12, Math.floor(this.capacity * this.particleScale));
+  }
+
   public setLodLevel(tier: QualityTier): void {
-    this.particleScale = getLodConfigForTier(tier).particleScale;
-    this.effectiveCapacity = Math.max(24, Math.floor(this.capacity * this.particleScale));
+    this.tierScale = getLodConfigForTier(tier).particleScale;
+    this.recomputeBudget();
+  }
+
+  public setFailsafeScale(scale: number): void {
+    this.failsafeScale = Math.max(0.2, Math.min(1, scale));
+    this.recomputeBudget();
   }
 
   private acquireSlot(): number {
@@ -3835,9 +3859,22 @@ export class DashAfterimagePool {
     scene.add(this.mesh);
   }
 
+  private tierScale = 1;
+  private failsafeScale = 1;
+
+  private recomputeBudget(): void {
+    this.particleScale = Math.max(0.15, Math.min(1, this.tierScale * this.failsafeScale));
+    this.effectiveCapacity = Math.max(2, Math.floor(this.capacity * this.particleScale));
+  }
+
   public setLodLevel(tier: QualityTier): void {
-    this.particleScale = getLodConfigForTier(tier).particleScale;
-    this.effectiveCapacity = Math.max(4, Math.floor(this.capacity * this.particleScale));
+    this.tierScale = getLodConfigForTier(tier).particleScale;
+    this.recomputeBudget();
+  }
+
+  public setFailsafeScale(scale: number): void {
+    this.failsafeScale = Math.max(0.2, Math.min(1, scale));
+    this.recomputeBudget();
   }
 
   public spawn(x: number, y: number, z: number, yaw: number, hex: number, scale = 1.0, life = 0.26): void {

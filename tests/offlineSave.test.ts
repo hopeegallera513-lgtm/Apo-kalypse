@@ -19,6 +19,7 @@ import {
 } from '../src/save/dualStorage';
 import { offlineSaveManager } from '../src/save/saveManager';
 import {
+  LEGACY_SAVE_STRING_PREFIX,
   SAVE_STRING_PREFIX,
   SAVE_VERSION,
   createDefaultOfflineSaveState,
@@ -132,7 +133,7 @@ function installMockIndexedDB() {
   return stores;
 }
 
-test('AES-GCM + SHA-256 APO1 save string round-trips complete Apo-kalypse player state', async () => {
+test('compressed APO2 save string shrinks size dramatically and round-trips all gameplay state while omitting local audio/graphics', async () => {
   const base = createDefaultOfflineSaveState('android-hw-device-1234');
   base.rpg.masteryRank = 14;
   base.rpg.charLevel = 12;
@@ -142,6 +143,8 @@ test('AES-GCM + SHA-256 APO1 save string round-trips complete Apo-kalypse player
   base.rpg.radiantShards = 42;
   base.rpg.bankedExp = 15200;
   base.rpg.unlockedRunes = ['r_pyro_flare', 'r_hydro_tide', 'r_electro_arc'];
+  base.rpg.weapons[0] = { ...base.rpg.weapons[0], level: 18, awakeningRank: 3 };
+  base.rpg.artifacts[0] = { ...base.rpg.artifacts[0], level: 8, reforgeCount: 2 };
   base.unlockedServants = ['saber', 'archer', 'lancer', 'caster'];
   base.selectedServantClass = 'caster';
   base.selectedElement = 'electro';
@@ -160,7 +163,12 @@ test('AES-GCM + SHA-256 APO1 save string round-trips complete Apo-kalypse player
   };
 
   const encoded = await encodeSaveString(base);
-  assert.ok(encoded.startsWith(SAVE_STRING_PREFIX), 'Encoded string must start with APO1-');
+  assert.ok(encoded.startsWith(SAVE_STRING_PREFIX), 'Encoded string must start with APO2-');
+  const uncompressedJsonLen = JSON.stringify(base).length;
+  assert.ok(
+    encoded.length < uncompressedJsonLen * 0.35,
+    `Expected APO2 string (${encoded.length} chars) to be <35% of raw JSON (${uncompressedJsonLen} chars)`
+  );
 
   const decoded = await decodeSaveString(encoded);
   assert.equal(decoded.migratedFromVersion, undefined);
@@ -171,6 +179,10 @@ test('AES-GCM + SHA-256 APO1 save string round-trips complete Apo-kalypse player
   assert.equal(decoded.state.rpg.masteryRank, 14);
   assert.equal(decoded.state.rpg.charLevel, 12);
   assert.equal(decoded.state.rpg.fountainStatueLevel, 6);
+  assert.equal(decoded.state.rpg.weapons[0].level, 18);
+  assert.equal(decoded.state.rpg.weapons[0].awakeningRank, 3);
+  assert.equal(decoded.state.rpg.artifacts[0].level, 8);
+  assert.equal(decoded.state.rpg.artifacts[0].reforgeCount, 2);
   assert.deepEqual(decoded.state.rpg.unlockedSkills, ['m1', 'm2', 'r1']);
   assert.deepEqual(decoded.state.unlockedServants, ['saber', 'archer', 'lancer', 'caster']);
   assert.equal(decoded.state.selectedServantClass, 'caster');
@@ -179,13 +191,60 @@ test('AES-GCM + SHA-256 APO1 save string round-trips complete Apo-kalypse player
   assert.equal(decoded.state.currentWave, 15);
   assert.equal(decoded.state.rpg.currentWave, 15);
   assert.deepEqual(decoded.state.defeatedBosses, { wave_5_boss: 3, wave_10_boss: 2, wave_15_boss: 1 });
-  assert.equal(decoded.state.audioSettings.sfxVolume, 0.65);
-  assert.equal(decoded.state.audioSettings.isMusicMuted, true);
-  assert.equal(decoded.state.graphicsSettings.qualityTier, 'medium');
-  assert.equal(decoded.state.graphicsSettings.reducedMotion, true);
+  // Local device preferences are omitted from APO2- so clean decode falls back to defaults
+  assert.equal(decoded.state.audioSettings.sfxVolume, 1);
+  assert.equal(decoded.state.audioSettings.isMusicMuted, false);
+  assert.equal(decoded.state.graphicsSettings.qualityTier, 'high');
+  assert.equal(decoded.state.graphicsSettings.reducedMotion, false);
 });
 
-test('decodeSaveString extracts APO1 token from formatted .txt backup file', async () => {
+test('decodeSaveString remains backwards compatible with legacy APO1- save strings', async () => {
+  const base = createDefaultOfflineSaveState('legacy-v1-device');
+  base.bestWave = 14;
+  base.rpg.apoShards = 555;
+
+  const subtle = globalThis.crypto.subtle;
+  const enc = new TextEncoder();
+  const keyMat = await subtle.importKey(
+    'raw',
+    enc.encode('APO-KALYPSE::KIDAPAWAN-PLAZA::OFFLINE-RECOVERY::V1'),
+    'PBKDF2',
+    false,
+    ['deriveKey']
+  );
+  const aesKey = await subtle.deriveKey(
+    {
+      name: 'PBKDF2',
+      salt: enc.encode('APO-KALYPSE-PBKDF2-SALT-V1'),
+      iterations: 100_000,
+      hash: 'SHA-256',
+    },
+    keyMat,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt']
+  );
+  const iv = new Uint8Array(12);
+  globalThis.crypto.getRandomValues(iv);
+  const ct = new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv }, aesKey, enc.encode(JSON.stringify(base))));
+  const body = new Uint8Array(1 + iv.length + ct.length);
+  body[0] = 1;
+  body.set(iv, 1);
+  body.set(ct, 1 + iv.length);
+  const checksum = new Uint8Array(await subtle.digest('SHA-256', body));
+  const packet = new Uint8Array(body.length + checksum.length);
+  packet.set(body, 0);
+  packet.set(checksum, body.length);
+  const b64 = Buffer.from(packet).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  const legacyToken = `${LEGACY_SAVE_STRING_PREFIX}${b64}`;
+
+  const decoded = await decodeSaveString(legacyToken);
+  assert.equal(decoded.state.deviceId, 'legacy-v1-device');
+  assert.equal(decoded.state.bestWave, 14);
+  assert.equal(decoded.state.rpg.apoShards, 555);
+});
+
+test('decodeSaveString extracts APO2 token from formatted .txt backup file', async () => {
   const base = createDefaultOfflineSaveState('device-txt-01');
   base.bestWave = 9;
   base.rpg.apoShards = 321;
@@ -198,7 +257,7 @@ test('decodeSaveString extracts APO1 token from formatted .txt backup file', asy
   assert.equal(decoded.state.rpg.apoShards, 321);
 });
 
-test('tampered save string, invalid prefix, and truncated payload are rejected by SHA-256 verification', async () => {
+test('tampered save string, invalid prefix, and truncated payload are rejected cleanly', async () => {
   const base = createDefaultOfflineSaveState('device-tamper-01');
   const encoded = await encodeSaveString(base);
 
@@ -207,8 +266,9 @@ test('tampered save string, invalid prefix, and truncated payload are rejected b
   const replacement = encoded[idx] === 'A' ? 'B' : 'A';
   const tampered = encoded.slice(0, idx) + replacement + encoded.slice(idx + 1);
 
-  await assert.rejects(() => decodeSaveString(tampered), /Checksum verification failed|SHA-256/i);
+  await assert.rejects(() => decodeSaveString(tampered), /Checksum verification failed|AES-GCM/i);
   await assert.rejects(() => decodeSaveString('INVALID-12345'), /Invalid save string format/i);
+  await assert.rejects(() => decodeSaveString('APO2-abc'), /truncated or corrupted/i);
   await assert.rejects(() => decodeSaveString('APO1-abc'), /truncated or corrupted/i);
 });
 
@@ -299,15 +359,29 @@ test('offlineSaveManager.restoreFromRecoveryInput overwrites stores and returns 
 
   const saveString = await encodeSaveString(backupState);
 
-  // Overwrite local stores with an empty fresh state first
+  // Overwrite local stores with an empty fresh state that has custom local audio/graphics settings
   const emptyState = createDefaultOfflineSaveState('fresh-install-device');
-  await overwriteAllStores(emptyState, await encodeSaveString(emptyState));
+  emptyState.audioSettings = { sfxVolume: 0.25, musicVolume: 0.5, isMuted: true, isMusicMuted: false };
+  emptyState.graphicsSettings = {
+    qualityTier: 'low',
+    shakeStrength: 0.2,
+    reducedMotion: true,
+    bloomStrength: 0.4,
+    bloomRadius: 0.9,
+    safeZoneThirdPerson: false,
+  };
+  await offlineSaveManager.saveNow(emptyState);
 
   const summary = await offlineSaveManager.restoreFromRecoveryInput(saveString);
   assert.equal(summary.restoredLevel, 16);
   assert.equal(summary.servantCount, 5);
   assert.equal(summary.bestWave, 25);
   assert.equal(summary.state.rpg.apoShards, 1234);
+  // Local device audio & graphics preferences must be preserved on APO2 restore
+  assert.equal(summary.state.audioSettings.sfxVolume, 0.25);
+  assert.equal(summary.state.audioSettings.isMuted, true);
+  assert.equal(summary.state.graphicsSettings.qualityTier, 'low');
+  assert.equal(summary.state.graphicsSettings.reducedMotion, true);
 
   const reloaded = await loadDualSave('fresh-install-device');
   assert.equal(reloaded.state?.bestWave, 25);
@@ -370,3 +444,74 @@ test('registerBackgroundSaveListeners flushes saves on pagehide, beforeunload, f
     Object.defineProperty(globalThis, 'window', { configurable: true, value: prevWin });
   }
 });
+
+test('offlineSaveManager skips idle redundant saves and refreshes deferred APO2 strings on demand', async () => {
+  const ls = installMockLocalStorage();
+  installMockIndexedDB();
+  resetDeviceIdCacheForTests();
+  await clearAllStores();
+
+  const initRes = await offlineSaveManager.initialize();
+  const initialSnapshot = offlineSaveManager.getSnapshot();
+  const initialRecovery = initialSnapshot.recoveryString;
+  assert.ok(initialRecovery.startsWith(SAVE_STRING_PREFIX));
+
+  // Spy on localStorage.setItem counts
+  let writeCount = 0;
+  const origSetItem = ls.set.bind(ls);
+  const origStorage = globalThis.localStorage;
+  const trackedStorage: Storage = {
+    get length() {
+      return origStorage.length;
+    },
+    clear: () => origStorage.clear(),
+    getItem: (k: string) => origStorage.getItem(k),
+    key: (i: number) => origStorage.key(i),
+    removeItem: (k: string) => origStorage.removeItem(k),
+    setItem: (k: string, v: string) => {
+      writeCount++;
+      origSetItem(k, v);
+    },
+  };
+  Object.defineProperty(globalThis, 'localStorage', {
+    value: trackedStorage,
+    configurable: true,
+    writable: true,
+  });
+
+  try {
+    // Calling scheduleAutoSave repeatedly with equivalent state (only timestamp differing) is a no-op
+    const clonedSame: typeof initRes.state = structuredClone(initRes.state);
+    clonedSame.lastUpdated = new Date(Date.now() + 60_000).toISOString();
+    offlineSaveManager.scheduleAutoSave(clonedSame, 30);
+    await new Promise((r) => setTimeout(r, 700));
+    assert.equal(writeCount, 0, 'Unchanged state must not trigger localStorage writes');
+
+    // Mutating gameplay state persists raw save without burning CPU on APO2 until requested
+    const updatedState = structuredClone(initRes.state);
+    updatedState.rpg.apoShards += 25;
+    updatedState.bestWave = 99;
+    offlineSaveManager.scheduleAutoSave(updatedState, 50);
+    await new Promise((r) => setTimeout(r, 700));
+    assert.ok(writeCount > 0, 'Changed state must persist raw save locally');
+    assert.equal(
+      offlineSaveManager.getSnapshot().recoveryString,
+      initialRecovery,
+      'Auto-save should defer heavy APO2 re-encoding during gameplay'
+    );
+
+    // Requesting live recovery string (as Settings -> Data Management does) encodes fresh APO2
+    const refreshed = await offlineSaveManager.getLiveRecoveryString(updatedState);
+    assert.notEqual(refreshed, initialRecovery);
+    const decoded = await decodeSaveString(refreshed);
+    assert.equal(decoded.state.bestWave, 99);
+    assert.equal(decoded.state.rpg.apoShards, initRes.state.rpg.apoShards + 25);
+  } finally {
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: origStorage,
+      configurable: true,
+      writable: true,
+    });
+  }
+});
+

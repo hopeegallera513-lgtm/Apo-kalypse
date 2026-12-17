@@ -123,8 +123,8 @@ export const PvPWagerModal: React.FC<WagerModalProps> = ({
   // Phase 1: Invitation popup
   if (session.phase === 'invited') {
     return (
-      <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-[#241d15]/60 backdrop-blur-[2px] modal-safe-inset">
-        <div className="max-h-[88dvh] w-[min(86vw,380px)] overflow-y-auto rounded-xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 p-[clamp(12px,3dvh,20px)] text-[#3a3126] shadow-2xl backdrop-blur-md">
+      <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-[#241d15]/75 modal-safe-inset">
+        <div className="max-h-[88dvh] w-[min(86vw,380px)] overflow-y-auto rounded-xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 p-[clamp(12px,3dvh,20px)] text-[#3a3126] shadow-2xl">
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-2 text-sm font-black uppercase tracking-wider text-rose-700">
               <CombatSwordsIcon className="h-4 w-4" /> 1v1 Betting PvP Challenge
@@ -182,8 +182,8 @@ export const PvPWagerModal: React.FC<WagerModalProps> = ({
       session.challengerWager && session.targetWager && session.valueDisparityRatio >= 1.5;
 
     return (
-      <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-[#241d15]/65 backdrop-blur-[2px] modal-safe-inset">
-        <div className="flex max-h-[88dvh] w-[min(90vw,42rem)] flex-col overflow-y-auto rounded-xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 p-[clamp(10px,2.4dvh,16px)] text-[#3a3126] shadow-2xl backdrop-blur-md">
+      <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-[#241d15]/75 modal-safe-inset">
+        <div className="flex max-h-[88dvh] w-[min(90vw,42rem)] flex-col overflow-y-auto rounded-xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 p-[clamp(10px,2.4dvh,16px)] text-[#3a3126] shadow-2xl">
           <div className="flex items-center justify-between border-b border-[#cbbba0] pb-2.5">
             <div>
               <h2 className="flex items-center gap-2 text-sm font-black uppercase tracking-wider text-[#352c21]">
@@ -360,7 +360,7 @@ export const PvPArenaHUD: React.FC<ArenaHudProps> = ({ session, selfUid }) => {
       {/* 3-2-1-FIGHT Countdown Overlay */}
       {session.phase === 'countdown' && (
         <div className="fixed inset-0 flex items-center justify-center">
-          <div className="rounded-2xl border-2 border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 px-10 py-6 text-center text-[#3a3126] shadow-2xl backdrop-blur-md">
+          <div className="rounded-2xl border-2 border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 px-10 py-6 text-center text-[#3a3126] shadow-2xl">
             <div className="text-xs font-bold uppercase tracking-widest text-[#0369a1]">
               WAGER LOCKED · GET READY
             </div>
@@ -378,8 +378,8 @@ export const PvPArenaHUD: React.FC<ArenaHudProps> = ({ session, selfUid }) => {
 
       {/* Disconnect Grace Period Pause Overlay */}
       {session.phase === 'paused_disconnect' && (
-        <div className="fixed inset-0 flex items-center justify-center bg-[#241d15]/55 backdrop-blur-[2px]">
-          <div className="max-w-sm rounded-xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 p-5 text-center text-[#3a3126] shadow-2xl backdrop-blur-md">
+        <div className="fixed inset-0 flex items-center justify-center bg-[#241d15]/75">
+          <div className="max-w-sm rounded-xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 p-5 text-center text-[#3a3126] shadow-2xl">
             <AlertTriangleIcon className="mx-auto h-8 w-8 text-amber-700" />
             <div className="mt-2 text-base font-black uppercase text-amber-800">
               Match Paused — Opponent Disconnected
@@ -421,9 +421,9 @@ export const PvPMatchResultsModal: React.FC<ResultsModalProps> = ({
       : 'Combat Knockout (0 HP)';
 
   return (
-    <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-[#241d15]/65 backdrop-blur-[2px] modal-safe-inset">
+    <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-[#241d15]/75 modal-safe-inset">
       <div
-        className={`max-h-[88dvh] w-[min(86vw,420px)] overflow-y-auto rounded-xl border-2 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 p-[clamp(12px,2.8dvh,20px)] text-[#3a3126] shadow-2xl backdrop-blur-md ${
+        className={`max-h-[88dvh] w-[min(86vw,420px)] overflow-y-auto rounded-xl border-2 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 p-[clamp(12px,2.8dvh,20px)] text-[#3a3126] shadow-2xl ${
           isWinner ? 'border-[#0891b2]' : 'border-rose-600/80'
         }`}
       >

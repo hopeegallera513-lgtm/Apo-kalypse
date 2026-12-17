@@ -66,8 +66,16 @@ export function chunkCoord(worldCoord: number): number {
   return Math.floor(worldCoord / CHUNK_SIZE);
 }
 
+export interface ChunkStreamingOptions {
+  immediate?: boolean;
+  budgetMs?: number;
+  maxChunks?: number;
+  maxFeatures?: number;
+}
+
 /**
- * Exact 0.7x isometric orthographic frustum visibility test for a 3D world AABB.
+ * Exact 0.7x isometric orthographic frustum visibility test for a 3D world AABB
+ * with optional symmetric XZ margin for lookahead loading / unload hysteresis.
  * Zero heap allocations.
  */
 export function isBoundsVisibleAt07x(
@@ -79,16 +87,17 @@ export function isBoundsVisibleAt07x(
   maxY: number,
   focusX: number,
   focusZ: number,
-  aspect: number
+  aspect: number,
+  margin = 0
 ): boolean {
   const safeAspect = Math.max(0.5, Math.min(3.2, Number.isFinite(aspect) ? aspect : 16 / 9));
   const halfU = (ORTHO_SIZE * safeAspect) / STREAM_REF_ZOOM;
   const halfV = ORTHO_SIZE / STREAM_REF_ZOOM;
 
-  const dx0 = minX - focusX;
-  const dx1 = maxX - focusX;
-  const dz0 = minZ - focusZ;
-  const dz1 = maxZ - focusZ;
+  const dx0 = minX - margin - focusX;
+  const dx1 = maxX + margin - focusX;
+  const dz0 = minZ - margin - focusZ;
+  const dz1 = maxZ + margin - focusZ;
 
   // R.x > 0, R.z > 0
   const uMin = CAM_RX * dx0 + CAM_RZ * dz0;
@@ -259,11 +268,15 @@ export class WorldChunkManager {
   // Reusable zero-GC scratch structures for updateStreaming
   private readonly nextChunkKeysScratch = new Set<string>();
   private readonly toUnloadChunkScratch: string[] = [];
-  private readonly toBuildCoordsScratch: Array<[number, number, string]> = [];
+  private readonly toBuildCoordsScratch: Array<[number, number, string, number]> = [];
+  private readonly toBuildFeaturesScratch: WorldSpatialFeature[] = [];
+  private readonly toBuildFeatureSeenScratch = new Set<WorldSpatialFeature>();
   private readonly toDisposeFeatureScratch: WorldSpatialFeature[] = [];
   private readonly dynamicObjScratch = new Set<THREE.Object3D>();
   private readonly activeLods: THREE.LOD[];
 
+  private pendingChunkCount = 0;
+  private pendingFeatureCount = 0;
   private lastFocusX = 0;
   private lastFocusZ = 0;
   private lastAspect = 16 / 9;
@@ -334,6 +347,10 @@ export class WorldChunkManager {
     return this.activeFeatures.size;
   }
 
+  public hasPendingBuilds(): boolean {
+    return this.pendingChunkCount > 0 || this.pendingFeatureCount > 0;
+  }
+
   public setActiveZone(zone: PlayZone, focusX: number, focusZ: number, aspect: number): void {
     if (this.activeZone !== zone) {
       this.unloadAllActive();
@@ -342,7 +359,7 @@ export class WorldChunkManager {
     (Object.keys(this.zoneParents) as PlayZone[]).forEach((z) => {
       this.zoneParents[z].visible = z === zone;
     });
-    this.updateStreaming(focusX, focusZ, aspect);
+    this.updateStreaming(focusX, focusZ, aspect, undefined, { immediate: true });
   }
 
   public unloadAllActive(): void {
@@ -359,6 +376,8 @@ export class WorldChunkManager {
     this.activeFeatures.clear();
     this.activeDynamicList.length = 0;
     this.activeLods.length = 0;
+    this.pendingChunkCount = 0;
+    this.pendingFeatureCount = 0;
   }
 
   private disposeFeature(feat: WorldSpatialFeature): void {
@@ -376,17 +395,26 @@ export class WorldChunkManager {
     focusX: number,
     focusZ: number,
     aspect: number,
-    onSubtreeBuilt?: (root: THREE.Object3D) => void
+    onSubtreeBuilt?: (root: THREE.Object3D) => void,
+    options?: ChunkStreamingOptions
   ): boolean {
     this.lastFocusX = focusX;
     this.lastFocusZ = focusZ;
     this.lastAspect = Math.max(0.5, Math.min(3.2, Number.isFinite(aspect) ? aspect : 16 / 9));
 
+    const immediate = options?.immediate ?? true;
+    const budgetMs = options?.budgetMs ?? 2.5;
+    const maxChunks = options?.maxChunks ?? 1;
+    const maxFeatures = options?.maxFeatures ?? 1;
+
+    // Slight lookahead on builds so chunks stream cleanly before reaching the edge,
+    // plus a generous unload hysteresis margin so local combat circling never thrashes chunks.
+    const buildMargin = this.activeZone === 'combat_zone' ? 6 : 0;
+    const unloadMargin = this.activeZone === 'combat_zone' ? CHUNK_SIZE + 10 : 0;
+
     const halfU = (ORTHO_SIZE * this.lastAspect) / STREAM_REF_ZOOM;
     const halfV = ORTHO_SIZE / STREAM_REF_ZOOM;
-    // Conservative bounding range of chunk indices that could touch the rotated 0.7x diamond:
-    // Ground span along screen up is ~halfV / (0.408 * sqrt(2)) ≈ halfV * 1.73, plus U span ≈ halfU * 0.71.
-    const maxReachXZ = halfU * CAM_RX + halfV * 1.85 + 24;
+    const maxReachXZ = halfU * CAM_RX + halfV * 1.85 + 24 + buildMargin;
     const minCx = chunkCoord(focusX - maxReachXZ);
     const maxCx = chunkCoord(focusX + maxReachXZ);
     const minCz = chunkCoord(focusZ - maxReachXZ);
@@ -405,7 +433,9 @@ export class WorldChunkManager {
           const k = chunkKey(cx, cz);
           nextKeys.add(k);
           if (!this.activeChunks.has(k)) {
-            toBuild.push([cx, cz, k]);
+            const centerDx = (cx + 0.5) * CHUNK_SIZE - focusX;
+            const centerDz = (cz + 0.5) * CHUNK_SIZE - focusZ;
+            toBuild.push([cx, cz, k, centerDx * centerDx + centerDz * centerDz]);
           }
         }
       }
@@ -416,27 +446,42 @@ export class WorldChunkManager {
         for (let cz = minCz; cz <= maxCz; cz++) {
           const z0 = cz * CHUNK_SIZE;
           const z1 = z0 + CHUNK_SIZE;
-          if (isBoundsVisibleAt07x(x0, x1, z0, z1, 0, 14, focusX, focusZ, this.lastAspect)) {
+          if (isBoundsVisibleAt07x(x0, x1, z0, z1, 0, 14, focusX, focusZ, this.lastAspect, buildMargin)) {
             const k = chunkKey(cx, cz);
             nextKeys.add(k);
             if (!this.activeChunks.has(k)) {
-              toBuild.push([cx, cz, k]);
+              const centerDx = (x0 + x1) * 0.5 - focusX;
+              const centerDz = (z0 + z1) * 0.5 - focusZ;
+              toBuild.push([cx, cz, k, centerDx * centerDx + centerDz * centerDz]);
             }
           }
         }
       }
     }
 
-    // 1. Immediately unload & dispose every chunk outside active view
+    // Sort closest-to-focus chunks first so visible terrain around player builds immediately
+    if (toBuild.length > 1) {
+      toBuild.sort((a, b) => a[3] - b[3]);
+    }
+
+    // 1. Unload & dispose chunks only once outside the wider unload hysteresis band
     const toUnload = this.toUnloadChunkScratch;
     toUnload.length = 0;
-    this.activeChunks.forEach((_chunk, k) => {
-      if (!nextKeys.has(k)) {
-        toUnload.push(k);
+    this.activeChunks.forEach((chunk, k) => {
+      if (nextKeys.has(k)) return;
+      if (this.activeZone !== 'park_lobby') {
+        const x0 = chunk.cx * CHUNK_SIZE;
+        const x1 = x0 + CHUNK_SIZE;
+        const z0 = chunk.cz * CHUNK_SIZE;
+        const z1 = z0 + CHUNK_SIZE;
+        if (isBoundsVisibleAt07x(x0, x1, z0, z1, 0, 14, focusX, focusZ, this.lastAspect, unloadMargin)) {
+          return;
+        }
       }
+      toUnload.push(k);
     });
 
-    let changed = toUnload.length > 0 || toBuild.length > 0;
+    let changed = toUnload.length > 0;
     for (let i = 0; i < toUnload.length; i++) {
       const k = toUnload[i];
       const chunk = this.activeChunks.get(k);
@@ -448,7 +493,7 @@ export class WorldChunkManager {
       this.activeChunkKeys.delete(k);
     }
 
-    // 2. Immediately dispose any multi-chunk spatial feature outside active view
+    // 2. Dispose multi-chunk spatial features only once outside the wider hysteresis band
     const zoneFeatures = this.featuresByZone[this.activeZone];
     const bucket = this.featureLookupByChunk[this.activeZone];
     const toDisposeFeat = this.toDisposeFeatureScratch;
@@ -457,27 +502,29 @@ export class WorldChunkManager {
     this.activeFeatures.forEach((feat) => {
       let stillVisible = feat.zone === this.activeZone;
       if (stillVisible) {
-        let overlapsChunk = false;
-        for (let i = 0; i < feat.chunkKeys.length; i++) {
-          if (nextKeys.has(feat.chunkKeys[i])) {
-            overlapsChunk = true;
-            break;
+        if (this.activeZone === 'park_lobby') {
+          let overlapsChunk = false;
+          for (let i = 0; i < feat.chunkKeys.length; i++) {
+            if (nextKeys.has(feat.chunkKeys[i])) {
+              overlapsChunk = true;
+              break;
+            }
           }
+          stillVisible = overlapsChunk;
+        } else {
+          stillVisible = isBoundsVisibleAt07x(
+            feat.minX,
+            feat.maxX,
+            feat.minZ,
+            feat.maxZ,
+            feat.minY,
+            feat.maxY,
+            focusX,
+            focusZ,
+            this.lastAspect,
+            unloadMargin
+          );
         }
-        stillVisible =
-          overlapsChunk &&
-          (this.activeZone === 'park_lobby' ||
-            isBoundsVisibleAt07x(
-              feat.minX,
-              feat.maxX,
-              feat.minZ,
-              feat.maxZ,
-              feat.minY,
-              feat.maxY,
-              focusX,
-              focusZ,
-              this.lastAspect
-            ));
       }
       if (!stillVisible) {
         toDisposeFeat.push(feat);
@@ -493,10 +540,72 @@ export class WorldChunkManager {
       }
     }
 
-    // 3. Build newly entered active chunks
+    // Collect pending features before budgeted build loop
+    const toBuildFeatures = this.toBuildFeaturesScratch;
+    const seenFeatures = this.toBuildFeatureSeenScratch;
+    toBuildFeatures.length = 0;
+    seenFeatures.clear();
+
+    nextKeys.forEach((k) => {
+      const list = bucket.get(k);
+      if (!list) return;
+      for (let i = 0; i < list.length; i++) {
+        const feat = list[i];
+        if (feat.built || seenFeatures.has(feat)) continue;
+        if (
+          this.activeZone !== 'park_lobby' &&
+          !isBoundsVisibleAt07x(
+            feat.minX,
+            feat.maxX,
+            feat.minZ,
+            feat.maxZ,
+            feat.minY,
+            feat.maxY,
+            focusX,
+            focusZ,
+            this.lastAspect,
+            buildMargin
+          )
+        ) {
+          continue;
+        }
+        seenFeatures.add(feat);
+        toBuildFeatures.push(feat);
+      }
+    });
+
+    if (this.activeZone === 'pvp_arena' && zoneFeatures.length > 0) {
+      for (let i = 0; i < zoneFeatures.length; i++) {
+        const feat = zoneFeatures[i];
+        if (!feat.built && !seenFeatures.has(feat)) {
+          seenFeatures.add(feat);
+          toBuildFeatures.push(feat);
+        }
+      }
+    }
+
+    if (toBuildFeatures.length > 1) {
+      toBuildFeatures.sort((a, b) => {
+        const acx = (a.minX + a.maxX) * 0.5 - focusX;
+        const acz = (a.minZ + a.maxZ) * 0.5 - focusZ;
+        const bcx = (b.minX + b.maxX) * 0.5 - focusX;
+        const bcz = (b.minZ + b.maxZ) * 0.5 - focusZ;
+        return acx * acx + acz * acz - (bcx * bcx + bcz * bcz);
+      });
+    }
+
+    const startMs = immediate ? 0 : performance.now();
+    let builtChunks = 0;
+    let builtFeatures = 0;
+
+    // 3. Build newly entered active chunks (all when immediate, or budgeted per frame)
     const parentGroup = this.zoneParents[this.activeZone];
     const cellBuilder = this.cellBuilders[this.activeZone];
     for (let i = 0; i < toBuild.length; i++) {
+      if (!immediate) {
+        if (builtChunks >= maxChunks) break;
+        if (builtChunks > 0 && performance.now() - startMs >= budgetMs) break;
+      }
       const [cx, cz, k] = toBuild[i];
       const cGroup = new THREE.Group();
       cGroup.name = `chunk_${this.activeZone}_${k}`;
@@ -518,82 +627,48 @@ export class WorldChunkManager {
         update: dynUpdate || undefined,
       });
       this.activeChunkKeys.add(k);
+      builtChunks++;
+      changed = true;
     }
 
-    // 4. Build any spatial features overlapping active chunks
-    nextKeys.forEach((k) => {
-      const list = bucket.get(k);
-      if (!list) return;
-      for (let i = 0; i < list.length; i++) {
-        const feat = list[i];
-        if (feat.built) continue;
-        if (
-          this.activeZone !== 'park_lobby' &&
-          !isBoundsVisibleAt07x(
-            feat.minX,
-            feat.maxX,
-            feat.minZ,
-            feat.maxZ,
-            feat.minY,
-            feat.maxY,
-            focusX,
-            focusZ,
-            this.lastAspect
-          )
-        ) {
-          continue;
-        }
-        const fReg = new ResourceRegistry();
-        const built = feat.build(fReg);
-        parentGroup.add(built.root);
-        this.dynamicObjScratch.clear();
-        this.dynamicObjScratch.add(built.root);
-        if (built.dynamicObjects) {
-          for (let d = 0; d < built.dynamicObjects.length; d++) {
-            this.dynamicObjScratch.add(built.dynamicObjects[d]);
-          }
-        }
-        if (built.lods) {
-          for (let l = 0; l < built.lods.length; l++) {
-            const lod = built.lods[l];
-            this.dynamicObjScratch.add(lod);
-            for (let c = 0; c < lod.children.length; c++) {
-              this.dynamicObjScratch.add(lod.children[c]);
-            }
-          }
-        }
-        freezeStaticMatrices(built.root, this.dynamicObjScratch);
-        onSubtreeBuilt?.(built.root);
-        feat.registry = fReg;
-        feat.built = built;
-        this.activeFeatures.add(feat);
-        changed = true;
+    // 4. Build pending spatial features (respecting remaining frame budget)
+    for (let i = 0; i < toBuildFeatures.length; i++) {
+      if (!immediate) {
+        if (builtFeatures >= maxFeatures) break;
+        if ((builtChunks > 0 || builtFeatures > 0) && performance.now() - startMs >= budgetMs) break;
       }
-    });
-
-    // Also ensure pvp_arena compact feature loads when pvp_arena is active
-    if (this.activeZone === 'pvp_arena' && zoneFeatures.length > 0) {
-      for (let i = 0; i < zoneFeatures.length; i++) {
-        const feat = zoneFeatures[i];
-        if (!feat.built) {
-          const fReg = new ResourceRegistry();
-          const built = feat.build(fReg);
-          parentGroup.add(built.root);
-          this.dynamicObjScratch.clear();
-          this.dynamicObjScratch.add(built.root);
-          if (built.dynamicObjects) {
-            for (let d = 0; d < built.dynamicObjects.length; d++) {
-              this.dynamicObjScratch.add(built.dynamicObjects[d]);
-            }
-          }
-          freezeStaticMatrices(built.root, this.dynamicObjScratch);
-          feat.registry = fReg;
-          feat.built = built;
-          this.activeFeatures.add(feat);
-          changed = true;
+      const feat = toBuildFeatures[i];
+      const fReg = new ResourceRegistry();
+      const built = feat.build(fReg);
+      parentGroup.add(built.root);
+      this.dynamicObjScratch.clear();
+      this.dynamicObjScratch.add(built.root);
+      if (built.dynamicObjects) {
+        for (let d = 0; d < built.dynamicObjects.length; d++) {
+          this.dynamicObjScratch.add(built.dynamicObjects[d]);
         }
       }
+      if (built.lods) {
+        for (let l = 0; l < built.lods.length; l++) {
+          const lod = built.lods[l];
+          this.dynamicObjScratch.add(lod);
+          for (let c = 0; c < lod.children.length; c++) {
+            this.dynamicObjScratch.add(lod.children[c]);
+          }
+        }
+      }
+      freezeStaticMatrices(built.root, this.dynamicObjScratch);
+      onSubtreeBuilt?.(built.root);
+      feat.registry = fReg;
+      feat.built = built;
+      this.activeFeatures.add(feat);
+      builtFeatures++;
+      changed = true;
     }
+
+    this.pendingChunkCount = Math.max(0, toBuild.length - builtChunks);
+    this.pendingFeatureCount = Math.max(0, toBuildFeatures.length - builtFeatures);
+    seenFeatures.clear();
 
     if (changed) {
       this.rebuildActiveCaches();
@@ -626,7 +701,7 @@ export class WorldChunkManager {
   }
 
   public refreshCurrentFocus(): void {
-    this.updateStreaming(this.lastFocusX, this.lastFocusZ, this.lastAspect);
+    this.updateStreaming(this.lastFocusX, this.lastFocusZ, this.lastAspect, undefined, { immediate: true });
   }
 
   public updateDynamic(elapsed: number, dt: number): void {

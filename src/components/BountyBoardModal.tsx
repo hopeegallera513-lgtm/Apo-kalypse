@@ -88,9 +88,9 @@ export const BountyBoardModal: React.FC<BountyBoardModalProps> = ({
   return (
     <div
       onPointerDown={(e) => e.stopPropagation()}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#241d15]/60 backdrop-blur-[2px] modal-safe-inset"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#241d15]/75 modal-safe-inset"
     >
-      <div className="flex max-h-[88dvh] w-[min(90vw,52rem)] flex-col overflow-hidden rounded-2xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 text-[#3a3126] shadow-2xl backdrop-blur-md">
+      <div className="flex max-h-[88dvh] w-[min(90vw,52rem)] flex-col overflow-hidden rounded-2xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 text-[#3a3126] shadow-2xl">
         {/* Compact Sticky Header */}
         <div className="flex items-center justify-between gap-2 border-b border-[#cbbba0] bg-gradient-to-b from-[#d7cab2]/75 to-transparent px-[clamp(10px,2.4%,20px)] py-[clamp(5px,1.3dvh,8px)]">
           <div className="flex min-w-0 items-center gap-2">

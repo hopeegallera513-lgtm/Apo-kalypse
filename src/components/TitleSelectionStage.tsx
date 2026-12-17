@@ -172,7 +172,7 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
         <span
           aria-hidden="true"
           style={{ color: isSel ? accent : st.crestTint }}
-          className="pointer-events-none absolute top-[6%] right-[7%] z-20 flex h-[clamp(20px,3.6dvh,28px)] w-[clamp(20px,3.6dvh,28px)] items-center justify-center rounded-lg bg-black/35 backdrop-blur-xs transition-transform duration-200 group-hover:scale-105"
+          className="pointer-events-none absolute top-[6%] right-[7%] z-20 flex h-[clamp(20px,3.6dvh,28px)] w-[clamp(20px,3.6dvh,28px)] items-center justify-center rounded-lg bg-black/60 transition-transform duration-200 group-hover:scale-105"
         >
           <ClassEmblem servantClass={id} className="h-[64%] w-[64%]" />
         </span>
@@ -230,7 +230,7 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
       <div className="relative z-40 flex items-center justify-between gap-[1.5vw]">
         <div className="pointer-events-auto flex items-center gap-[1vw]">
           {userDisplayName ? (
-            <div className="flex min-h-[clamp(34px,9dvh,44px)] items-center gap-2 rounded-xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 px-[clamp(8px,1.2vw,12px)] text-[clamp(10px,1.3vw,12px)] text-[#3a3126] shadow-lg backdrop-blur-md">
+            <div className="flex min-h-[clamp(34px,9dvh,44px)] items-center gap-2 rounded-xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 px-[clamp(8px,1.2vw,12px)] text-[clamp(10px,1.3vw,12px)] text-[#3a3126] shadow-lg">
               <CloudSaveIcon className="h-4 w-4 shrink-0 text-[#0891b2]" />
               <span className="max-w-[20vw] truncate font-semibold text-[#352c21]">{userDisplayName}</span>
               <span className="hidden font-mono-num text-[10px] font-bold text-amber-700 sm:inline">
@@ -252,7 +252,7 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
               <button
                 type="button"
                 onClick={onSignInGoogle}
-                className="flex min-h-[clamp(34px,9dvh,44px)] items-center gap-1.5 rounded-xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 px-[clamp(8px,1.2vw,12px)] text-[clamp(10px,1.3vw,12px)] font-bold text-[#0369a1] shadow-lg backdrop-blur-md transition hover:brightness-105 active:scale-95"
+                className="flex min-h-[clamp(34px,9dvh,44px)] items-center gap-1.5 rounded-xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 px-[clamp(8px,1.2vw,12px)] text-[clamp(10px,1.3vw,12px)] font-bold text-[#0369a1] shadow-lg transition hover:brightness-105 active:scale-95"
               >
                 <SignInGateIcon className="h-4 w-4 shrink-0 text-[#0891b2]" />
                 <span>Sign in with Google</span>
@@ -266,7 +266,7 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
             type="button"
             onClick={onToggleMute}
             aria-label={isMuted ? 'Unmute Audio' : 'Mute Audio'}
-            className="flex h-[clamp(34px,9dvh,44px)] w-[clamp(34px,9dvh,44px)] shrink-0 items-center justify-center rounded-xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 text-[#3a3126] shadow-xl backdrop-blur-md transition-colors hover:brightness-105 focus-visible:outline-2 focus-visible:outline-[#0891b2]"
+            className="flex h-[clamp(34px,9dvh,44px)] w-[clamp(34px,9dvh,44px)] shrink-0 items-center justify-center rounded-xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 text-[#3a3126] shadow-xl transition-colors hover:brightness-105 focus-visible:outline-2 focus-visible:outline-[#0891b2]"
           >
             {isMuted ? <VolumeMutedIcon className="h-4 w-4 text-rose-600" /> : <VolumeOnIcon className="h-4 w-4" />}
           </button>
@@ -369,7 +369,7 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
           </div>
         </>
       ) : (
-        <div className="pointer-events-auto mx-auto mb-1 flex flex-wrap items-center justify-center gap-3 rounded-2xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 px-4 py-2.5 text-[#3a3126] shadow-2xl backdrop-blur-md">
+        <div className="pointer-events-auto mx-auto mb-1 flex flex-wrap items-center justify-center gap-3 rounded-2xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 px-4 py-2.5 text-[#3a3126] shadow-2xl">
           <span className="text-xs text-[#5c4f3d]">
             Drag to pan Kidapawan Plaza · Scroll to zoom
           </span>

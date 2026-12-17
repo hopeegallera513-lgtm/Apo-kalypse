@@ -660,6 +660,16 @@ export function equippedItems(rpg: RpgState): { weapon: Weapon | null; artifacts
   return { weapon, artifacts };
 }
 
+export function sortArtifacts(artifacts: Artifact[]): Artifact[] {
+  return [...artifacts].sort((a, b) => {
+    if (b.rarity !== a.rarity) return b.rarity - a.rarity;
+    if (b.level !== a.level) return b.level - a.level;
+    const setCmp = a.setId.localeCompare(b.setId);
+    if (setCmp !== 0) return setCmp;
+    return a.slot.localeCompare(b.slot);
+  });
+}
+
 /** Active set bonuses for the equipped artifacts. */
 export function activeSetBonuses(rpg: RpgState, element: ElementType): Array<{ set: ArtifactSet; pieces: number; text: string[] }> {
   const { artifacts } = equippedItems(rpg);
@@ -1187,8 +1197,8 @@ export function purchaseFountainRunBuff(
 
   const refreshed = existingIdx >= 0;
   const nextBuffs: ActiveRunBuff[] = refreshed
-    ? current.map((b) => (b.id === buffId ? { ...b, wavesRemaining: RUN_BUFF_DURATION_WAVES } : b))
-    : [...current, { id: buffId, wavesRemaining: RUN_BUFF_DURATION_WAVES }];
+    ? current.map((b) => (b.id === buffId ? { ...b, wavesRemaining: RUN_BUFF_DURATION_WAVES, extendsUsed: 0 } : b))
+    : [...current, { id: buffId, wavesRemaining: RUN_BUFF_DURATION_WAVES, extendsUsed: 0 }];
 
   return {
     ok: true,
@@ -1199,6 +1209,44 @@ export function purchaseFountainRunBuff(
         ...rpg.materials,
         aetherDust: rpg.materials.aetherDust - def.costDust,
       },
+      activeRunBuffs: nextBuffs,
+      updatedAtMs: Date.now(),
+    },
+  };
+}
+
+export function extendRunBuffWave(
+  rpg: RpgState,
+  buffId: RunBuffId,
+  activeZone: PlayZone = 'park_lobby'
+): { ok: true; next: RpgState } | { ok: false; reason: string } {
+  if (activeZone !== 'park_lobby') {
+    return { ok: false, reason: 'Return to the Kidapawan Park Fountain to extend Run Buffs.' };
+  }
+  const current = rpg.activeRunBuffs ?? [];
+  const entry = current.find((b) => b.id === buffId);
+  if (!entry) {
+    return { ok: false, reason: 'Run Buff is not active.' };
+  }
+  const extendsUsed = entry.extendsUsed ?? 0;
+  if (extendsUsed >= 4) {
+    return { ok: false, reason: 'Max wave extensions (4 times) reached.' };
+  }
+  if (rpg.radiantShards < 2) {
+    return { ok: false, reason: 'Need 2 Radiant Shards to extend wave.' };
+  }
+
+  const nextBuffs = current.map((b) =>
+    b.id === buffId
+      ? { ...b, wavesRemaining: b.wavesRemaining + 1, extendsUsed: extendsUsed + 1 }
+      : b
+  );
+
+  return {
+    ok: true,
+    next: {
+      ...rpg,
+      radiantShards: rpg.radiantShards - 2,
       activeRunBuffs: nextBuffs,
       updatedAtMs: Date.now(),
     },

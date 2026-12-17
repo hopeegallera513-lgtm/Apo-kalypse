@@ -130,7 +130,9 @@ export class LayerBloomPass extends UnrealBloomPass {
       const divisor = tier === 'medium' ? 4 : 2;
       const resx = Math.max(16, Math.round(this.lastWidth / divisor));
       const resy = Math.max(16, Math.round(this.lastHeight / divisor));
-      this.isolatedTarget.setSize(resx, resy);
+      if (this.isolatedTarget.width !== resx || this.isolatedTarget.height !== resy) {
+        this.isolatedTarget.setSize(resx, resy);
+      }
     }
   }
 
@@ -142,7 +144,9 @@ export class LayerBloomPass extends UnrealBloomPass {
       const divisor = this.qualityTier === 'medium' ? 4 : 2;
       const resx = Math.max(16, Math.round(width / divisor));
       const resy = Math.max(16, Math.round(height / divisor));
-      this.isolatedTarget.setSize(resx, resy);
+      if (this.isolatedTarget.width !== resx || this.isolatedTarget.height !== resy) {
+        this.isolatedTarget.setSize(resx, resy);
+      }
     }
   }
 
@@ -150,7 +154,9 @@ export class LayerBloomPass extends UnrealBloomPass {
     const divisor = this.qualityTier === 'medium' ? 4 : 2;
     const resx = Math.max(16, Math.round(width / divisor));
     const resy = Math.max(16, Math.round(height / divisor));
-    this.isolatedTarget.setSize(resx, resy);
+    if (this.isolatedTarget.width !== resx || this.isolatedTarget.height !== resy) {
+      this.isolatedTarget.setSize(resx, resy);
+    }
   }
 
   public override render(
@@ -188,7 +194,7 @@ export class LayerBloomPass extends UnrealBloomPass {
     renderer.autoClear = false;
     if (maskActive) renderer.state.buffers.stencil.setTest(false);
 
-    // 2. Extract bright areas from isolatedTarget into renderTargetBright
+    // 2. Extract bright areas from isolatedTarget into renderTargetBright (opaque shader overwrites full buffer)
     const highPassUniforms = (this as any).highPassUniforms;
     highPassUniforms['tDiffuse'].value = this.isolatedTarget.texture;
     highPassUniforms['luminosityThreshold'].value = this.threshold;
@@ -196,7 +202,6 @@ export class LayerBloomPass extends UnrealBloomPass {
     fsQuad.material = this.materialHighPassFilter;
 
     renderer.setRenderTarget(this.renderTargetBright);
-    renderer.clear();
     fsQuad.render(renderer);
 
     // 3. Blur active mips progressively (unused mips remain zeroed via bloomFactors)
@@ -207,13 +212,11 @@ export class LayerBloomPass extends UnrealBloomPass {
       this.separableBlurMaterials[i].uniforms['colorTexture'].value = inputRenderTarget.texture;
       this.separableBlurMaterials[i].uniforms['direction'].value = BLUR_DIR_X;
       renderer.setRenderTarget(this.renderTargetsHorizontal[i]);
-      renderer.clear();
       fsQuad.render(renderer);
 
       this.separableBlurMaterials[i].uniforms['colorTexture'].value = this.renderTargetsHorizontal[i].texture;
       this.separableBlurMaterials[i].uniforms['direction'].value = BLUR_DIR_Y;
       renderer.setRenderTarget(this.renderTargetsVertical[i]);
-      renderer.clear();
       fsQuad.render(renderer);
 
       inputRenderTarget = this.renderTargetsVertical[i];
@@ -226,7 +229,6 @@ export class LayerBloomPass extends UnrealBloomPass {
     this.compositeMaterial.uniforms['bloomTintColors'].value = this.bloomTintColors;
 
     renderer.setRenderTarget(this.renderTargetsHorizontal[0]);
-    renderer.clear();
     fsQuad.render(renderer);
 
     // 5. Blend additively over the main readBuffer

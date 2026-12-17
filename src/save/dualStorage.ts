@@ -23,11 +23,18 @@ function getIndexedDbFactory(): IDBFactory | null {
   return globalThis.indexedDB ?? null;
 }
 
+let cachedDbPromise: Promise<IDBDatabase | null> | null = null;
+let cachedDbFactory: IDBFactory | null = null;
+
 function openSaveDb(): Promise<IDBDatabase | null> {
   const idb = getIndexedDbFactory();
   if (!idb) return Promise.resolve(null);
+  if (cachedDbPromise && cachedDbFactory === idb) {
+    return cachedDbPromise;
+  }
 
-  return new Promise((resolve) => {
+  cachedDbFactory = idb;
+  cachedDbPromise = new Promise((resolve) => {
     try {
       const request = idb.open(IDB_NAME, IDB_VERSION);
       request.onupgradeneeded = () => {
@@ -36,12 +43,31 @@ function openSaveDb(): Promise<IDBDatabase | null> {
           db.createObjectStore(IDB_STORE_NAME);
         }
       };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => resolve(null);
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onclose = () => {
+          if (cachedDbFactory === idb) {
+            cachedDbPromise = null;
+          }
+        };
+        db.onversionchange = () => {
+          db.close();
+          if (cachedDbFactory === idb) {
+            cachedDbPromise = null;
+          }
+        };
+        resolve(db);
+      };
+      request.onerror = () => {
+        cachedDbPromise = null;
+        resolve(null);
+      };
     } catch {
+      cachedDbPromise = null;
       resolve(null);
     }
   });
+  return cachedDbPromise;
 }
 
 async function idbGet<T>(key: string): Promise<T | null> {
@@ -55,10 +81,8 @@ async function idbGet<T>(key: string): Promise<T | null> {
       const req = store.get(key);
       req.onsuccess = () => resolve((req.result as T | undefined) ?? null);
       req.onerror = () => resolve(null);
-      tx.oncomplete = () => db.close();
-      tx.onerror = () => db.close();
     } catch {
-      db.close();
+      cachedDbPromise = null;
       resolve(null);
     }
   });
@@ -75,20 +99,11 @@ async function idbPutMany(entries: Array<[string, unknown]>): Promise<boolean> {
       for (const [key, value] of entries) {
         store.put(value, key);
       }
-      tx.oncomplete = () => {
-        db.close();
-        resolve(true);
-      };
-      tx.onerror = () => {
-        db.close();
-        resolve(false);
-      };
-      tx.onabort = () => {
-        db.close();
-        resolve(false);
-      };
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
     } catch {
-      db.close();
+      cachedDbPromise = null;
       resolve(false);
     }
   });
@@ -102,16 +117,10 @@ async function idbClearAll(): Promise<boolean> {
     try {
       const tx = db.transaction(IDB_STORE_NAME, 'readwrite');
       tx.objectStore(IDB_STORE_NAME).clear();
-      tx.oncomplete = () => {
-        db.close();
-        resolve(true);
-      };
-      tx.onerror = () => {
-        db.close();
-        resolve(false);
-      };
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
     } catch {
-      db.close();
+      cachedDbPromise = null;
       resolve(false);
     }
   });
@@ -155,8 +164,14 @@ export function writeLocalStorageSync(state: OfflineSaveState, recoveryString?: 
 /**
  * Dual-writes the save state and optional recovery string to both localStorage and IndexedDB.
  */
-export async function saveDual(state: OfflineSaveState, recoveryString?: string): Promise<void> {
-  writeLocalStorageSync(state, recoveryString);
+export async function saveDual(
+  state: OfflineSaveState,
+  recoveryString?: string,
+  opts?: { skipLocalStorage?: boolean }
+): Promise<void> {
+  if (!opts?.skipLocalStorage) {
+    writeLocalStorageSync(state, recoveryString);
+  }
 
   const entries: Array<[string, unknown]> = [[IDB_PRIMARY_KEY, state]];
   if (recoveryString) {

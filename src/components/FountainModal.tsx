@@ -35,6 +35,7 @@ import {
 import {
   RpgState,
   StatBlock,
+  extendRunBuffWave,
   offerStatueShards,
   purchaseFountainRunBuff,
   recordQuestProgress,
@@ -164,9 +165,20 @@ export const FountainModal: React.FC<FountainModalProps> = ({
     const def = FOUNTAIN_RUN_BUFFS.find((b) => b.id === buffId);
     setFeedback(
       res.refreshed
-        ? `Refreshed ${def?.name ?? 'Run Buff'} to 5 Combat Zone waves.`
-        : `Imbued ${def?.name ?? 'Run Buff'} for 5 Combat Zone waves.`
+        ? `Refreshed ${def?.name ?? 'Run Buff'} to 1 Combat Zone wave.`
+        : `Imbued ${def?.name ?? 'Run Buff'} for 1 Combat Zone wave.`
     );
+    onRpgChange(res.next, true);
+  };
+
+  const handleExtendRunBuff = (buffId: RunBuffId) => {
+    const res = extendRunBuffWave(rpg, buffId, activeZone);
+    if (!res.ok) {
+      setFeedback(res.reason);
+      return;
+    }
+    const def = FOUNTAIN_RUN_BUFFS.find((b) => b.id === buffId);
+    setFeedback(`Extended ${def?.name ?? 'Run Buff'} by +1 wave (Cost: 2 Radiant Shards).`);
     onRpgChange(res.next, true);
   };
 
@@ -203,7 +215,7 @@ export const FountainModal: React.FC<FountainModalProps> = ({
     >
       {/* Right-Docked Sanctuary Parchment Drawer (46% width band so 3D Fountain & Hero stay clear on left) */}
       <aside
-        className="pointer-events-auto flex h-full w-[clamp(270px,46vw,440px)] max-w-[92vw] flex-col border-l border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 text-[#3a3126] shadow-[-16px_0_48px_rgba(0,0,0,0.45)] backdrop-blur-md"
+        className="pointer-events-auto flex h-full w-[clamp(270px,46vw,440px)] max-w-[92vw] flex-col border-l border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 text-[#3a3126] shadow-[-16px_0_48px_rgba(0,0,0,0.45)]"
         style={{
           paddingTop: 'env(safe-area-inset-top, 0px)',
           paddingBottom: 'env(safe-area-inset-bottom, 0px)',
@@ -633,7 +645,7 @@ export const FountainModal: React.FC<FountainModalProps> = ({
 
               <div className="rounded-lg border border-[#cbbba0] bg-[#e5dac4]/70 px-3 py-2 text-[11px] leading-snug text-[#4c4031]">
                 Imbue temporary draughts with Aether Dust before venturing out. Buffs last{' '}
-                <strong className="font-bold text-[#352c21]">5 Combat Zone waves</strong> and are disabled in 1v1 PvP duels.
+                <strong className="font-bold text-[#352c21]">1 Combat Zone wave</strong> (extendable up to 4 times with Radiant Shards) and are disabled in 1v1 PvP duels.
               </div>
 
               <div className="space-y-[clamp(5px,1.4dvh,8px)]">
@@ -643,6 +655,10 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                   const slotsFull = !activeEntry && activeRunBuffs.length >= MAX_ACTIVE_RUN_BUFFS;
                   const canAfford = rpg.materials.aetherDust >= def.costDust;
                   const canBuy = inLobby && !slotsFull && canAfford;
+
+                  const extendsUsed = activeEntry?.extendsUsed ?? 0;
+                  const maxExtends = 4;
+                  const canExtend = Boolean(activeEntry) && inLobby && extendsUsed < maxExtends && rpg.radiantShards >= 2;
 
                   return (
                     <div
@@ -664,11 +680,11 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                         </div>
                         {activeEntry ? (
                           <span className="font-mono-num shrink-0 text-[10.5px] font-bold text-[#0891b2]">
-                            Active · {activeEntry.wavesRemaining}w
+                            Active · {activeEntry.wavesRemaining}w left
                           </span>
                         ) : (
                           <span className="font-mono-num shrink-0 text-[10.5px] font-semibold text-[#5c4f3d]">
-                            {def.durationWaves} Waves
+                            {def.durationWaves} Wave
                           </span>
                         )}
                       </div>
@@ -684,27 +700,58 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                       <div className="mt-[clamp(4px,1.2dvh,8px)] flex items-center justify-between gap-2 border-t border-[#e3d8c4] pt-[clamp(4px,1.2dvh,8px)]">
                         <span
                           className={`font-mono-num text-[11px] font-bold ${
-                            canAfford ? 'text-violet-700' : 'text-red-600'
+                            activeEntry
+                              ? rpg.radiantShards >= 2 && extendsUsed < maxExtends
+                                ? 'text-amber-700'
+                                : 'text-[#8c7a5b]'
+                              : canAfford
+                              ? 'text-violet-700'
+                              : 'text-red-600'
                           }`}
                         >
-                          {def.costDust} Aether Dust
+                          {activeEntry
+                            ? extendsUsed >= maxExtends
+                              ? 'Max Extended (4/4)'
+                              : '2 Radiant / Extend'
+                            : `${def.costDust} Aether Dust`}
                         </span>
 
-                        <button
-                          type="button"
-                          disabled={!canBuy}
-                          onClick={() => handleBuyRunBuff(def.id)}
-                          className="inline-flex min-h-[clamp(30px,7.8dvh,38px)] shrink-0 items-center gap-1 rounded-md px-3 py-1 text-[clamp(10px,2.4dvh,12px)] font-bold whitespace-nowrap text-white shadow-sm transition-transform active:scale-95 disabled:cursor-not-allowed disabled:bg-[#cfc3ad] disabled:text-[#7c6d58]"
-                          style={canBuy ? { backgroundColor: meta.accent } : undefined}
-                        >
-                          <span>
-                            {slotsFull
-                              ? 'Slots Full'
-                              : activeEntry
-                              ? 'Refresh 5w'
-                              : 'Imbue'}
-                          </span>
-                        </button>
+                        <div className="flex flex-col items-end gap-1">
+                          <button
+                            type="button"
+                            disabled={activeEntry ? !canExtend : !canBuy}
+                            onClick={() => (activeEntry ? handleExtendRunBuff(def.id) : handleBuyRunBuff(def.id))}
+                            className="inline-flex min-h-[clamp(28px,7.2dvh,34px)] shrink-0 items-center gap-1 rounded-md px-3 py-1 text-[clamp(10px,2.4dvh,12px)] font-bold whitespace-nowrap text-white shadow-sm transition-transform active:scale-95 disabled:cursor-not-allowed disabled:bg-[#cfc3ad] disabled:text-[#7c6d58]"
+                            style={
+                              (activeEntry ? canExtend : canBuy)
+                                ? { backgroundColor: activeEntry ? '#0891b2' : meta.accent }
+                                : undefined
+                            }
+                          >
+                            <span>
+                              {slotsFull && !activeEntry
+                                ? 'Slots Full'
+                                : activeEntry
+                                ? extendsUsed >= maxExtends
+                                  ? 'Max Extended'
+                                  : 'Extend'
+                                : 'Imbue'}
+                            </span>
+                          </button>
+
+                          {activeEntry && (
+                            <div className="flex w-full items-center gap-0.5 pt-0.5" title={`Wave Extensions: ${extendsUsed}/4`}>
+                              {Array.from({ length: maxExtends }).map((_, idx) => (
+                                <div
+                                  key={idx}
+                                  className={`h-1 flex-1 rounded-full transition-colors ${
+                                    idx < extendsUsed ? 'bg-[#0891b2]' : 'bg-[#d4c7af]'
+                                  }`}
+                                />
+                              ))}
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </div>
                   );

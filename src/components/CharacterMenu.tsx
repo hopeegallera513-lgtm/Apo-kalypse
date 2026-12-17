@@ -324,7 +324,7 @@ export const CharacterMenu: React.FC<Props> = ({
 
         {/* Top-Left Element Medallion + Element / Class Header */}
         <div
-          className="pointer-events-auto fixed z-50 flex items-center gap-2 sm:gap-2.5 rounded-full border border-[#bfa984]/85 bg-[#ede4d2]/92 pr-3 pl-1 py-1 shadow-md backdrop-blur-md"
+          className="pointer-events-auto fixed z-50 flex items-center gap-2 sm:gap-2.5 rounded-full border border-[#bfa984]/85 bg-[#ede4d2]/95 pr-3 pl-1 py-1 shadow-md"
           style={{
             top: 'max(1.4dvh, env(safe-area-inset-top, 0px))',
             left: 'max(1.5vw, env(safe-area-inset-left, 0px))',
@@ -354,7 +354,7 @@ export const CharacterMenu: React.FC<Props> = ({
           }}
           onPointerDown={(e) => e.stopPropagation()}
         >
-          <div className="hidden md:flex items-center gap-2 rounded-full border border-[#bfa984]/85 bg-[#ede4d2]/92 px-3 py-1 font-mono-num text-[11px] font-bold text-[#3a3126] shadow-sm backdrop-blur-md">
+          <div className="hidden md:flex items-center gap-2 rounded-full border border-[#bfa984]/85 bg-[#ede4d2]/95 px-3 py-1 font-mono-num text-[11px] font-bold text-[#3a3126] shadow-sm">
             <span className="text-[#0369a1]">EXP {rpg.bankedExp.toLocaleString()}</span>
             <span className="text-[#a89a81]">·</span>
             <span className="text-amber-700">Shards {rpg.apoShards}</span>
@@ -368,7 +368,7 @@ export const CharacterMenu: React.FC<Props> = ({
             type="button"
             aria-label="Settings & Cloud"
             onClick={() => switchMainTab(tab === 'settings' ? 'character' : 'settings')}
-            className={`flex h-[clamp(30px,6.6dvh,38px)] w-[clamp(30px,6.6dvh,38px)] items-center justify-center rounded-full border backdrop-blur-md shadow-md transition hover:scale-105 active:scale-95 ${
+            className={`flex h-[clamp(30px,6.6dvh,38px)] w-[clamp(30px,6.6dvh,38px)] items-center justify-center rounded-full border shadow-md transition hover:scale-105 active:scale-95 ${
               tab === 'settings'
                 ? 'border-[#0e7490] bg-[#0891b2] text-white'
                 : 'border-[#bfb095] bg-[#f5efe2]/90 text-[#5c4f3d] hover:bg-white'
@@ -381,7 +381,7 @@ export const CharacterMenu: React.FC<Props> = ({
             type="button"
             aria-label="Close"
             onClick={onClose}
-            className="flex h-[clamp(30px,6.6dvh,38px)] w-[clamp(30px,6.6dvh,38px)] items-center justify-center rounded-full border border-[#bfb095] bg-[#f5efe2]/90 text-[#5c4f3d] backdrop-blur-md shadow-md transition hover:scale-105 hover:bg-white active:scale-95"
+            className="flex h-[clamp(30px,6.6dvh,38px)] w-[clamp(30px,6.6dvh,38px)] items-center justify-center rounded-full border border-[#bfb095] bg-[#f5efe2]/95 text-[#5c4f3d] shadow-md transition hover:scale-105 hover:bg-white active:scale-95"
           >
             <CloseRuneIcon className="h-4 w-4" />
           </button>
@@ -464,7 +464,7 @@ export const CharacterMenu: React.FC<Props> = ({
                         className={`pointer-events-auto group absolute flex flex-col items-center gap-0.5 transition-transform hover:scale-105 active:scale-95 ${positionClass}`}
                       >
                         <div
-                          className={`relative flex h-[clamp(36px,7.6dvh,54px)] w-[clamp(36px,7.6dvh,54px)] items-center justify-center rounded-full border-2 backdrop-blur-md transition-all ${
+                          className={`relative flex h-[clamp(36px,7.6dvh,54px)] w-[clamp(36px,7.6dvh,54px)] items-center justify-center rounded-full border-2 transition-all ${
                             isSelected
                               ? 'border-[#0891b2] bg-[#faf6ee] ring-2 ring-[#0891b2]/45 shadow-lg'
                               : eqArt
@@ -505,7 +505,7 @@ export const CharacterMenu: React.FC<Props> = ({
             {/* Right-Hand Floating Fountain-Palette Panel (Mobile-Compact Sizing) */}
             <aside
               onPointerDown={(e) => e.stopPropagation()}
-              className="pointer-events-auto z-40 mt-[clamp(28px,6.5dvh,42px)] flex max-h-[82dvh] w-[clamp(206px,45vw,340px)] sm:w-[clamp(248px,37vw,372px)] flex-col overflow-hidden rounded-xl sm:rounded-2xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 text-[#3a3126] shadow-[-16px_0_48px_rgba(0,0,0,0.45)] backdrop-blur-md"
+              className="pointer-events-auto z-40 mt-[clamp(28px,6.5dvh,42px)] flex max-h-[82dvh] w-[clamp(206px,45vw,340px)] sm:w-[clamp(248px,37vw,372px)] flex-col overflow-hidden rounded-xl sm:rounded-2xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 text-[#3a3126] shadow-[-16px_0_48px_rgba(0,0,0,0.45)]"
             >
               {!inLobby && (isWeaponTab || tab === 'artifacts' || tab === 'runes') && (
                 <div className="flex items-center gap-1.5 border-b border-[#38bdf8]/60 bg-[#e0f2fe]/95 px-2.5 sm:px-3.5 py-1 text-[9.5px] sm:text-[10.5px] font-semibold text-[#0c4a6e]">

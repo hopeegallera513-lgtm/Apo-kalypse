@@ -211,11 +211,23 @@ export class FxPool {
     spectralSteed: [],
   };
   private readonly activeSlots: PooledFxSlot[] = [];
+  private baseMaxPerKind = 36;
+  private failsafeScale = 1;
   private maxPerKind = 36;
   private elapsed = 0;
 
+  private recomputeMaxPerKind(): void {
+    this.maxPerKind = Math.max(4, Math.round(this.baseMaxPerKind * this.failsafeScale));
+  }
+
   public setLodLevel(tier: QualityTier): void {
-    this.maxPerKind = getLodConfigForTier(tier).maxActiveFx;
+    this.baseMaxPerKind = getLodConfigForTier(tier).maxActiveFx;
+    this.recomputeMaxPerKind();
+  }
+
+  public setFailsafeScale(scale: number): void {
+    this.failsafeScale = Math.max(0.2, Math.min(1, scale));
+    this.recomputeMaxPerKind();
   }
 
   constructor(scene: THREE.Scene, registry: ResourceRegistry, prewarmPerKind = 10) {
@@ -341,7 +353,8 @@ export class FxPool {
 
   private acquireSlot(kind: FxKind): PooledFxSlot {
     const pool = this.pools[kind];
-    for (let i = 0; i < pool.length; i++) {
+    const limit = Math.min(pool.length, this.maxPerKind);
+    for (let i = 0; i < limit; i++) {
       if (!pool[i].active) return pool[i];
     }
     if (pool.length < this.maxPerKind) {
@@ -349,9 +362,9 @@ export class FxPool {
       pool.push(fresh);
       return fresh;
     }
-    // Recycle oldest active slot without allocating new geometry/materials during combat
+    // Recycle oldest active slot within the current budget without allocating during combat
     let oldest = pool[0];
-    for (let i = 1; i < pool.length; i++) {
+    for (let i = 1; i < limit; i++) {
       if (pool[i].life < oldest.life) oldest = pool[i];
     }
     const activeIdx = this.activeSlots.indexOf(oldest);
@@ -467,6 +480,16 @@ export class FxPool {
       }
       f.mat.uniforms.uTime.value = this.elapsed;
       f.mat.uniforms.uProgress.value = t;
+    }
+  }
+
+  public setAllVisibleForPrewarm(visible: boolean): void {
+    for (const kind of Object.keys(this.pools) as FxKind[]) {
+      const list = this.pools[kind];
+      for (let i = 0; i < list.length; i++) {
+        const slot = list[i];
+        slot.mesh.visible = visible ? true : slot.active && slot.delay <= 0;
+      }
     }
   }
 
@@ -626,6 +649,8 @@ export class TaperedRibbonTrail {
   private readonly uvs: Float32Array;
   private readonly maxPoints: number;
   private effectiveMaxPoints: number;
+  private tierScale = 1;
+  private failsafeScale = 1;
   private readonly slices: RibbonSlice[] = [];
   private activeCount = 0;
   private elapsed = 0;
@@ -683,12 +708,22 @@ export class TaperedRibbonTrail {
     this.mat.uniforms.uSecondaryColor.value.setHex(secondaryHex);
   }
 
-  public setLodLevel(tier: QualityTier): void {
-    const scale = getLodConfigForTier(tier).particleScale;
-    this.effectiveMaxPoints = Math.max(6, Math.min(this.maxPoints, Math.round(this.maxPoints * scale)));
+  private recomputeEffectiveMaxPoints(): void {
+    const scale = Math.max(0.2, Math.min(1, this.tierScale * this.failsafeScale));
+    this.effectiveMaxPoints = Math.max(4, Math.min(this.maxPoints, Math.round(this.maxPoints * scale)));
     if (this.activeCount > this.effectiveMaxPoints) {
       this.activeCount = this.effectiveMaxPoints;
     }
+  }
+
+  public setLodLevel(tier: QualityTier): void {
+    this.tierScale = getLodConfigForTier(tier).particleScale;
+    this.recomputeEffectiveMaxPoints();
+  }
+
+  public setFailsafeScale(scale: number): void {
+    this.failsafeScale = Math.max(0.2, Math.min(1, scale));
+    this.recomputeEffectiveMaxPoints();
   }
 
   public pushEdge(base: THREE.Vector3, tip: THREE.Vector3, lifeSec = 0.16): void {
@@ -922,6 +957,47 @@ export class CombatEntityPools {
       b.mesh.visible = false;
       this.scene.add(b.mesh);
       this.bilePoolFree.push(b);
+    }
+
+    while (this.pickupFree.medkit.length < 2) {
+      const pk = createPickupEntity('medkit', 0, 0, this.palette, this.registry);
+      pk.group.visible = false;
+      this.scene.add(pk.group);
+      this.pickupFree.medkit.push(pk);
+    }
+    while (this.pickupFree.overdrive.length < 2) {
+      const pk = createPickupEntity('overdrive', 0, 0, this.palette, this.registry);
+      pk.group.visible = false;
+      this.scene.add(pk.group);
+      this.pickupFree.overdrive.push(pk);
+    }
+  }
+
+  public setPrewarmVisible(visible: boolean): void {
+    for (const kind of Object.keys(this.zombieFree) as ZombieKind[]) {
+      const list = this.zombieFree[kind];
+      if (list.length > 0) {
+        const z = list[0];
+        z.group.visible = visible;
+        if (z.telegraphRing) z.telegraphRing.visible = visible;
+        if (z.overheadBars) z.overheadBars.visible = visible;
+        z.staggerHalo.visible = visible;
+      }
+    }
+    for (let i = 0; i < Math.min(2, this.projectileFree.length); i++) {
+      this.projectileFree[i].group.visible = visible;
+    }
+    for (let i = 0; i < Math.min(2, this.expOrbFree.length); i++) {
+      this.expOrbFree[i].group.visible = visible;
+    }
+    if (this.bilePoolFree.length > 0) {
+      this.bilePoolFree[0].mesh.visible = visible;
+    }
+    if (this.pickupFree.medkit.length > 0) {
+      this.pickupFree.medkit[0].group.visible = visible;
+    }
+    if (this.pickupFree.overdrive.length > 0) {
+      this.pickupFree.overdrive[0].group.visible = visible;
     }
   }
 

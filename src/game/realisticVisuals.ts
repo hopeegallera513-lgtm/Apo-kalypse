@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RENDER_LAYERS } from './constants';
+import { RENDER_LAYERS, SHADOW_MAP_SIZE_LOW_RAM } from './constants';
 import { MaterialPalette, ResourceRegistry } from './materials';
 import { QualityTier } from './layerBloomPass';
 
@@ -667,9 +667,11 @@ export function createOutdoorDioramaEnvironment(
 export function updateShadowQualityForTier(
   keyLight: THREE.DirectionalLight,
   tier: QualityTier,
-  useShadows: boolean
+  useShadows: boolean,
+  lowMemory = false
 ): number {
-  const mapSize = tier === 'high' ? 2048 : tier === 'medium' ? 1024 : 512;
+  const highSize = lowMemory ? SHADOW_MAP_SIZE_LOW_RAM : 2048;
+  const mapSize = tier === 'high' ? highSize : tier === 'medium' ? SHADOW_MAP_SIZE_LOW_RAM : 512;
   const frustumHalf = tier === 'high' ? 30 : tier === 'medium' ? 24 : 18;
   const radius = tier === 'high' ? 2.6 : tier === 'medium' ? 2.0 : 1.4;
 
@@ -1025,19 +1027,19 @@ export function applyRealisticSceneVisuals(params: {
   renderer: THREE.WebGLRenderer;
   palette: MaterialPalette;
   registry: ResourceRegistry;
+  lowMemory?: boolean;
 }): RealisticVisualsController {
-  const { scene, renderer, palette, registry } = params;
+  const { scene, renderer, palette, registry, lowMemory = false } = params;
+  const maxAniso = Math.max(1, Math.min(lowMemory ? 4 : 16, renderer.capabilities.getMaxAnisotropy()));
   const maps = createProceduralPbrMaps(renderer, registry);
   const animatedWaterShaders: THREE.ShaderMaterial[] = [];
-  const maxAniso = Math.max(1, renderer.capabilities.getMaxAnisotropy());
 
-  // Enforce trilinear mipmapping & full hardware anisotropic filtering on all palette textures
+  // Enforce trilinear mipmapping & hardware anisotropic filtering without forcing redundant pixel re-uploads
   Object.values(palette.textures).forEach((tex) => {
     tex.anisotropy = maxAniso;
     tex.generateMipmaps = true;
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
-    tex.needsUpdate = true;
   });
 
   // 1. Upgrade shared palette materials with procedural PBR textures & luminous painterly calibration
@@ -1134,7 +1136,8 @@ export function applyRealisticSceneVisuals(params: {
   const applyToSubtree = (root: THREE.Object3D): void => {
     root.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
-      if (!mesh.isMesh) return;
+      if (!mesh.isMesh || mesh.userData.__realisticApplied) return;
+      mesh.userData.__realisticApplied = true;
 
       const name = mesh.name || '';
 

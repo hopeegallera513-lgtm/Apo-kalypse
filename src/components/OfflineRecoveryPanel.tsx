@@ -32,9 +32,7 @@ export const OfflineRecoveryPanel: React.FC<OfflineRecoveryPanelProps> = ({
 
   useEffect(() => {
     const unsubscribe = offlineSaveManager.subscribe(setSnapshot);
-    if (!offlineSaveManager.getSnapshot().recoveryString) {
-      void offlineSaveManager.getLiveRecoveryString(currentState);
-    }
+    void offlineSaveManager.getLiveRecoveryString(currentState);
     return () => {
       unsubscribe();
       if (toastTimerRef.current !== null) {
@@ -151,8 +149,8 @@ export const OfflineRecoveryPanel: React.FC<OfflineRecoveryPanelProps> = ({
 
       <p className="text-[10px] sm:text-[11px] leading-snug text-[#6b5c48]">
         Auto-saves locally to <span className="font-semibold text-[#352c21]">localStorage</span> &amp;{' '}
-        <span className="font-semibold text-[#352c21]">IndexedDB</span>. Copy or export your{' '}
-        <span className="font-mono font-semibold text-amber-700">APO1-</span> string to restore offline.
+        <span className="font-semibold text-[#352c21]">IndexedDB</span>. Copy or export your compact{' '}
+        <span className="font-mono font-semibold text-amber-700">APO2-</span> string to restore offline.
       </p>
 
       {/* Device ID */}
@@ -193,7 +191,9 @@ export const OfflineRecoveryPanel: React.FC<OfflineRecoveryPanelProps> = ({
           className="flex items-center justify-between text-[9.5px] sm:text-[10.5px] font-semibold uppercase tracking-wider text-[#5c4f3d]"
         >
           <span>Recovery Save String</span>
-          <span className="font-mono text-[9px] font-semibold text-emerald-700">AES-GCM</span>
+          <span className="font-mono text-[9px] font-semibold text-emerald-700">
+            {snapshot.recoveryString ? `${snapshot.recoveryString.length} chars · ` : ''}AES-GCM
+          </span>
         </label>
         <textarea
           id="apo-recovery-string"
@@ -238,7 +238,7 @@ export const OfflineRecoveryPanel: React.FC<OfflineRecoveryPanelProps> = ({
           rows={2}
           value={restoreInput}
           onChange={(e) => setRestoreInput(e.target.value)}
-          placeholder="Paste APO1-... Save String or backup .txt"
+          placeholder="Paste APO2-... / APO1-... Save String or backup .txt"
           className="w-full rounded-lg border border-[#cbbba0] bg-[#faf6ee] p-2 font-mono text-[10px] sm:text-[11px] text-[#352c21] placeholder:text-[#8c7b64] focus:border-[#0891b2] focus:outline-none"
         />
         <input

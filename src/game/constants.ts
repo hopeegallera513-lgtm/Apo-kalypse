@@ -89,6 +89,15 @@ export interface CompassMarkerHud {
   remainingSec?: number;
 }
 
+export type FpsFailsafeLevel = 0 | 1 | 2 | 3;
+
+export interface FpsFailsafeHud {
+  level: FpsFailsafeLevel;
+  label: string;
+  fxScale: number;
+  renderScale: number;
+}
+
 export interface HudSnapshot {
   hp: number;
   maxHp: number;
@@ -140,6 +149,7 @@ export interface HudSnapshot {
   activePerks: ActivePerkSummary[];
   activeRunBuffs: ActiveRunBuff[];
   fps: number;
+  fpsFailsafe: FpsFailsafeHud;
   zoom: number;
   isMuted: boolean;
   isMusicMuted: boolean;
@@ -191,8 +201,11 @@ export const DEFAULT_GAMEPLAY_ZOOM = 1.65;
 export const MIN_ZOOM = 0.62;
 export const MAX_ZOOM = 3.2;
 
-export const FIXED_DT = 1 / 60;
-export const MAX_FRAME_DT = 0.05;
+export const MIN_FPS = 30;
+export const MAX_FPS = 60;
+export const MIN_FRAME_INTERVAL_MS = 1000 / MAX_FPS;
+export const FIXED_DT = 1 / MAX_FPS;
+export const MAX_FRAME_DT = 1 / MIN_FPS;
 
 export const PLAYER_SPEED = 11.5;
 export const PLAYER_DASH_SPEED = 29.9;
@@ -208,7 +221,7 @@ export const STAMINA_REGEN_PER_SEC = 28;
 export const STAMINA_EXHAUSTED_REGEN_MULT = 0.65;
 export const STAMINA_DODGE_COST = 24;
 export const STAMINA_NORMAL_ATTACK_COST = 8;
-export const STAMINA_CHARGE_COST = 24;
+export const STAMINA_CHARGE_COST = 28.8;
 export const PERFECT_DODGE_WINDOW_SEC = 0.42;
 export const SLOWMO_DURATION_SEC = 0.35;
 export const COUNTER_WINDOW_SEC = 1.6;

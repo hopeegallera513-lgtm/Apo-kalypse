@@ -958,6 +958,7 @@ export type RunBuffId = 'ember_surge' | 'aegis_ward' | 'zephyr_cadence' | 'fortu
 export interface ActiveRunBuff {
   id: RunBuffId;
   wavesRemaining: number;
+  extendsUsed?: number; // 0 to 4
 }
 
 export interface RunBuffDef {
@@ -971,7 +972,7 @@ export interface RunBuffDef {
 }
 
 export const MAX_ACTIVE_RUN_BUFFS = 2;
-export const RUN_BUFF_DURATION_WAVES = 5;
+export const RUN_BUFF_DURATION_WAVES = 1;
 
 export const FOUNTAIN_RUN_BUFFS: RunBuffDef[] = [
   {

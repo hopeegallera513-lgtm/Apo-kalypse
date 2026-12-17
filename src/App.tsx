@@ -170,6 +170,12 @@ const INITIAL_HUD: HudSnapshot = {
   activePerks: [],
   activeRunBuffs: [],
   fps: 60,
+  fpsFailsafe: {
+    level: 0,
+    label: '30–60 FPS · Optimal',
+    fxScale: 1,
+    renderScale: 1,
+  },
   zoom: DEFAULT_GAMEPLAY_ZOOM,
   isMuted: false,
   isMusicMuted: false,
@@ -1080,7 +1086,7 @@ function GameViewport() {
     offlineSaveManager.scheduleAutoSave(currentOfflineSaveState);
   }, [currentOfflineSaveState]);
 
-  // Periodic background safety auto-save while playing so sudden battery loss never drops wave/level progress
+  // Periodic background safety auto-save while playing (event-driven saves already flush on wave clear, EXP, pause & unload)
   useEffect(() => {
     if (phase !== 'playing') return;
     const id = window.setInterval(() => {
@@ -1088,7 +1094,7 @@ function GameViewport() {
       if (snap) {
         offlineSaveManager.scheduleAutoSave(snap);
       }
-    }, 5000);
+    }, 15000);
     return () => clearInterval(id);
   }, [phase, captureLiveSaveSnapshot]);
 
@@ -1769,8 +1775,8 @@ function GameViewport() {
 
       {/* Fatal WebGL Error Box */}
       {fatalError && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#241d15]/60 backdrop-blur-[2px] modal-safe-inset">
-          <div className="max-w-lg rounded-xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 p-6 text-[#3a3126] shadow-2xl backdrop-blur-md">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#241d15]/75 modal-safe-inset">
+          <div className="max-w-lg rounded-xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 p-6 text-[#3a3126] shadow-2xl">
             <h2 className="font-display text-lg font-bold text-rose-700">WebGL / Engine Error</h2>
             <p className="mt-2 font-mono-num text-xs leading-relaxed whitespace-pre-wrap text-[#4a3e30]">{fatalError}</p>
             <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -1894,7 +1900,7 @@ function GameViewport() {
       {/* Wave Completed Notification + Extraction / Next Wave Choice */}
       {phase === 'playing' && !inLobby && hud.waveCleared && !anyModalOpen && (
         <div
-          className="pointer-events-auto fixed left-1/2 z-30 w-[min(54vw,420px)] max-w-[90vw] max-h-[82dvh] overflow-y-auto -translate-x-1/2 rounded-2xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 p-[clamp(10px,2.4dvh,16px)] text-center text-[#3a3126] shadow-2xl backdrop-blur-md"
+          className="pointer-events-auto fixed left-1/2 z-30 w-[min(54vw,420px)] max-w-[90vw] max-h-[82dvh] overflow-y-auto -translate-x-1/2 rounded-2xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 p-[clamp(10px,2.4dvh,16px)] text-center text-[#3a3126] shadow-2xl"
           style={{ top: 'max(48px, calc(env(safe-area-inset-top, 0px) + 12dvh))' }}
         >
           <div className="text-[clamp(10px,2.4dvh,12px)] font-bold tracking-[0.2em] text-[#0369a1] uppercase">
@@ -2017,7 +2023,7 @@ function GameViewport() {
                     return (
                       <div
                         key={buff.id}
-                        className="inline-flex items-center gap-1 rounded-md border border-violet-400/45 bg-stone-950/65 px-2 py-0.5 text-[10px] font-semibold text-violet-100 shadow-sm backdrop-blur-sm"
+                        className="inline-flex items-center gap-1 rounded-md border border-violet-400/45 bg-stone-950/85 px-2 py-0.5 text-[10px] font-semibold text-violet-100 shadow-sm"
                         title={`${def.name}: ${def.effectSummary}`}
                       >
                         <span className="truncate max-w-[130px]">{def.name.replace(/ (Draught|Tonic|Ward)$/, '')}</span>
@@ -2435,13 +2441,25 @@ function GameViewport() {
 
       {/* Pause Modal with Viewport-Percentage Sizing & 2-Column Compact Audio Grid */}
       {phase === 'paused' && !anyModalOpen && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#241d15]/60 backdrop-blur-[2px] modal-safe-inset">
-          <div className="max-h-[88dvh] w-[min(68vw,460px)] max-w-[92vw] overflow-y-auto rounded-2xl bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 p-[clamp(12px,2.8dvh,22px)] text-center text-[#3a3126] shadow-2xl backdrop-blur-md">
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#241d15]/75 modal-safe-inset">
+          <div className="max-h-[88dvh] w-[min(68vw,460px)] max-w-[92vw] overflow-y-auto rounded-2xl bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 p-[clamp(12px,2.8dvh,22px)] text-center text-[#3a3126] shadow-2xl">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-[clamp(1rem,4dvh,1.5rem)] font-bold text-[#352c21]">Game Paused</h2>
-              <span className="rounded-md border border-[#cbbba0] bg-[#faf6ee] px-2 py-0.5 font-mono-num text-[clamp(9.5px,2.2dvh,11px)] font-bold text-emerald-700">
-                {hud.fps} FPS
-              </span>
+              <div className="flex items-center gap-1.5">
+                <span
+                  className={`rounded-md border px-2 py-0.5 font-mono-num text-[clamp(9px,2dvh,10.5px)] font-bold ${
+                    hud.fpsFailsafe.level === 0
+                      ? 'border-[#cbbba0] bg-[#faf6ee] text-[#059669]'
+                      : 'border-amber-400/70 bg-amber-50 text-amber-800'
+                  }`}
+                  title={`Automatic 30–60 FPS Failsafe · FX ${Math.round(hud.fpsFailsafe.fxScale * 100)}% · Scale ${Math.round(hud.fpsFailsafe.renderScale * 100)}%`}
+                >
+                  {hud.fpsFailsafe.label}
+                </span>
+                <span className="rounded-md border border-[#cbbba0] bg-[#faf6ee] px-2 py-0.5 font-mono-num text-[clamp(9.5px,2.2dvh,11px)] font-bold text-emerald-700">
+                  {hud.fps} FPS
+                </span>
+              </div>
             </div>
             <p className="mt-0.5 text-left font-mono-num text-[clamp(10px,2.3dvh,12px)] text-[#5c4f3d]">
               Wave {hud.wave} · {hud.kills} Kills · {rpg.apoShards} Shards · {rpg.bankedExp.toLocaleString()} EXP
@@ -2707,8 +2725,8 @@ function GameViewport() {
 
       {/* Game Over Modal */}
       {phase === 'gameover' && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#241d15]/65 backdrop-blur-[2px] modal-safe-inset">
-          <div className="max-h-[88dvh] w-[min(90vw,380px)] overflow-y-auto rounded-2xl bg-gradient-to-b from-[#ede4d2]/50 via-[#e9dfcc]/50 to-[#dfd3bc]/50 p-[clamp(12px,3dvh,24px)] text-center text-[#3a3126] shadow-2xl backdrop-blur-md">
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#241d15]/75 modal-safe-inset">
+          <div className="max-h-[88dvh] w-[min(90vw,380px)] overflow-y-auto rounded-2xl bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 p-[clamp(12px,3dvh,24px)] text-center text-[#3a3126] shadow-2xl">
             <h2 className="font-display text-balance text-[clamp(1.15rem,4.8dvh,1.875rem)] leading-tight font-extrabold text-red-700">
               Fallen in Combat
             </h2>
