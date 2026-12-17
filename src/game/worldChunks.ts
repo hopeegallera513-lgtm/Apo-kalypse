@@ -372,7 +372,12 @@ export class WorldChunkManager {
     }
   }
 
-  public updateStreaming(focusX: number, focusZ: number, aspect: number): boolean {
+  public updateStreaming(
+    focusX: number,
+    focusZ: number,
+    aspect: number,
+    onSubtreeBuilt?: (root: THREE.Object3D) => void
+  ): boolean {
     this.lastFocusX = focusX;
     this.lastFocusZ = focusZ;
     this.lastAspect = Math.max(0.5, Math.min(3.2, Number.isFinite(aspect) ? aspect : 16 / 9));
@@ -502,6 +507,7 @@ export class WorldChunkManager {
       const dynUpdate = cellBuilder ? cellBuilder(cx, cz, cGroup, cReg, this.dynamicObjScratch) : undefined;
       parentGroup.add(cGroup);
       freezeStaticMatrices(cGroup, this.dynamicObjScratch);
+      onSubtreeBuilt?.(cGroup);
 
       this.activeChunks.set(k, {
         key: k,
@@ -557,6 +563,7 @@ export class WorldChunkManager {
           }
         }
         freezeStaticMatrices(built.root, this.dynamicObjScratch);
+        onSubtreeBuilt?.(built.root);
         feat.registry = fReg;
         feat.built = built;
         this.activeFeatures.add(feat);

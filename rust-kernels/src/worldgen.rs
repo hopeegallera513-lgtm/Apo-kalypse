@@ -73,8 +73,8 @@ pub fn generate_wave_roster_impl(arena: &mut KernelArena, wave_num: i32) {
     let over10 = if w > 10 { (w - 10) as f32 } else { 0.0 };
     let over3 = if w > 3 { (w - 3) as f32 } else { 0.0 };
 
-    let hp_mult = (1.0 + (wf - 1.0) * 0.22 + over10 * 0.14) * ENEMY_DIFFICULTY_MULT * 2.0;
-    let damage_mult = (1.0 + (wf - 1.0) * 0.12 + over10 * 0.06) * ENEMY_DIFFICULTY_MULT;
+    let hp_mult = (1.0 + (wf - 1.0) * 0.22 + over10 * 0.14) * ENEMY_DIFFICULTY_MULT * 4.0;
+    let damage_mult = (1.0 + (wf - 1.0) * 0.12 + over10 * 0.06) * ENEMY_DIFFICULTY_MULT * 2.0;
     let mut speed_mult = 1.06 + over3 * 0.028;
     if speed_mult > 1.46 {
         speed_mult = 1.46;

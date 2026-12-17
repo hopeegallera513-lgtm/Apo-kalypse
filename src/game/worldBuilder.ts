@@ -47,7 +47,7 @@ export function createPortalSpiralRibbonGeo(
   turns = 1.65,
   heightSpan = 3.8,
   stripWidth = 0.24,
-  segments = 56
+  segments = 36
 ): THREE.BufferGeometry {
   const geo = new THREE.BufferGeometry();
   const vertCount = (segments + 1) * 2;
@@ -102,7 +102,12 @@ export interface WorldBuildResult {
   combatColliders: OrientedCollider[];
   lods: THREE.LOD[];
   setActiveZone: (zone: PlayZone, focusX?: number, focusZ?: number, aspect?: number) => void;
-  updateStreaming: (focusX: number, focusZ: number, aspect: number) => boolean;
+  updateStreaming: (
+    focusX: number,
+    focusZ: number,
+    aspect: number,
+    onSubtreeBuilt?: (root: THREE.Object3D) => void
+  ) => boolean;
   getLoadedChunkCount: () => number;
   setFountainVisualTier: (tier: number) => void;
   triggerFountainPulse: (colorHex?: number) => void;
@@ -254,7 +259,7 @@ export function buildKidapawanWorld(
         map: makeSolarTexture(registry),
         roughness: 0.34,
         metalness: 0.36,
-        flatShading: false,
+        flatShading: true,
       })
     ),
     palette.atmosphereUniforms
@@ -267,7 +272,7 @@ export function buildKidapawanWorld(
         map: makeCourtTexture(registry),
         roughness: 0.84,
         metalness: 0.02,
-        flatShading: false,
+        flatShading: true,
       })
     ),
     palette.atmosphereUniforms
@@ -279,7 +284,7 @@ export function buildKidapawanWorld(
         map: palette.textures.terracottaPath,
         roughness: 0.86,
         metalness: 0.02,
-        flatShading: false,
+        flatShading: true,
       })
     ),
     palette.atmosphereUniforms,
@@ -293,7 +298,7 @@ export function buildKidapawanWorld(
         map: palette.textures.courtyardTile,
         roughness: 0.82,
         metalness: 0.02,
-        flatShading: false,
+        flatShading: true,
       })
     ),
     palette.atmosphereUniforms,
@@ -307,7 +312,7 @@ export function buildKidapawanWorld(
         map: palette.textures.terracottaPath,
         roughness: 0.84,
         metalness: 0.02,
-        flatShading: false,
+        flatShading: true,
       })
     ),
     palette.atmosphereUniforms,
@@ -321,6 +326,7 @@ export function buildKidapawanWorld(
       map: palette.textures.courtyardTile,
       roughness: 0.85,
       metalness: 0.02,
+      flatShading: true,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
@@ -332,6 +338,7 @@ export function buildKidapawanWorld(
       map: palette.textures.terracottaPath,
       roughness: 0.84,
       metalness: 0.02,
+      flatShading: true,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
@@ -360,7 +367,7 @@ export function buildKidapawanWorld(
       emissiveIntensity: 0.45,
       roughness: 0.28,
       metalness: 0.15,
-      flatShading: false,
+      flatShading: true,
     })
   );
   const milestoneRingMat = registry.trackMat(
@@ -390,7 +397,7 @@ export function buildKidapawanWorld(
       metalness: 0.08,
       transparent: true,
       opacity: 0.88,
-      flatShading: false,
+      flatShading: true,
     })
   );
 
@@ -466,7 +473,7 @@ export function buildKidapawanWorld(
   };
 
   const makeLocalPyramidGeo = (hex: number, reg: ResourceRegistry): THREE.BufferGeometry => {
-    const raw = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4, 2);
+    const raw = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4, 1);
     raw.rotateY(Math.PI / 4);
     scaleGeometryUVs(raw, 2.2, 1.6);
     return colorizeGeometry(raw, hex, 0.045, reg);
@@ -574,7 +581,7 @@ export function buildKidapawanWorld(
       build: (reg) => {
         const g = new THREE.Group();
         const body = new THREE.Mesh(
-          colorizeGeometry(new THREE.SphereGeometry(rad, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.52), col, 0.05, reg),
+          colorizeGeometry(new THREE.SphereGeometry(rad, 15, 9, 0, Math.PI * 2, 0, Math.PI * 0.52), col, 0.05, reg),
           palette.grass
         );
         body.position.set(mx, -8, mz);
@@ -583,7 +590,7 @@ export function buildKidapawanWorld(
         g.add(body);
         if (ph >= 100) {
           const cap = new THREE.Mesh(
-            colorizeGeometry(new THREE.SphereGeometry(rad * 0.56, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.45), 0xb8ddd2, 0.03, reg),
+            colorizeGeometry(new THREE.SphereGeometry(rad * 0.56, 13, 8, 0, Math.PI * 2, 0, Math.PI * 0.45), 0xb8ddd2, 0.03, reg),
             palette.stone
           );
           cap.position.set(mx, ph * 0.58 - 8, mz);
@@ -873,7 +880,7 @@ export function buildKidapawanWorld(
   });
 
   // Tomas Claudio marker monument (-48, 56)
-  combatColliders.push({ cx: -48, cz: 56, halfW: 0.75, halfD: 0.7, yawRad: 0 });
+  combatColliders.push({ cx: -48, cz: 56, halfW: 0.75, halfD: 0.7, yawRad: 0, phaseable: true });
   chunkMgr.addFeature({
     id: 'combat_tc_marker',
     zone: 'combat_zone',
@@ -904,7 +911,7 @@ export function buildKidapawanWorld(
     build: (reg) => {
       const g = new THREE.Group();
       const rbAsphalt = new THREE.Mesh(
-        colorizeGeometry(new THREE.CylinderGeometry(12.2, 12.4, 0.2, 36), 0x3b4046, 0.025, reg),
+        colorizeGeometry(new THREE.CylinderGeometry(12.2, 12.4, 0.2, 22), 0x3b4046, 0.025, reg),
         palette.road
       );
       rbAsphalt.position.set(64, 0.07, 56);
@@ -912,7 +919,7 @@ export function buildKidapawanWorld(
       g.add(rbAsphalt);
 
       const rbCurb = new THREE.Mesh(
-        colorizeGeometry(new THREE.CylinderGeometry(6.2, 6.6, 0.48, 36), 0x66625c, 0.03, reg),
+        colorizeGeometry(new THREE.CylinderGeometry(6.2, 6.6, 0.48, 22), 0x66625c, 0.03, reg),
         palette.stone
       );
       rbCurb.position.set(64, 0.24, 56);
@@ -921,7 +928,7 @@ export function buildKidapawanWorld(
       g.add(rbCurb);
 
       const rbTurf = new THREE.Mesh(
-        colorizeGeometry(new THREE.CylinderGeometry(5.2, 5.4, 0.58, 36), 0x3b4730, 0.045, reg),
+        colorizeGeometry(new THREE.CylinderGeometry(5.2, 5.4, 0.58, 22), 0x3b4730, 0.045, reg),
         palette.grass
       );
       rbTurf.position.set(64, 0.3, 56);
@@ -929,7 +936,7 @@ export function buildKidapawanWorld(
       g.add(rbTurf);
 
       const rbPedestal = new THREE.Mesh(
-        colorizeGeometry(new THREE.CylinderGeometry(1.15, 1.55, 1.6, 20), 0x625d56, 0.035, reg),
+        colorizeGeometry(new THREE.CylinderGeometry(1.15, 1.55, 1.6, 12), 0x625d56, 0.035, reg),
         palette.stone
       );
       rbPedestal.position.set(64, 1.25, 56);
@@ -937,7 +944,7 @@ export function buildKidapawanWorld(
       g.add(rbPedestal);
 
       const rbSpire = new THREE.Mesh(
-        colorizeGeometry(new THREE.CylinderGeometry(0.11, 0.18, 5.4, 14), 0x3c3f42, 0.03, reg),
+        colorizeGeometry(new THREE.CylinderGeometry(0.11, 0.18, 5.4, 8), 0x3c3f42, 0.03, reg),
         palette.metal
       );
       rbSpire.position.set(64.5, 4.1, 56.2);
@@ -1100,7 +1107,7 @@ export function buildKidapawanWorld(
       ];
       stepSpecs.forEach((st) => {
         const cyl = new THREE.Mesh(
-          colorizeGeometry(new THREE.CylinderGeometry(st.r, st.r + 0.14, st.h, 64), st.col, 0.02, fReg),
+          colorizeGeometry(new THREE.CylinderGeometry(st.r, st.r + 0.14, st.h, 40), st.col, 0.02, fReg),
           palette.stone
         );
         cyl.name = 'stair_step';
@@ -1110,7 +1117,7 @@ export function buildKidapawanWorld(
         featureRoot.add(cyl);
       });
 
-      const starDeckGeo = fReg.trackGeo(new THREE.CylinderGeometry(20.2, 20.2, 1.32, 64));
+      const starDeckGeo = fReg.trackGeo(new THREE.CylinderGeometry(20.2, 20.2, 1.32, 40));
       scaleGeometryUVs(starDeckGeo, 7, 7);
       const starDeck = new THREE.Mesh(starDeckGeo, plazaPavingMat);
       starDeck.name = 'plaza_tile';
@@ -1120,13 +1127,13 @@ export function buildKidapawanWorld(
 
       // Flush Terracotta Oval Medallions & Ribs
       const ovalBorderGeo = colorizeGeometry(
-        new THREE.CircleGeometry(1.0, 24).rotateX(-Math.PI / 2),
+        new THREE.CircleGeometry(1.0, 14).rotateX(-Math.PI / 2),
         0xe6d4b7,
         0.015,
         fReg
       );
       const ovalInlayGeo = colorizeGeometry(
-        new THREE.CircleGeometry(1.0, 24).rotateX(-Math.PI / 2),
+        new THREE.CircleGeometry(1.0, 14).rotateX(-Math.PI / 2),
         0xc5855f,
         0.02,
         fReg
@@ -1175,7 +1182,7 @@ export function buildKidapawanWorld(
       featureRoot.add(ovalBorderInst, ovalInlayInst, ribInst);
 
       const outerRingTrim = new THREE.Mesh(
-        colorizeGeometry(new THREE.RingGeometry(19.38, 20.15, 64).rotateX(-Math.PI / 2), 0xebdac0, 0.015, fReg),
+        colorizeGeometry(new THREE.RingGeometry(19.38, 20.15, 40).rotateX(-Math.PI / 2), 0xebdac0, 0.015, fReg),
         flushTrimMat
       );
       outerRingTrim.position.y = 1.323;
@@ -1260,7 +1267,7 @@ export function buildKidapawanWorld(
             bevelEnabled: true,
             bevelThickness: 0.04,
             bevelSize: 0.05,
-            bevelSegments: 2,
+            bevelSegments: 1,
           }).rotateX(-Math.PI / 2),
           0xebdac0,
           0.02,
@@ -1280,7 +1287,7 @@ export function buildKidapawanWorld(
             bevelEnabled: true,
             bevelThickness: 0.035,
             bevelSize: 0.04,
-            bevelSegments: 2,
+            bevelSegments: 1,
           }).rotateX(-Math.PI / 2),
           0xf3e4cd,
           0.02,
@@ -1301,7 +1308,7 @@ export function buildKidapawanWorld(
             bevelEnabled: true,
             bevelThickness: 0.04,
             bevelSize: 0.06,
-            bevelSegments: 2,
+            bevelSegments: 1,
           }).rotateX(-Math.PI / 2),
           0xf8ecd9,
           0.018,
@@ -1346,7 +1353,7 @@ export function buildKidapawanWorld(
       fInnerPool.receiveShadow = true;
       fountainGroup.add(fInnerPool);
 
-      const pebbleGeo = colorizeGeometry(new THREE.SphereGeometry(0.42, 10, 8), 0x7cb0a6, 0.04, fReg);
+      const pebbleGeo = colorizeGeometry(new THREE.SphereGeometry(0.42, 6, 4), 0x7cb0a6, 0.04, fReg);
       const pebbleInst = new THREE.InstancedMesh(pebbleGeo, palette.stone, 24);
       for (let p = 0; p < 24; p++) {
         const ang = (p / 24) * Math.PI * 2 + (p % 3) * 0.25;
@@ -1379,7 +1386,7 @@ export function buildKidapawanWorld(
         rPoint: number,
         rNotch: number,
         radialSegs: number,
-        thetaSegs = 64
+        thetaSegs = 40
       ): THREE.BufferGeometry => {
         const pos: number[] = [0, 0, 0];
         const norm: number[] = [0, 1, 0];
@@ -1527,8 +1534,8 @@ export function buildKidapawanWorld(
         rEnd: number,
         yEnd: number,
         peakHeight: number,
-        tubularSegs = 22,
-        radialSegs = 10
+        tubularSegs = 14,
+        radialSegs = 6
       ): THREE.BufferGeometry => {
         const pos: number[] = [];
         const norm: number[] = [];
@@ -1581,7 +1588,7 @@ export function buildKidapawanWorld(
         return fReg.trackGeo(geo);
       };
 
-      const fWaterSurface = new THREE.Mesh(createStarWaterGeo(8.56, 7.18, 14, 64), waterShaderMat);
+      const fWaterSurface = new THREE.Mesh(createStarWaterGeo(8.56, 7.18, 9, 40), waterShaderMat);
       fWaterSurface.name = 'fountain_water_surface';
       fWaterSurface.position.y = 0.96;
       fWaterSurface.renderOrder = 2;
@@ -1603,7 +1610,7 @@ export function buildKidapawanWorld(
         new THREE.Vector2(5.1, 0.68),
       ];
       const fPoolRingOuter = new THREE.Mesh(
-        colorizeGeometry(new THREE.LatheGeometry(ring1Profile, 48), 0xf2e4cc, 0.02, fReg),
+        colorizeGeometry(new THREE.LatheGeometry(ring1Profile, 30), 0xf2e4cc, 0.02, fReg),
         palette.stone
       );
       fPoolRingOuter.name = 'fountain_rim';
@@ -1623,7 +1630,7 @@ export function buildKidapawanWorld(
         new THREE.Vector2(3.46, 0.68),
       ];
       const fMidBasinWall = new THREE.Mesh(
-        colorizeGeometry(new THREE.LatheGeometry(ring2Profile, 44), 0xf6ead6, 0.02, fReg),
+        colorizeGeometry(new THREE.LatheGeometry(ring2Profile, 28), 0xf6ead6, 0.02, fReg),
         palette.stone
       );
       fMidBasinWall.name = 'fountain_rim';
@@ -1631,19 +1638,19 @@ export function buildKidapawanWorld(
       fMidBasinWall.receiveShadow = true;
       fountainGroup.add(fMidBasinWall);
 
-      const fOuterMidWater = new THREE.Mesh(createRadialDiscGeo(5.16, 8, 40), midWaterShaderMat);
+      const fOuterMidWater = new THREE.Mesh(createRadialDiscGeo(5.16, 5, 26), midWaterShaderMat);
       fOuterMidWater.name = 'fountain_mid_water';
       fOuterMidWater.position.y = 1.05;
       fOuterMidWater.renderOrder = 2;
       fountainGroup.add(fOuterMidWater);
 
-      const fMidWaterSurface = new THREE.Mesh(createRadialDiscGeo(3.52, 8, 36), midWaterShaderMat);
+      const fMidWaterSurface = new THREE.Mesh(createRadialDiscGeo(3.52, 5, 24), midWaterShaderMat);
       fMidWaterSurface.name = 'fountain_mid_water';
       fMidWaterSurface.position.y = 1.38;
       fMidWaterSurface.renderOrder = 2;
       fountainGroup.add(fMidWaterSurface);
 
-      const nozzleGeo = colorizeGeometry(new THREE.CylinderGeometry(0.07, 0.12, 0.24, 10), 0x9b7042, 0.02, fReg);
+      const nozzleGeo = colorizeGeometry(new THREE.CylinderGeometry(0.07, 0.12, 0.24, 6), 0x9b7042, 0.02, fReg);
       const nozzleInst = new THREE.InstancedMesh(nozzleGeo, palette.metal, 28);
       for (let i = 0; i < 16; i++) {
         const ang = (i / 16) * Math.PI * 2;
@@ -1666,7 +1673,7 @@ export function buildKidapawanWorld(
       fountainGroup.add(nozzleInst);
 
       const fPedestal = new THREE.Mesh(
-        createBeveledPlinth(1.32, 0.86, 1.48, 16, 3, 0xf2e2cb, fReg),
+        createBeveledPlinth(1.32, 0.86, 1.48, 10, 2, 0xf2e2cb, fReg),
         palette.stone
       );
       fPedestal.name = 'fountain_rim';
@@ -1689,7 +1696,7 @@ export function buildKidapawanWorld(
         new THREE.Vector2(0.0, 2.76),
       ];
       const fTierBowl = new THREE.Mesh(
-        colorizeGeometry(new THREE.LatheGeometry(bowlProfile, 36), 0xf6ead6, 0.025, fReg),
+        colorizeGeometry(new THREE.LatheGeometry(bowlProfile, 22), 0xf6ead6, 0.025, fReg),
         palette.stone
       );
       fTierBowl.name = 'fountain_rim';
@@ -1698,30 +1705,30 @@ export function buildKidapawanWorld(
       fountainGroup.add(fTierBowl);
 
       const fUpperNozzle = new THREE.Mesh(
-        colorizeGeometry(new THREE.CylinderGeometry(0.14, 0.22, 0.22, 16), 0xb88b5a, 0.02, fReg),
+        colorizeGeometry(new THREE.CylinderGeometry(0.14, 0.22, 0.22, 10), 0xb88b5a, 0.02, fReg),
         palette.metal
       );
       fUpperNozzle.position.y = 2.74;
       fountainGroup.add(fUpperNozzle);
 
-      const fUpperWaterSurface = new THREE.Mesh(createRadialDiscGeo(1.76, 6, 32), upperWaterShaderMat);
+      const fUpperWaterSurface = new THREE.Mesh(createRadialDiscGeo(1.76, 4, 20), upperWaterShaderMat);
       fUpperWaterSurface.name = 'fountain_upper_water';
       fUpperWaterSurface.position.y = 2.39;
       fUpperWaterSurface.renderOrder = 2;
       fountainGroup.add(fUpperWaterSurface);
 
       const cascadePts: THREE.Vector2[] = [];
-      for (let i = 0; i <= 14; i++) {
-        const s = i / 14;
+      for (let i = 0; i <= 9; i++) {
+        const s = i / 9;
         cascadePts.push(new THREE.Vector2(1.94 + 0.36 * s, 2.44 - 0.12 * s - 0.96 * s * s));
       }
-      const fTierCascade = new THREE.Mesh(fReg.trackGeo(new THREE.LatheGeometry(cascadePts, 40)), streamCurtainMat);
+      const fTierCascade = new THREE.Mesh(fReg.trackGeo(new THREE.LatheGeometry(cascadePts, 24)), streamCurtainMat);
       fTierCascade.name = 'fountain_stream_curtain';
       fTierCascade.layers.enable(RENDER_LAYERS.ATTACK_FX);
       fTierCascade.renderOrder = 3;
       fountainGroup.add(fTierCascade);
 
-      const sprayJetGeo = buildParabolicJetGeo(5.36, 1.19, 3.05, 1.38, 2.72, 22, 10);
+      const sprayJetGeo = buildParabolicJetGeo(5.36, 1.19, 3.05, 1.38, 2.72, 14, 6);
       const sprayCrown = new THREE.InstancedMesh(sprayJetGeo, streamJetMat, 16);
       sprayCrown.name = 'fountain_stream_jet';
       sprayCrown.layers.enable(RENDER_LAYERS.ATTACK_FX);
@@ -1738,7 +1745,7 @@ export function buildKidapawanWorld(
       sprayCrown.computeBoundingSphere();
       fountainGroup.add(sprayCrown);
 
-      const innerSprayJetGeo = buildParabolicJetGeo(3.22, 1.4, 2.22, 1.38, 2.66, 18, 8);
+      const innerSprayJetGeo = buildParabolicJetGeo(3.22, 1.4, 2.22, 1.38, 2.66, 12, 5);
       const sprayCrownInner = new THREE.InstancedMesh(innerSprayJetGeo, streamJetMat, 12);
       sprayCrownInner.name = 'fountain_stream_jet';
       sprayCrownInner.layers.enable(RENDER_LAYERS.ATTACK_FX);
@@ -1763,7 +1770,7 @@ export function buildKidapawanWorld(
         new THREE.Vector2(0.16, 1.88),
         new THREE.Vector2(0.03, 2.06),
       ];
-      const fCentralJet = new THREE.Mesh(fReg.trackGeo(new THREE.LatheGeometry(plumePts, 24)), streamPlumeMat);
+      const fCentralJet = new THREE.Mesh(fReg.trackGeo(new THREE.LatheGeometry(plumePts, 14)), streamPlumeMat);
       fCentralJet.name = 'fountain_stream_plume';
       fCentralJet.layers.enable(RENDER_LAYERS.ATTACK_FX);
       fCentralJet.position.y = 2.74;
@@ -1771,23 +1778,23 @@ export function buildKidapawanWorld(
       fountainGroup.add(fCentralJet);
 
       const crownPts: THREE.Vector2[] = [];
-      for (let i = 0; i <= 14; i++) {
-        const s = i / 14;
+      for (let i = 0; i <= 9; i++) {
+        const s = i / 9;
         crownPts.push(new THREE.Vector2(0.12 + 1.08 * s, 1.66 + 0.52 * s - 2.54 * s * s));
       }
-      const fCentralCrown = new THREE.Mesh(fReg.trackGeo(new THREE.LatheGeometry(crownPts, 28)), streamPlumeMat);
+      const fCentralCrown = new THREE.Mesh(fReg.trackGeo(new THREE.LatheGeometry(crownPts, 18)), streamPlumeMat);
       fCentralCrown.name = 'fountain_stream_crown';
       fCentralCrown.layers.enable(RENDER_LAYERS.ATTACK_FX);
       fCentralCrown.position.y = 2.74;
       fCentralCrown.renderOrder = 3;
       fountainGroup.add(fCentralCrown);
 
-      const fSplashMist = new THREE.Mesh(createRadialRingGeo(2.05, 3.35, 44, 1.38, 1.56, 1.38), mistShaderMat);
+      const fSplashMist = new THREE.Mesh(createRadialRingGeo(2.05, 3.35, 28, 1.38, 1.56, 1.38), mistShaderMat);
       fSplashMist.renderOrder = 4;
       fountainGroup.add(fSplashMist);
 
       const rippleDiscs: THREE.Mesh[] = [];
-      const rippleRingGeo = createRadialRingGeo(1.0, 1.35, 44);
+      const rippleRingGeo = createRadialRingGeo(1.0, 1.35, 28);
       for (let i = 0; i < 3; i++) {
         const rMesh = new THREE.Mesh(rippleRingGeo, rippleMats[i]);
         rMesh.position.y = i === 2 ? 2.4 : 1.39;
@@ -1803,14 +1810,14 @@ export function buildKidapawanWorld(
       plazaAuraMesh.position.y = 0.22;
       fountainGroup.add(plazaAuraMesh);
 
-      const shardCrystalGeo = colorizeGeometry(new THREE.SphereGeometry(0.42, 16, 12), 0xfff0c2, 0.02, fReg);
+      const shardCrystalGeo = colorizeGeometry(new THREE.SphereGeometry(0.42, 8, 6), 0xfff0c2, 0.02, fReg);
       const fountainShardsInst = new THREE.InstancedMesh(shardCrystalGeo, shardCrystalMat, maxShardCrystals);
       fountainShardsInst.frustumCulled = false;
       fountainShardsInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       fountainGroup.add(fountainShardsInst);
 
       const milestoneRing = new THREE.Mesh(
-        fReg.trackGeo(new THREE.RingGeometry(10.8, 12.1, 48).rotateX(-Math.PI / 2)),
+        fReg.trackGeo(new THREE.RingGeometry(10.8, 12.1, 28).rotateX(-Math.PI / 2)),
         milestoneRingMat
       );
       milestoneRing.position.y = 0.35;
@@ -1818,14 +1825,14 @@ export function buildKidapawanWorld(
       fountainGroup.add(milestoneRing);
 
       const surgeRing = new THREE.Mesh(
-        fReg.trackGeo(new THREE.RingGeometry(2.5, 3.6, 48).rotateX(-Math.PI / 2)),
+        fReg.trackGeo(new THREE.RingGeometry(2.5, 3.6, 28).rotateX(-Math.PI / 2)),
         surgeRingMat
       );
       surgeRing.position.y = 1.45;
       surgeRing.visible = false;
       fountainGroup.add(surgeRing);
 
-      const dropGeo = colorizeGeometry(new THREE.SphereGeometry(0.11, 10, 8), 0xf4ffff, 0.01, fReg);
+      const dropGeo = colorizeGeometry(new THREE.SphereGeometry(0.11, 6, 4), 0xf4ffff, 0.01, fReg);
       const fountainDrops = new THREE.InstancedMesh(dropGeo, waterDropMat, dropCount);
       fountainDrops.frustumCulled = false;
       fountainDrops.renderOrder = 4;
@@ -1927,13 +1934,13 @@ export function buildKidapawanWorld(
       const officeGroup = new THREE.Group();
       officeGroup.position.set(30, 0.48, 16);
       const basePlinthLower = new THREE.Mesh(
-        createBeveledBox(12.2, 0.36, 15.2, 0.06, 2, 0xe2cfb2, 0.02, reg),
+        createBeveledBox(12.2, 0.36, 15.2, 0.06, 1, 0xe2cfb2, 0.02, reg),
         palette.stone
       );
       basePlinthLower.position.set(0, 0.18, 0);
       basePlinthLower.receiveShadow = true;
       const basePlinthUpper = new THREE.Mesh(
-        createBeveledBox(11.1, 0.24, 14.1, 0.05, 2, 0xd9c2a2, 0.02, reg),
+        createBeveledBox(11.1, 0.24, 14.1, 0.05, 1, 0xd9c2a2, 0.02, reg),
         palette.stone
       );
       basePlinthUpper.position.set(0, 0.46, 0);
@@ -1954,7 +1961,7 @@ export function buildKidapawanWorld(
       addLocalBox(reg, 7.2, 0.46, 15.4, -3.15, 5.02, 0, 0xd97d45, palette.roof, officeGroup, { rz: 0.32, castShadow: true });
       addLocalBox(reg, 7.2, 0.46, 15.4, 3.15, 5.02, 0, 0xc76c38, palette.roof, officeGroup, { rz: -0.32, castShadow: true });
       const ridgeCap = new THREE.Mesh(
-        createBeveledBox(0.72, 0.46, 15.65, 0.06, 2, 0xe8945c, 0.02, reg),
+        createBeveledBox(0.72, 0.46, 15.65, 0.06, 1, 0xe8945c, 0.02, reg),
         palette.roof
       );
       ridgeCap.position.set(0, 6.16, 0);
@@ -1968,7 +1975,7 @@ export function buildKidapawanWorld(
       }
       addLocalBox(reg, 1.15, 2.2, 1.15, 2.6, 5.95, -4.4, 0xebdac0, palette.stone, officeGroup, { castShadow: true });
       const chimneyCap = new THREE.Mesh(
-        createBeveledBox(1.42, 0.24, 1.42, 0.04, 2, 0xc76c38, 0.02, reg),
+        createBeveledBox(1.42, 0.24, 1.42, 0.04, 1, 0xc76c38, 0.02, reg),
         palette.roof
       );
       chimneyCap.position.set(2.6, 7.12, -4.4);
@@ -1990,14 +1997,14 @@ export function buildKidapawanWorld(
       officeGroup.add(frontGable, backGable);
 
       const gableVent = new THREE.Mesh(
-        colorizeGeometry(new THREE.CylinderGeometry(0.46, 0.46, 0.16, 16).rotateX(Math.PI / 2), 0x7c4e30, 0.02, reg),
+        colorizeGeometry(new THREE.CylinderGeometry(0.46, 0.46, 0.16, 10).rotateX(Math.PI / 2), 0x7c4e30, 0.02, reg),
         palette.wood
       );
       gableVent.position.set(0, 5.02, 6.86);
       officeGroup.add(gableVent);
 
       const porchPlinth = new THREE.Mesh(
-        createBeveledBox(2.8, 0.34, 13.0, 0.05, 2, 0xd8c3a5, 0.02, reg),
+        createBeveledBox(2.8, 0.34, 13.0, 0.05, 1, 0xd8c3a5, 0.02, reg),
         palette.stone
       );
       porchPlinth.position.set(-6.5, 0.17, 0);
@@ -2027,7 +2034,7 @@ export function buildKidapawanWorld(
       addLocalBox(reg, 0.36, 0.24, 0.08, -5.32, 1.62, 0.22, 0xe2b75c, palette.metal, officeGroup);
 
       const porchLantern = new THREE.Mesh(
-        colorizeGeometry(new THREE.SphereGeometry(0.22, 12, 10), 0xfff3c4, 0.015, reg),
+        colorizeGeometry(new THREE.SphereGeometry(0.22, 7, 5), 0xfff3c4, 0.015, reg),
         palette.lanternGlow
       );
       porchLantern.position.set(-7.55, 3.05, 0);
@@ -2064,7 +2071,7 @@ export function buildKidapawanWorld(
         addLocalBox(reg, 1.46, 0.24, 0.3, wx, 1.32, 7.02, 0x4ca13a, palette.foliage, officeGroup);
         [-0.45, 0, 0.45].forEach((fx, fi) => {
           const fl = new THREE.Mesh(
-            colorizeGeometry(new THREE.SphereGeometry(0.14, 8, 6), fi % 2 === 0 ? 0xf7cf52 : 0xe9725d, 0.02, reg),
+            colorizeGeometry(new THREE.SphereGeometry(0.14, 6, 4), fi % 2 === 0 ? 0xf7cf52 : 0xe9725d, 0.02, reg),
             palette.blossomFoliage
           );
           fl.position.set(wx + fx, 1.46, 7.05);
@@ -2206,9 +2213,9 @@ export function buildKidapawanWorld(
     build: (reg) => {
       const exitPortalGroup = new THREE.Group();
       exitPortalGroup.position.set(PARK_EXIT_PORTAL.x, 0.56, PARK_EXIT_PORTAL.z);
-      const pPlinthGeo = createBeveledBox(1.88, 0.44, 1.88, 0.06, 2, 0xe5d0b0, 0.02, reg);
-      const pTierGeo = createBeveledBox(1.54, 0.48, 1.54, 0.05, 2, 0xecdab9, 0.02, reg);
-      const pCapGeo = createBeveledBox(1.50, 0.36, 1.50, 0.05, 2, 0xf7ebd6, 0.02, reg);
+      const pPlinthGeo = createBeveledBox(1.88, 0.44, 1.88, 0.06, 1, 0xe5d0b0, 0.02, reg);
+      const pTierGeo = createBeveledBox(1.54, 0.48, 1.54, 0.05, 1, 0xecdab9, 0.02, reg);
+      const pCapGeo = createBeveledBox(1.50, 0.36, 1.50, 0.05, 1, 0xf7ebd6, 0.02, reg);
       for (const pz of [-4.45, 4.45]) {
         const pPlinth = new THREE.Mesh(pPlinthGeo, palette.stone);
         pPlinth.position.set(0, 0.21, pz);
@@ -2229,13 +2236,13 @@ export function buildKidapawanWorld(
         });
         addLocalBox(reg, 0.75, 0.08, 0.08, 0.82, 4.15, pz, 0x3b4f45, palette.metal, exitPortalGroup);
         const gLantern = new THREE.Mesh(
-          colorizeGeometry(new THREE.SphereGeometry(0.24, 12, 10), 0xfff3c4, 0.015, reg),
+          colorizeGeometry(new THREE.SphereGeometry(0.24, 7, 5), 0xfff3c4, 0.015, reg),
           palette.lanternGlow
         );
         gLantern.position.set(1.12, 3.88, pz);
         gLantern.layers.enable(RENDER_LAYERS.ATTACK_FX);
         const gCap = new THREE.Mesh(
-          colorizeGeometry(new THREE.ConeGeometry(0.32, 0.2, 8), 0x3b4f45, 0.02, reg),
+          colorizeGeometry(new THREE.ConeGeometry(0.32, 0.2, 5), 0x3b4f45, 0.02, reg),
           palette.metal
         );
         gCap.position.set(1.12, 4.12, pz);
@@ -2257,7 +2264,7 @@ export function buildKidapawanWorld(
       exitPortalField.rotation.y = Math.PI / 2;
       exitPortalField.position.set(0, 2.55, 0);
       exitPortalField.layers.enable(RENDER_LAYERS.ATTACK_FX);
-      const exitHelixGeo = reg.trackGeo(createPortalSpiralRibbonGeo(2.85, 1.5, 4.2, 0.24, 48));
+      const exitHelixGeo = reg.trackGeo(createPortalSpiralRibbonGeo(2.85, 1.5, 4.2, 0.24, 30));
       const exitHelixA = new THREE.Mesh(exitHelixGeo, exitPortalRibbonMat);
       exitHelixA.position.set(0, 2.55, 0);
       exitHelixA.layers.enable(RENDER_LAYERS.ATTACK_FX);
@@ -2267,7 +2274,7 @@ export function buildKidapawanWorld(
       exitHelixB.scale.set(0.84, 0.9, 0.84);
       exitHelixB.layers.enable(RENDER_LAYERS.ATTACK_FX);
       const exitPortalFloorRing = new THREE.Mesh(
-        reg.trackGeo(new THREE.RingGeometry(2.6, 3.3, 36).rotateX(-Math.PI / 2)),
+        reg.trackGeo(new THREE.RingGeometry(2.6, 3.3, 22).rotateX(-Math.PI / 2)),
         exitPortalRingMat
       );
       exitPortalFloorRing.position.set(0, 0.08, 0);
@@ -2318,7 +2325,7 @@ export function buildKidapawanWorld(
     build: (reg) => {
       const returnPortalGroup = new THREE.Group();
       returnPortalGroup.position.set(COMBAT_RETURN_PORTAL.x, 0.25, COMBAT_RETURN_PORTAL.z);
-      const rPlinthGeo = createBeveledBox(1.68, 0.44, 1.68, 0.05, 2, 0x4a4e54, 0.02, reg);
+      const rPlinthGeo = createBeveledBox(1.68, 0.44, 1.68, 0.05, 1, 0x4a4e54, 0.02, reg);
       for (const rz of [-3.7, 3.7]) {
         const rp = new THREE.Mesh(rPlinthGeo, palette.stone);
         rp.position.set(0, 0.22, rz);
@@ -2329,7 +2336,7 @@ export function buildKidapawanWorld(
       }
       addLocalBox(reg, 1.45, 0.95, 8.9, 0, 5.15, 0, 0x3b484e, palette.metal, returnPortalGroup, { castShadow: true });
       const lintelCap = new THREE.Mesh(
-        createBeveledBox(1.56, 0.28, 9.05, 0.05, 2, 0xc78926, 0.02, reg),
+        createBeveledBox(1.56, 0.28, 9.05, 0.05, 1, 0xc78926, 0.02, reg),
         palette.matte
       );
       lintelCap.position.set(0, 5.65, 0);
@@ -2340,7 +2347,7 @@ export function buildKidapawanWorld(
       returnPortalField.rotation.y = Math.PI / 2;
       returnPortalField.position.set(0, 2.35, 0);
       returnPortalField.layers.enable(RENDER_LAYERS.ATTACK_FX);
-      const returnHelixGeo = reg.trackGeo(createPortalSpiralRibbonGeo(2.45, 1.5, 3.8, 0.22, 48));
+      const returnHelixGeo = reg.trackGeo(createPortalSpiralRibbonGeo(2.45, 1.5, 3.8, 0.22, 30));
       const returnHelixA = new THREE.Mesh(returnHelixGeo, returnPortalRibbonMat);
       returnHelixA.position.set(0, 2.35, 0);
       returnHelixA.layers.enable(RENDER_LAYERS.ATTACK_FX);
@@ -2350,7 +2357,7 @@ export function buildKidapawanWorld(
       returnHelixB.scale.set(0.84, 0.9, 0.84);
       returnHelixB.layers.enable(RENDER_LAYERS.ATTACK_FX);
       const returnPortalFloorRing = new THREE.Mesh(
-        reg.trackGeo(new THREE.RingGeometry(2.3, 3.0, 36).rotateX(-Math.PI / 2)),
+        reg.trackGeo(new THREE.RingGeometry(2.3, 3.0, 22).rotateX(-Math.PI / 2)),
         returnPortalRingMat
       );
       returnPortalFloorRing.position.set(0, 0.08, 0);
@@ -2382,10 +2389,10 @@ export function buildKidapawanWorld(
         depthWrite: false,
       })
     );
-    const beam = new THREE.Mesh(registry.trackGeo(new THREE.CylinderGeometry(0.45, 0.95, 34, 16, 1, true)), beamMat);
+    const beam = new THREE.Mesh(registry.trackGeo(new THREE.CylinderGeometry(0.45, 0.95, 34, 10, 1, true)), beamMat);
     beam.position.y = 17;
     const ring = new THREE.Mesh(
-      registry.trackGeo(new THREE.RingGeometry(2.8, 3.4, 36).rotateX(-Math.PI / 2)),
+      registry.trackGeo(new THREE.RingGeometry(2.8, 3.4, 22).rotateX(-Math.PI / 2)),
       beamMat
     );
     ring.position.y = 0.38;
@@ -2634,7 +2641,7 @@ export function buildKidapawanWorld(
         addLocalBox(reg, 1.15, 0.7, 1.15, -10.9, 0.7, cz, 0x655f57, palette.stone, hallHi);
         const colH = snapped ? 4.4 : 9.2;
         const colMesh = new THREE.Mesh(
-          colorizeGeometry(new THREE.CylinderGeometry(0.4, 0.48, colH, 16), 0x7d766d, 0.03, reg),
+          colorizeGeometry(new THREE.CylinderGeometry(0.4, 0.48, colH, 9), 0x7d766d, 0.03, reg),
           palette.stone
         );
         colMesh.position.set(-10.9, 0.9 + colH * 0.5, cz);
@@ -2657,14 +2664,14 @@ export function buildKidapawanWorld(
       hallHi.add(pediment);
 
       const chDrum = new THREE.Mesh(
-        colorizeGeometry(new THREE.CylinderGeometry(6.4, 6.6, 3.4, 28), 0x6f6860, 0.03, reg),
+        colorizeGeometry(new THREE.CylinderGeometry(6.4, 6.6, 3.4, 16), 0x6f6860, 0.03, reg),
         palette.stone
       );
       chDrum.position.set(-1, 12.4, 0);
       hallHi.add(chDrum);
 
       const chDome = new THREE.Mesh(
-        colorizeGeometry(new THREE.SphereGeometry(6.35, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.55), 0x6b3228, 0.04, reg),
+        colorizeGeometry(new THREE.SphereGeometry(6.35, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), 0x6b3228, 0.04, reg),
         palette.roof
       );
       chDome.position.set(-1, 13.8, 0);
@@ -2672,20 +2679,20 @@ export function buildKidapawanWorld(
       hallHi.add(chDome);
 
       const chLantern = new THREE.Mesh(
-        colorizeGeometry(new THREE.CylinderGeometry(1.15, 1.35, 2.2, 16), 0x6d675f, 0.03, reg),
+        colorizeGeometry(new THREE.CylinderGeometry(1.15, 1.35, 2.2, 10), 0x6d675f, 0.03, reg),
         palette.stone
       );
       chLantern.position.set(-1, 20.5, 0);
       hallHi.add(chLantern);
       const chCupola = new THREE.Mesh(
-        colorizeGeometry(new THREE.ConeGeometry(1.35, 1.9, 16), 0x612e25, 0.035, reg),
+        colorizeGeometry(new THREE.ConeGeometry(1.35, 1.9, 10), 0x612e25, 0.035, reg),
         palette.roof
       );
       chCupola.position.set(-1, 22.4, 0);
       chCupola.rotation.z = 0.14;
       hallHi.add(chCupola);
       const chFinial = new THREE.Mesh(
-        colorizeGeometry(new THREE.CylinderGeometry(0.08, 0.12, 2.2, 12), 0x6b5c42, 0.02, reg),
+        colorizeGeometry(new THREE.CylinderGeometry(0.08, 0.12, 2.2, 6), 0x6b5c42, 0.02, reg),
         palette.metal
       );
       chFinial.position.set(-0.75, 24.0, 0);
@@ -2710,7 +2717,7 @@ export function buildKidapawanWorld(
       const hallLo = new THREE.Group();
       addLocalBox(reg, 16, 10.6, 50, 2, 5.5, 0, 0x736c63, palette.stone, hallLo);
       const chDomeLo = new THREE.Mesh(
-        colorizeGeometry(new THREE.SphereGeometry(6.35, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), 0x6b3228, 0.035, reg),
+        colorizeGeometry(new THREE.SphereGeometry(6.35, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.55), 0x6b3228, 0.035, reg),
         palette.roof
       );
       chDomeLo.position.set(-1, 13.6, 0);
@@ -2760,7 +2767,7 @@ export function buildKidapawanWorld(
       addLocalBox(reg, 26, 6.4, 7.5, 0, 3.3, -17.5, 0x6d665c, palette.stone, gymHi, { castShadow: true });
       const gymArch = new THREE.Mesh(
         colorizeGeometry(
-          new THREE.CylinderGeometry(5.2, 5.2, 1.4, 24, 1, false, 0, Math.PI).rotateX(Math.PI / 2),
+          new THREE.CylinderGeometry(5.2, 5.2, 1.4, 14, 1, false, 0, Math.PI).rotateX(Math.PI / 2),
           0x6b655c,
           0.03,
           reg
@@ -2795,7 +2802,7 @@ export function buildKidapawanWorld(
       const blueIsland = new THREE.Group();
       blueIsland.position.set(44, 0.2, 74);
       const blueWall = new THREE.Mesh(
-        colorizeGeometry(new THREE.CylinderGeometry(6.8, 7.1, 1.3, 28, 1, false, 0, Math.PI), 0x42565c, 0.035, reg),
+        colorizeGeometry(new THREE.CylinderGeometry(6.8, 7.1, 1.3, 16, 1, false, 0, Math.PI), 0x42565c, 0.035, reg),
         palette.stone
       );
       blueWall.position.y = 0.65;
@@ -2803,19 +2810,19 @@ export function buildKidapawanWorld(
       blueWall.castShadow = true;
       blueIsland.add(blueWall);
       const islandLawn = new THREE.Mesh(
-        colorizeGeometry(new THREE.CylinderGeometry(6.4, 6.4, 0.2, 28, 1, false, 0, Math.PI), 0x3f4c31, 0.04, reg),
+        colorizeGeometry(new THREE.CylinderGeometry(6.4, 6.4, 0.2, 16, 1, false, 0, Math.PI), 0x3f4c31, 0.04, reg),
         palette.grass
       );
       islandLawn.position.y = 1.32;
       islandLawn.rotation.y = Math.PI * 0.75;
       blueIsland.add(islandLawn);
       const frondGeo = colorizeGeometry(
-        new THREE.CapsuleGeometry(0.32, 2.2, 6, 10).rotateZ(Math.PI / 2),
+        new THREE.CapsuleGeometry(0.32, 2.2, 2, 6).rotateZ(Math.PI / 2),
         0x3f4c2f,
         0.04,
         reg
       );
-      const trkGeo = colorizeGeometry(new THREE.CylinderGeometry(0.22, 0.34, 6.5, 12), 0x3b2c22, 0.04, reg);
+      const trkGeo = colorizeGeometry(new THREE.CylinderGeometry(0.22, 0.34, 6.5, 7), 0x3b2c22, 0.04, reg);
       for (const [px, pz] of [
         [-1.6, -1.0],
         [1.5, 0.8],
@@ -2843,7 +2850,7 @@ export function buildKidapawanWorld(
   // 5D. Pavilion, Multi-Courts, DBP & KCDOTREMCO
   for (let px = -12; px <= 12; px += 6) {
     for (const pz of [-9.5, 9.5]) {
-      combatColliders.push({ cx: -24 + px, cz: 84 + pz, halfW: 0.55, halfD: 0.55, yawRad: 0 });
+      combatColliders.push({ cx: -24 + px, cz: 84 + pz, halfW: 0.55, halfD: 0.55, yawRad: 0, phaseable: true });
     }
   }
   chunkMgr.addFeature({
@@ -2861,8 +2868,8 @@ export function buildKidapawanWorld(
       const pavPad = makeLocalTiledSlab(28, 0.5, 22, 4.5, 3.5, pavingMat, reg);
       pavPad.position.set(0, 0.25, 0);
       pavGroup.add(pavPad);
-      const colPlinthGeo = createBeveledPlinth(0.68, 0.50, 0.54, 8, 2, 0x80796f, reg);
-      const colShaftGeo = createBeveledBox(0.85, 6.0, 0.85, 0.05, 2, 0x6b655c, 0.025, reg);
+      const colPlinthGeo = createBeveledPlinth(0.68, 0.50, 0.54, 6, 2, 0x80796f, reg);
+      const colShaftGeo = createBeveledBox(0.85, 6.0, 0.85, 0.05, 1, 0x6b655c, 0.025, reg);
       for (let px = -12; px <= 12; px += 6) {
         for (const pz of [-9.5, 9.5]) {
           const plinthMesh = new THREE.Mesh(colPlinthGeo, palette.stone);
@@ -2887,7 +2894,7 @@ export function buildKidapawanWorld(
         castShadow: true,
       });
       const ridgeClerestory = new THREE.Mesh(
-        createBeveledBox(14, 1.4, 10, 0.08, 2, 0x415445, 0.02, reg),
+        createBeveledBox(14, 1.4, 10, 0.08, 1, 0x415445, 0.02, reg),
         palette.roof
       );
       ridgeClerestory.position.set(0, 9.4, 0);
@@ -2914,7 +2921,7 @@ export function buildKidapawanWorld(
       courtsGroup.position.set(4, 0.22, 88);
       addLocalBox(reg, 24, 0.3, 28, 0, 0.15, 0, 0x635e56, palette.stone, courtsGroup);
       const surfGeo = reg.trackGeo(new THREE.BoxGeometry(9.6, 0.09, 11.8));
-      const poleGeo = colorizeGeometry(new THREE.CylinderGeometry(0.08, 0.1, 2.4, 10), 0x3b4145, 0.02, reg);
+      const poleGeo = colorizeGeometry(new THREE.CylinderGeometry(0.08, 0.1, 2.4, 6), 0x3b4145, 0.02, reg);
       for (const [cx, cz] of [
         [-5.5, -6.8],
         [5.5, -6.8],
@@ -2957,7 +2964,7 @@ export function buildKidapawanWorld(
       const ovalGroup = new THREE.Group();
       ovalGroup.position.set(86, 0.2, 212);
       addLocalBox(reg, 44, 0.22, 46, 0, 0.11, 0, 0x6e5848, palette.stone, ovalGroup);
-      const trackSemiGeo = colorizeGeometry(new THREE.CylinderGeometry(22, 22, 0.22, 32), 0x6e5848, 0.03, reg);
+      const trackSemiGeo = colorizeGeometry(new THREE.CylinderGeometry(22, 22, 0.22, 18), 0x6e5848, 0.03, reg);
       for (const oz of [-23, 23]) {
         const semiTrack = new THREE.Mesh(trackSemiGeo, palette.stone);
         semiTrack.position.set(0, 0.11, oz);
@@ -2965,7 +2972,7 @@ export function buildKidapawanWorld(
         ovalGroup.add(semiTrack);
       }
       addLocalBox(reg, 34, 0.28, 44, 0, 0.15, 0, 0x465239, palette.grass, ovalGroup);
-      const fieldSemiGeo = colorizeGeometry(new THREE.CylinderGeometry(17, 17, 0.28, 32), 0x465239, 0.035, reg);
+      const fieldSemiGeo = colorizeGeometry(new THREE.CylinderGeometry(17, 17, 0.28, 18), 0x465239, 0.035, reg);
       for (const oz of [-22, 22]) {
         const semiField = new THREE.Mesh(fieldSemiGeo, palette.grass);
         semiField.position.set(0, 0.15, oz);
@@ -2985,9 +2992,9 @@ export function buildKidapawanWorld(
   registerDetailedBuilding(-32, 244, 18, 5.5, 22, 0x64748b, 0xefeae2, false);
 
   // Pedestrian Overpass
-  combatColliders.push({ cx: -81.8, cz: 146, halfW: 0.75, halfD: 0.9, yawRad: 0 });
-  combatColliders.push({ cx: -54.2, cz: 146, halfW: 0.75, halfD: 0.9, yawRad: 0 });
-  combatColliders.push({ cx: -68, cz: 146, halfW: 0.7, halfD: 0.8, yawRad: 0 });
+  combatColliders.push({ cx: -81.8, cz: 146, halfW: 0.75, halfD: 0.9, yawRad: 0, phaseable: true });
+  combatColliders.push({ cx: -54.2, cz: 146, halfW: 0.75, halfD: 0.9, yawRad: 0, phaseable: true });
+  combatColliders.push({ cx: -68, cz: 146, halfW: 0.7, halfD: 0.8, yawRad: 0, phaseable: true });
   chunkMgr.addFeature({
     id: 'combat_overpass',
     zone: 'combat_zone',
@@ -3285,7 +3292,7 @@ export function buildKidapawanWorld(
       dummy.updateMatrix();
       bucket.cTop.push(ax, az, dummy.matrix.clone());
 
-      targetColliders.push({ cx: ax, cz: az, halfW: 0.58 * as, halfD: 0.58 * as, yawRad: 0 });
+      targetColliders.push({ cx: ax, cz: az, halfW: 0.58 * as, halfD: 0.58 * as, yawRad: 0, phaseable: true });
     });
   };
   const parkAcaciaSpecs = acaciaSpecs.filter(([ax, , az]) => ax >= -52 && ax <= 56 && az >= -49.5 && az <= 49.5);
@@ -3516,8 +3523,8 @@ export function buildKidapawanWorld(
     // Fence Piers, Caps, Finials & Pickets
     const piers = pierBoxBuckets.getByCoords(cx, cz);
     if (piers) {
-      const pierBaseGeo = createBeveledBox(0.82, 0.30, 0.82, 0.045, 2, 0xdfc9a6, 0.02, chunkRegistry);
-      const pierShaftGeo = createBeveledBox(0.62, 1.98, 0.62, 0.04, 2, 0xf2e2c8, 0.02, chunkRegistry);
+      const pierBaseGeo = createBeveledBox(0.82, 0.30, 0.82, 0.045, 1, 0xdfc9a6, 0.02, chunkRegistry);
+      const pierShaftGeo = createBeveledBox(0.62, 1.98, 0.62, 0.04, 1, 0xf2e2c8, 0.02, chunkRegistry);
       for (let i = 0; i < piers.length; i++) {
         const p = piers[i];
         const baseMesh = new THREE.Mesh(pierBaseGeo, palette.stone);
@@ -3533,7 +3540,7 @@ export function buildKidapawanWorld(
     flushInst(
       chunkGroup,
       chunkRegistry,
-      () => colorizeGeometry(new THREE.CylinderGeometry(0.032, 0.036, 0.82, 6), 0x456f54, 0.02, chunkRegistry),
+      () => colorizeGeometry(new THREE.CylinderGeometry(0.032, 0.036, 0.82, 4), 0x456f54, 0.02, chunkRegistry),
       palette.metal,
       picketBuckets.getByCoords(cx, cz),
       { castShadow: true }
@@ -3549,7 +3556,7 @@ export function buildKidapawanWorld(
     flushInst(
       chunkGroup,
       chunkRegistry,
-      () => colorizeGeometry(new THREE.SphereGeometry(0.11, 8, 6), 0xd4a44a, 0.02, chunkRegistry),
+      () => colorizeGeometry(new THREE.SphereGeometry(0.11, 6, 4), 0xd4a44a, 0.02, chunkRegistry),
       palette.metal,
       pierFinialBuckets.getByCoords(cx, cz)
     );
@@ -3558,7 +3565,7 @@ export function buildKidapawanWorld(
     flushInst(
       chunkGroup,
       chunkRegistry,
-      () => colorizeGeometry(new THREE.CylinderGeometry(0.11, 0.16, 4.8, 12), 0x4b745a, 0.02, chunkRegistry),
+      () => colorizeGeometry(new THREE.CylinderGeometry(0.11, 0.16, 4.8, 7), 0x4b745a, 0.02, chunkRegistry),
       palette.metal,
       parkLampBuckets.getByCoords(cx, cz),
       { castShadow: true, name: 'lamp_post' }
@@ -3566,7 +3573,7 @@ export function buildKidapawanWorld(
     flushInst(
       chunkGroup,
       chunkRegistry,
-      () => colorizeGeometry(new THREE.SphereGeometry(0.38, 14, 12), 0xfff3c4, 0.015, chunkRegistry),
+      () => colorizeGeometry(new THREE.SphereGeometry(0.38, 8, 6), 0xfff3c4, 0.015, chunkRegistry),
       palette.lanternGlow,
       parkLampHeadBuckets.getByCoords(cx, cz),
       { layer: RENDER_LAYERS.ATTACK_FX }
@@ -3576,7 +3583,7 @@ export function buildKidapawanWorld(
     flushInst(
       chunkGroup,
       chunkRegistry,
-      () => colorizeGeometry(new THREE.CylinderGeometry(0.36, 0.56, 3.8, 14), 0x8c5a3c, 0.03, chunkRegistry),
+      () => colorizeGeometry(new THREE.CylinderGeometry(0.36, 0.56, 3.8, 8), 0x8c5a3c, 0.03, chunkRegistry),
       palette.wood,
       parkAcacia.trunks.getByCoords(cx, cz),
       { castShadow: true, name: 'tree_trunk' }
@@ -3694,7 +3701,7 @@ export function buildKidapawanWorld(
         chunkRegistry,
         () =>
           colorizeGeometry(
-            new THREE.CapsuleGeometry(0.62, 2.4, 8, 16).rotateZ(Math.PI / 2),
+            new THREE.CapsuleGeometry(0.62, 2.4, 3, 9).rotateZ(Math.PI / 2),
             0x3b4d2f,
             0.055,
             chunkRegistry
@@ -3708,7 +3715,7 @@ export function buildKidapawanWorld(
     flushInst(
       chunkGroup,
       chunkRegistry,
-      () => colorizeGeometry(new THREE.CylinderGeometry(0.08, 0.12, 4.6, 10), 0xe8dcc4, 0.02, chunkRegistry),
+      () => colorizeGeometry(new THREE.CylinderGeometry(0.08, 0.12, 4.6, 6), 0xe8dcc4, 0.02, chunkRegistry),
       palette.metal,
       flagPoleBuckets.getByCoords(cx, cz),
       { name: 'flagpole' }
@@ -3724,7 +3731,7 @@ export function buildKidapawanWorld(
     flushInst(
       chunkGroup,
       chunkRegistry,
-      () => colorizeGeometry(new THREE.CylinderGeometry(0.11, 0.16, 4.8, 12), 0x4b745a, 0.02, chunkRegistry),
+      () => colorizeGeometry(new THREE.CylinderGeometry(0.11, 0.16, 4.8, 7), 0x4b745a, 0.02, chunkRegistry),
       palette.metal,
       combatLampBuckets.getByCoords(cx, cz),
       { castShadow: true, name: 'lamp_post' }
@@ -3732,7 +3739,7 @@ export function buildKidapawanWorld(
     flushInst(
       chunkGroup,
       chunkRegistry,
-      () => colorizeGeometry(new THREE.SphereGeometry(0.38, 14, 12), 0xfff3c4, 0.015, chunkRegistry),
+      () => colorizeGeometry(new THREE.SphereGeometry(0.38, 8, 6), 0xfff3c4, 0.015, chunkRegistry),
       palette.lanternGlow,
       combatLampHeadBuckets.getByCoords(cx, cz)
     );
@@ -3764,7 +3771,7 @@ export function buildKidapawanWorld(
     flushInst(
       chunkGroup,
       chunkRegistry,
-      () => colorizeGeometry(new THREE.CylinderGeometry(0.24, 0.38, 3.2, 12), 0x3b2c23, 0.04, chunkRegistry),
+      () => colorizeGeometry(new THREE.CylinderGeometry(0.24, 0.38, 3.2, 7), 0x3b2c23, 0.04, chunkRegistry),
       palette.wood,
       pineTrunkBuckets.getByCoords(cx, cz),
       { castShadow: true }
@@ -3772,7 +3779,7 @@ export function buildKidapawanWorld(
     flushInst(
       chunkGroup,
       chunkRegistry,
-      () => colorizeGeometry(new THREE.ConeGeometry(2.15, 2.9, 14), 0x2b3d28, 0.05, chunkRegistry),
+      () => colorizeGeometry(new THREE.ConeGeometry(2.15, 2.9, 8), 0x2b3d28, 0.05, chunkRegistry),
       palette.foliage,
       pineT1Buckets.getByCoords(cx, cz),
       { castShadow: true }
@@ -3780,7 +3787,7 @@ export function buildKidapawanWorld(
     flushInst(
       chunkGroup,
       chunkRegistry,
-      () => colorizeGeometry(new THREE.ConeGeometry(1.62, 2.5, 14), 0x36472e, 0.05, chunkRegistry),
+      () => colorizeGeometry(new THREE.ConeGeometry(1.62, 2.5, 8), 0x36472e, 0.05, chunkRegistry),
       palette.foliage,
       pineT2Buckets.getByCoords(cx, cz),
       { castShadow: true }
@@ -3788,7 +3795,7 @@ export function buildKidapawanWorld(
     flushInst(
       chunkGroup,
       chunkRegistry,
-      () => colorizeGeometry(new THREE.ConeGeometry(1.08, 2.0, 12), 0x424f35, 0.04, chunkRegistry),
+      () => colorizeGeometry(new THREE.ConeGeometry(1.08, 2.0, 7), 0x424f35, 0.04, chunkRegistry),
       palette.foliage,
       pineT3Buckets.getByCoords(cx, cz),
       { castShadow: true }
@@ -3798,7 +3805,7 @@ export function buildKidapawanWorld(
     flushInst(
       chunkGroup,
       chunkRegistry,
-      () => colorizeGeometry(new THREE.CylinderGeometry(0.34, 0.56, 3.8, 12), 0x362820, 0.04, chunkRegistry),
+      () => colorizeGeometry(new THREE.CylinderGeometry(0.34, 0.56, 3.8, 7), 0x362820, 0.04, chunkRegistry),
       palette.wood,
       combatAcacia.trunks.getByCoords(cx, cz),
       { castShadow: true, name: 'tree_trunk' }
@@ -3865,7 +3872,7 @@ export function buildKidapawanWorld(
     maxY: 12,
     build: (reg) => {
       const root = new THREE.Group();
-      const arenaStoneGeo = colorizeGeometry(new THREE.BoxGeometry(32, 1.4, 32, 4, 1, 4), 0xeddcc2, 0.025, reg);
+      const arenaStoneGeo = colorizeGeometry(new THREE.BoxGeometry(32, 1.4, 32, 2, 1, 2), 0xeddcc2, 0.025, reg);
       scaleGeometryUVs(arenaStoneGeo, 6, 6);
       const arenaStoneMat = reg.trackMat(
         new THREE.MeshStandardMaterial({
@@ -3873,7 +3880,7 @@ export function buildKidapawanWorld(
           map: palette.textures.courtyardTile,
           roughness: 0.84,
           metalness: 0.02,
-          flatShading: false,
+          flatShading: true,
         })
       );
       const arenaDeck = new THREE.Mesh(arenaStoneGeo, arenaStoneMat);
@@ -3881,7 +3888,7 @@ export function buildKidapawanWorld(
       arenaDeck.receiveShadow = true;
       root.add(arenaDeck);
 
-      const arenaKeelGeo = colorizeGeometry(new THREE.CylinderGeometry(16.2, 4.4, 8.8, 28, 2), 0xc7a37e, 0.03, reg);
+      const arenaKeelGeo = colorizeGeometry(new THREE.CylinderGeometry(16.2, 4.4, 8.8, 16, 1), 0xc7a37e, 0.03, reg);
       const arenaKeel = new THREE.Mesh(arenaKeelGeo, palette.stone);
       arenaKeel.position.set(0, -5.8, 0);
       root.add(arenaKeel);
@@ -3894,7 +3901,7 @@ export function buildKidapawanWorld(
       root.add(arenaInner);
 
       const arenaCenterRing = new THREE.Mesh(
-        reg.trackGeo(new THREE.RingGeometry(4.4, 4.95, 48).rotateX(-Math.PI / 2)),
+        reg.trackGeo(new THREE.RingGeometry(4.4, 4.95, 28).rotateX(-Math.PI / 2)),
         reg.trackMat(
           new THREE.MeshBasicMaterial({
             color: 0xd98a3c,
@@ -3929,8 +3936,8 @@ export function buildKidapawanWorld(
         root.add(bar);
       }
 
-      const arenaPillarGeo = colorizeGeometry(new THREE.CylinderGeometry(0.68, 0.94, 4.4, 20), 0xf4e7d2, 0.025, reg);
-      const arenaCrystalGeo = colorizeGeometry(new THREE.SphereGeometry(0.68, 18, 14), 0xffe49e, 0.02, reg);
+      const arenaPillarGeo = colorizeGeometry(new THREE.CylinderGeometry(0.68, 0.94, 4.4, 12), 0xf4e7d2, 0.025, reg);
+      const arenaCrystalGeo = colorizeGeometry(new THREE.SphereGeometry(0.68, 10, 7), 0xffe49e, 0.02, reg);
       const arenaCrystalMat = reg.trackMat(
         new THREE.MeshStandardMaterial({
           color: 0xffdf8c,
@@ -3938,7 +3945,7 @@ export function buildKidapawanWorld(
           emissiveIntensity: 0.55,
           roughness: 0.25,
           metalness: 0.18,
-          flatShading: false,
+          flatShading: true,
         })
       );
       const arenaCrystals: THREE.Mesh[] = [];
@@ -3960,7 +3967,7 @@ export function buildKidapawanWorld(
         arenaCrystals.push(crys);
       }
 
-      const cloudGeo = reg.trackGeo(new THREE.SphereGeometry(3.2, 16, 12));
+      const cloudGeo = reg.trackGeo(new THREE.SphereGeometry(3.2, 9, 6));
       const cloudMat = reg.trackMat(
         new THREE.MeshStandardMaterial({
           color: 0xffffff,
@@ -3968,7 +3975,7 @@ export function buildKidapawanWorld(
           emissiveIntensity: 0.35,
           roughness: 0.95,
           metalness: 0.0,
-          flatShading: false,
+          flatShading: true,
           transparent: true,
           opacity: 0.86,
         })
@@ -4014,8 +4021,13 @@ export function buildKidapawanWorld(
     chunkMgr.setActiveZone(zone, defaultFx, defaultFz, aspect);
   }
 
-  function updateStreaming(focusX: number, focusZ: number, aspect: number): boolean {
-    return chunkMgr.updateStreaming(focusX, focusZ, aspect);
+  function updateStreaming(
+    focusX: number,
+    focusZ: number,
+    aspect: number,
+    onSubtreeBuilt?: (root: THREE.Object3D) => void
+  ): boolean {
+    return chunkMgr.updateStreaming(focusX, focusZ, aspect, onSubtreeBuilt);
   }
 
   function getLoadedChunkCount(): number {

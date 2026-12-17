@@ -1,3 +1,5 @@
+import type { ActiveRunBuff } from './fountain';
+
 export type GamePhase = 'title' | 'playing' | 'paused' | 'gameover' | 'victory';
 export type PlayZone = 'park_lobby' | 'combat_zone' | 'pvp_arena';
 
@@ -54,6 +56,7 @@ export interface OrientedCollider {
   halfD: number;
   yawRad: number;
   label?: string;
+  phaseable?: boolean;
 }
 
 export interface FloatTextItem {
@@ -135,6 +138,7 @@ export interface HudSnapshot {
   attackChainTotal: number;
   attackStepName: string;
   activePerks: ActivePerkSummary[];
+  activeRunBuffs: ActiveRunBuff[];
   fps: number;
   zoom: number;
   isMuted: boolean;
@@ -222,6 +226,10 @@ export const OVERDRIVE_DURATION_SEC = 10.0;
 export const OVERDRIVE_ATK_SPEED_BONUS = 0.6; // +60% Attack Speed
 export const OVERDRIVE_MOVE_SPEED_BONUS = 0.1; // +10% Movement Speed
 export const OVERDRIVE_CDR_BONUS = 0.4; // +40% Cooldown Reduction
+export const OVERDRIVE_HP_DRAIN_RATE_PER_SEC = 0.01; // 1% current HP/sec while Overdrive active
+export const OVERDRIVE_STAMINA_SURGE_HP_COST = 0.10; // 10% current HP per instant stamina refill
+export const OVERDRIVE_STAMINA_SURGE_MAX_USES = 2;
+export const OVERDRIVE_LOW_HP_STOP_RATIO = 0.10; // End Overdrive early if HP hits <= 10% max HP
 
 export const LOW_RAM_DPR_CAP = 1.25;
 export const SHADOW_MAP_SIZE_LOW_RAM = 1024;

@@ -21,6 +21,7 @@ import {
   OFF_COL_HALF_W,
   OFF_COL_META,
   OFF_COL_META_F,
+  OFF_COL_PHASEABLE,
   OFF_COL_ROTATED,
   OFF_COL_SIN_Y,
   OFF_COL_VISIT_STAMP,
@@ -156,58 +157,60 @@ export function buildRebuildColliderGridBody(fnClamp: number): number[] {
 }
 
 /**
- * WASM: resolveCircleCollision(xIn=0, zIn=1, radius=2, blockPlaza=3)
+ * WASM: resolveCircleCollision(xIn=0, zIn=1, radius=2, blockPlaza=3, ignorePhaseable=4)
  * Writes resolved (px, pz) into OFF_COL_META_F[3], [4].
  */
 export function buildResolveCircleBody(fnClamp: number, fnIsInsidePlaza: number): number[] {
-  // locals i32 (16): 4..19
-  const L_N = 4;
-  const L_COLS = 5;
-  const L_ROWS = 6;
-  const L_TCELLS = 7;
-  const L_MINC = 8;
-  const L_MAXC = 9;
-  const L_MINR = 10;
-  const L_MAXR = 11;
-  const L_STAMP = 12;
-  const L_R = 13;
-  const L_C = 14;
-  const L_CELL = 15;
-  const L_E = 16;
-  const L_EOFF = 17;
-  const L_IDXOFF = 18;
-  const L_K = 19;
+  // locals i32 (16): 5..20
+  const L_N = 5;
+  const L_COLS = 6;
+  const L_ROWS = 7;
+  const L_TCELLS = 8;
+  const L_MINC = 9;
+  const L_MAXC = 10;
+  const L_MINR = 11;
+  const L_MAXR = 12;
+  const L_STAMP = 13;
+  const L_R = 14;
+  const L_C = 15;
+  const L_CELL = 16;
+  const L_E = 17;
+  const L_EOFF = 18;
+  const L_IDXOFF = 19;
+  const L_K = 20;
 
-  // locals f32 (24): 20..43
-  const L_PX = 20;
-  const L_PZ = 21;
-  const L_MINX = 22;
-  const L_MINZ = 23;
-  const L_INV = 24;
-  const L_RSQ = 25;
-  const L_DX = 26;
-  const L_DZ = 27;
-  const L_HW = 28;
-  const L_HD = 29;
-  const L_LX = 30;
-  const L_LZ = 31;
-  const L_RX = 32;
-  const L_RZ = 33;
-  const L_DSQ = 34;
-  const L_DIST = 35;
-  const L_PUSH = 36;
-  const L_COSY = 37;
-  const L_SINY = 38;
-  const L_PLX = 39;
-  const L_PLZ = 40;
-  const L_MAXSD = 41;
-  const L_BNX = 42;
-  const L_BNZ = 43;
+  // locals f32 (26): 21..46
+  const L_PX = 21;
+  const L_PZ = 22;
+  const L_MINX = 23;
+  const L_MINZ = 24;
+  const L_INV = 25;
+  const L_RSQ = 26;
+  const L_DX = 27;
+  const L_DZ = 28;
+  const L_HW = 29;
+  const L_HD = 30;
+  const L_LX = 31;
+  const L_LZ = 32;
+  const L_RX = 33;
+  const L_RZ = 34;
+  const L_DSQ = 35;
+  const L_DIST = 36;
+  const L_PUSH = 37;
+  const L_COSY = 38;
+  const L_SINY = 39;
+  const L_PLX = 40;
+  const L_PLZ = 41;
+  const L_MAXSD = 42;
+  const L_BNX = 43;
+  const L_BNZ = 44;
+  const L_MINPEN = 45;
+  const L_PEN = 46;
 
   return encodeFuncBody(
     [
       [16, I32],
-      [24, F32],
+      [26, F32],
     ],
     [
       // Clamp to WORLD_BOUNDS inset by radius
@@ -272,6 +275,12 @@ export function buildResolveCircleBody(fnClamp: number, fnIsInsidePlaza: number)
       OP.lGet, L_IDXOFF, ...memOp(OP.iLoad, OFF_COL_VISIT_STAMP), OP.lGet, L_STAMP, OP.iNe, OP.if, VOID,
       OP.lGet, L_IDXOFF, OP.lGet, L_STAMP, ...memOp(OP.iStore, OFF_COL_VISIT_STAMP),
 
+      // Skip phaseable small obstacles when ignorePhaseable !== 0
+      OP.lGet, 4, OP.iEqz,
+      OP.lGet, L_IDXOFF, ...memOp(OP.iLoad, OFF_COL_PHASEABLE), OP.iEqz,
+      OP.iOr,
+      OP.if, VOID,
+
       // Broad-phase AABB envelope reject
       OP.lGet, L_PX, OP.lGet, L_IDXOFF, ...memOp(OP.fLoad, OFF_COL_CX), OP.fSub, OP.lTee, L_DX,
       OP.fAbs, OP.lGet, L_IDXOFF, ...memOp(OP.fLoad, OFF_COL_AABB_HX), OP.lGet, 2, OP.fAdd, OP.fLt,
@@ -288,10 +297,37 @@ export function buildResolveCircleBody(fnClamp: number, fnIsInsidePlaza: number)
       OP.lGet, L_DZ, OP.lGet, L_DZ, OP.lGet, L_HD, OP.fNeg, OP.fMax, OP.lGet, L_HD, OP.fMin, OP.fSub, OP.lSet, L_RZ,
       OP.lGet, L_RX, OP.lGet, L_RX, OP.fMul, OP.lGet, L_RZ, OP.lGet, L_RZ, OP.fMul, OP.fAdd, OP.lTee, L_DSQ,
       OP.lGet, L_RSQ, OP.fLt, OP.if, VOID,
-      OP.lGet, L_DSQ, OP.fSqrt, OP.lTee, L_DIST, ...fc(1e-6), OP.fLe, OP.if, VOID, ...fc(0.001), OP.lSet, L_DIST, OP.end,
+      OP.lGet, L_DSQ, ...fc(1e-6), OP.fGt, OP.if, VOID,
+      OP.lGet, L_DSQ, OP.fSqrt, OP.lSet, L_DIST,
       OP.lGet, 2, OP.lGet, L_DIST, OP.fSub, OP.lSet, L_PUSH,
       OP.lGet, L_PX, OP.lGet, L_RX, OP.lGet, L_DIST, OP.fDiv, OP.lGet, L_PUSH, OP.fMul, OP.fAdd, OP.lSet, L_PX,
       OP.lGet, L_PZ, OP.lGet, L_RZ, OP.lGet, L_DIST, OP.fDiv, OP.lGet, L_PUSH, OP.fMul, OP.fAdd, OP.lSet, L_PZ,
+      OP.else,
+      // Circle center is inside or on AABB face: push toward nearest clear edge
+      OP.lGet, L_HW, OP.lGet, L_DX, OP.fSub, OP.lTee, L_MINPEN,
+      OP.lGet, 2, OP.fAdd, OP.lSet, L_PLX,
+      ...fc(0), OP.lSet, L_PLZ,
+      OP.lGet, L_HW, OP.lGet, L_DX, OP.fAdd, OP.lTee, L_PEN,
+      OP.lGet, L_MINPEN, OP.fLt, OP.if, VOID,
+      OP.lGet, L_PEN, OP.lSet, L_MINPEN,
+      OP.lGet, L_PEN, OP.lGet, 2, OP.fAdd, OP.fNeg, OP.lSet, L_PLX,
+      ...fc(0), OP.lSet, L_PLZ,
+      OP.end,
+      OP.lGet, L_HD, OP.lGet, L_DZ, OP.fSub, OP.lTee, L_PEN,
+      OP.lGet, L_MINPEN, OP.fLt, OP.if, VOID,
+      OP.lGet, L_PEN, OP.lSet, L_MINPEN,
+      ...fc(0), OP.lSet, L_PLX,
+      OP.lGet, L_PEN, OP.lGet, 2, OP.fAdd, OP.lSet, L_PLZ,
+      OP.end,
+      OP.lGet, L_HD, OP.lGet, L_DZ, OP.fAdd, OP.lTee, L_PEN,
+      OP.lGet, L_MINPEN, OP.fLt, OP.if, VOID,
+      OP.lGet, L_PEN, OP.lSet, L_MINPEN,
+      ...fc(0), OP.lSet, L_PLX,
+      OP.lGet, L_PEN, OP.lGet, 2, OP.fAdd, OP.fNeg, OP.lSet, L_PLZ,
+      OP.end,
+      OP.lGet, L_PX, OP.lGet, L_PLX, OP.fAdd, OP.lSet, L_PX,
+      OP.lGet, L_PZ, OP.lGet, L_PLZ, OP.fAdd, OP.lSet, L_PZ,
+      OP.end,
       OP.end,
       OP.else,
       // Rotated OBB
@@ -303,12 +339,38 @@ export function buildResolveCircleBody(fnClamp: number, fnIsInsidePlaza: number)
       OP.lGet, L_LZ, OP.lGet, L_LZ, OP.lGet, L_HD, OP.fNeg, OP.fMax, OP.lGet, L_HD, OP.fMin, OP.fSub, OP.lSet, L_RZ,
       OP.lGet, L_RX, OP.lGet, L_RX, OP.fMul, OP.lGet, L_RZ, OP.lGet, L_RZ, OP.fMul, OP.fAdd, OP.lTee, L_DSQ,
       OP.lGet, L_RSQ, OP.fLt, OP.if, VOID,
-      OP.lGet, L_DSQ, OP.fSqrt, OP.lTee, L_DIST, ...fc(1e-6), OP.fLe, OP.if, VOID, ...fc(0.001), OP.lSet, L_DIST, OP.end,
+      OP.lGet, L_DSQ, ...fc(1e-6), OP.fGt, OP.if, VOID,
+      OP.lGet, L_DSQ, OP.fSqrt, OP.lSet, L_DIST,
       OP.lGet, 2, OP.lGet, L_DIST, OP.fSub, OP.lSet, L_PUSH,
       OP.lGet, L_RX, OP.lGet, L_DIST, OP.fDiv, OP.lGet, L_PUSH, OP.fMul, OP.lSet, L_PLX,
       OP.lGet, L_RZ, OP.lGet, L_DIST, OP.fDiv, OP.lGet, L_PUSH, OP.fMul, OP.lSet, L_PLZ,
+      OP.else,
+      // Circle center is inside or on rotated OBB face: push toward nearest local edge
+      OP.lGet, L_HW, OP.lGet, L_LX, OP.fSub, OP.lTee, L_MINPEN,
+      OP.lGet, 2, OP.fAdd, OP.lSet, L_PLX,
+      ...fc(0), OP.lSet, L_PLZ,
+      OP.lGet, L_HW, OP.lGet, L_LX, OP.fAdd, OP.lTee, L_PEN,
+      OP.lGet, L_MINPEN, OP.fLt, OP.if, VOID,
+      OP.lGet, L_PEN, OP.lSet, L_MINPEN,
+      OP.lGet, L_PEN, OP.lGet, 2, OP.fAdd, OP.fNeg, OP.lSet, L_PLX,
+      ...fc(0), OP.lSet, L_PLZ,
+      OP.end,
+      OP.lGet, L_HD, OP.lGet, L_LZ, OP.fSub, OP.lTee, L_PEN,
+      OP.lGet, L_MINPEN, OP.fLt, OP.if, VOID,
+      OP.lGet, L_PEN, OP.lSet, L_MINPEN,
+      ...fc(0), OP.lSet, L_PLX,
+      OP.lGet, L_PEN, OP.lGet, 2, OP.fAdd, OP.lSet, L_PLZ,
+      OP.end,
+      OP.lGet, L_HD, OP.lGet, L_LZ, OP.fAdd, OP.lTee, L_PEN,
+      OP.lGet, L_MINPEN, OP.fLt, OP.if, VOID,
+      OP.lGet, L_PEN, OP.lSet, L_MINPEN,
+      ...fc(0), OP.lSet, L_PLX,
+      OP.lGet, L_PEN, OP.lGet, 2, OP.fAdd, OP.fNeg, OP.lSet, L_PLZ,
+      OP.end,
+      OP.end,
       OP.lGet, L_PX, OP.lGet, L_PLX, OP.lGet, L_COSY, OP.fMul, OP.lGet, L_PLZ, OP.lGet, L_SINY, OP.fMul, OP.fAdd, OP.fAdd, OP.lSet, L_PX,
       OP.lGet, L_PZ, OP.lGet, L_PLX, OP.fNeg, OP.lGet, L_SINY, OP.fMul, OP.lGet, L_PLZ, OP.lGet, L_COSY, OP.fMul, OP.fAdd, OP.fAdd, OP.lSet, L_PZ,
+      OP.end,
       OP.end,
       OP.end,
       OP.end,
@@ -380,6 +442,7 @@ export function buildResolveZombiesBatchBody(fnClamp: number, fnResolveCircle: n
     OP.lGet, 4, ...memOp(OP.fLoad, OFF_Z_Z),
     OP.lGet, 4, ...memOp(OP.fLoad, OFF_Z_RAD),
     OP.lGet, 1,
+    ...ic(0),
     OP.call, fnResolveCircle,
     OP.lGet, 4, ...ic(OFF_COL_META_F), ...memOp(OP.fLoad, 12), ...memOp(OP.fStore, OFF_Z_X),
     OP.lGet, 4, ...ic(OFF_COL_META_F), ...memOp(OP.fLoad, 16), ...memOp(OP.fStore, OFF_Z_Z),
@@ -402,6 +465,7 @@ export interface CollisionFallbackViews {
   colAabbHx: Float32Array;
   colAabbHz: Float32Array;
   colRotated: Int32Array;
+  colPhaseable: Int32Array;
   colVisitStamp: Int32Array;
   colCellHead: Int32Array;
   colEntryIdx: Int32Array;
@@ -474,7 +538,8 @@ export function resolveCircleCollisionFallback(
   xIn: number,
   zIn: number,
   radius: number,
-  blockPlaza: number
+  blockPlaza: number,
+  ignorePhaseable = 0
 ): void {
   let px = Math.min(WORLD_MAX_X - radius, Math.max(WORLD_MIN_X + radius, xIn));
   let pz = Math.min(WORLD_MAX_Z - radius, Math.max(WORLD_MIN_Z + radius, zIn));
@@ -512,6 +577,8 @@ export function resolveCircleCollisionFallback(
           if (v.colVisitStamp[idx] === stamp) continue;
           v.colVisitStamp[idx] = stamp;
 
+          if (ignorePhaseable !== 0 && v.colPhaseable[idx] !== 0) continue;
+
           const dx = px - v.colCx[idx];
           if (Math.abs(dx) >= v.colAabbHx[idx] + radius) continue;
           const dz = pz - v.colCz[idx];
@@ -524,10 +591,24 @@ export function resolveCircleCollisionFallback(
             const rz = dz - Math.max(-hd, Math.min(dz, hd));
             const dSq = rx * rx + rz * rz;
             if (dSq < rSq) {
-              const dist = Math.sqrt(dSq) || 0.001;
-              const push = radius - dist;
-              px += (rx / dist) * push;
-              pz += (rz / dist) * push;
+              if (dSq > 1e-6) {
+                const dist = Math.sqrt(dSq);
+                const push = radius - dist;
+                px += (rx / dist) * push;
+                pz += (rz / dist) * push;
+              } else {
+                let minPen = hw - dx;
+                let plx = minPen + radius;
+                let plz = 0;
+                const penLeft = hw + dx;
+                if (penLeft < minPen) { minPen = penLeft; plx = -(penLeft + radius); plz = 0; }
+                const penFront = hd - dz;
+                if (penFront < minPen) { minPen = penFront; plx = 0; plz = penFront + radius; }
+                const penBack = hd + dz;
+                if (penBack < minPen) { plx = 0; plz = -(penBack + radius); }
+                px += plx;
+                pz += plz;
+              }
             }
           } else {
             const cosY = v.colCosY[idx];
@@ -538,10 +619,24 @@ export function resolveCircleCollisionFallback(
             const rz = lz - Math.max(-hd, Math.min(lz, hd));
             const dSq = rx * rx + rz * rz;
             if (dSq < rSq) {
-              const dist = Math.sqrt(dSq) || 0.001;
-              const push = radius - dist;
-              const plx = (rx / dist) * push;
-              const plz = (rz / dist) * push;
+              let plx = 0;
+              let plz = 0;
+              if (dSq > 1e-6) {
+                const dist = Math.sqrt(dSq);
+                const push = radius - dist;
+                plx = (rx / dist) * push;
+                plz = (rz / dist) * push;
+              } else {
+                let minPen = hw - lx;
+                plx = minPen + radius;
+                plz = 0;
+                const penLeft = hw + lx;
+                if (penLeft < minPen) { minPen = penLeft; plx = -(penLeft + radius); plz = 0; }
+                const penFront = hd - lz;
+                if (penFront < minPen) { minPen = penFront; plx = 0; plz = penFront + radius; }
+                const penBack = hd + lz;
+                if (penBack < minPen) { plx = 0; plz = -(penBack + radius); }
+              }
               px += plx * cosY + plz * sinY;
               pz += -plx * sinY + plz * cosY;
             }
@@ -580,7 +675,7 @@ export function resolveZombiesCollisionBatchFallback(
 ): void {
   const n = Math.min(Math.max(0, count | 0), MAX_WASM_ZOMBIES);
   for (let i = 0; i < n; i++) {
-    resolveCircleCollisionFallback(v, v.zX[i], v.zZ[i], v.zRad[i], blockPlaza);
+    resolveCircleCollisionFallback(v, v.zX[i], v.zZ[i], v.zRad[i], blockPlaza, 0);
     v.zX[i] = v.colMetaF[3];
     v.zZ[i] = v.colMetaF[4];
   }

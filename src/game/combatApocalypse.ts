@@ -77,6 +77,7 @@ export function registerCombatZoneApocalypse(
     new THREE.MeshStandardMaterial({
       vertexColors: true,
       map: palette.textures.plasterWall,
+      flatShading: true,
       roughness: 0.56,
       metalness: 0.08,
       emissive: new THREE.Color(0x4a0d24),
@@ -87,6 +88,7 @@ export function registerCombatZoneApocalypse(
   const eggGlowMat = globalRegistry.trackMat(
     new THREE.MeshStandardMaterial({
       vertexColors: true,
+      flatShading: true,
       roughness: 0.34,
       metalness: 0.05,
       emissive: new THREE.Color(0xd9385a),
@@ -97,6 +99,7 @@ export function registerCombatZoneApocalypse(
   const scorchDecalMat = globalRegistry.trackMat(
     new THREE.MeshStandardMaterial({
       vertexColors: true,
+      flatShading: true,
       roughness: 0.96,
       metalness: 0.0,
       polygonOffset: true,
@@ -108,6 +111,7 @@ export function registerCombatZoneApocalypse(
   const hazardMat = globalRegistry.trackMat(
     new THREE.MeshStandardMaterial({
       vertexColors: true,
+      flatShading: true,
       roughness: 0.72,
       metalness: 0.14,
     })
@@ -323,7 +327,7 @@ export function registerCombatZoneApocalypse(
         });
         if (idx === 0 || idx === 3) {
           const bLight = new THREE.Mesh(
-            colorizeGeometry(new THREE.SphereGeometry(0.28, 10, 8), 0xef4444, 0.02, reg),
+            colorizeGeometry(new THREE.SphereGeometry(0.28, 6, 4), 0xef4444, 0.02, reg),
             eggGlowMat
           );
           bLight.position.set(0, 9.1, 0);
@@ -651,7 +655,7 @@ export function registerCombatZoneApocalypse(
           addLocalBox(reg, 1.54, 0.58, 1.9, 0, 1.02, -0.15, 0x3f444b, palette.metal, v);
         }
         const wheelGeo = colorizeGeometry(
-          new THREE.CylinderGeometry(0.36, 0.36, 0.26, 10).rotateZ(Math.PI / 2),
+          new THREE.CylinderGeometry(0.36, 0.36, 0.26, 6).rotateZ(Math.PI / 2),
           0x1b1c1f,
           0.02,
           reg
@@ -700,6 +704,7 @@ export function registerCombatZoneApocalypse(
       halfW: count * 2.55 * 0.5 + 0.15,
       halfD: 0.58,
       yawRad: yaw,
+      phaseable: true,
     });
 
     if (withFireBarrel) {
@@ -968,7 +973,7 @@ export function registerCombatZoneApocalypse(
       dummy.updateMatrix();
       deadBranchBuckets.push(bx, bz, dummy.matrix.clone());
     }
-    combatColliders.push({ cx: tx, cz: tz, halfW: 0.48 * sc, halfD: 0.48 * sc, yawRad: 0 });
+    combatColliders.push({ cx: tx, cz: tz, halfW: 0.48 * sc, halfD: 0.48 * sc, yawRad: 0, phaseable: true });
   });
 
   const fireLightSpecs: ReadonlyArray<readonly [number, number, number, number, number]> = [
@@ -1147,7 +1152,7 @@ export function registerCombatZoneApocalypse(
       flushChunkInst(
         chunkGroup,
         chunkRegistry,
-        () => colorizeGeometry(new THREE.CylinderGeometry(0.035, 0.04, 1.9, 5), 0x5c3728, 0.03, chunkRegistry),
+        () => colorizeGeometry(new THREE.CylinderGeometry(0.035, 0.04, 1.9, 4), 0x5c3728, 0.03, chunkRegistry),
         palette.metal,
         rebarBuckets.getByCoords(cx, cz)
       );
@@ -1161,7 +1166,7 @@ export function registerCombatZoneApocalypse(
       flushChunkInst(
         chunkGroup,
         chunkRegistry,
-        () => colorizeGeometry(new THREE.CylinderGeometry(0.38, 0.4, 1.08, 12), 0x6b3a2b, 0.045, chunkRegistry),
+        () => colorizeGeometry(new THREE.CylinderGeometry(0.38, 0.4, 1.08, 7), 0x6b3a2b, 0.045, chunkRegistry),
         palette.metal,
         barrelBuckets.getByCoords(cx, cz),
         { castShadow: true }
@@ -1186,7 +1191,7 @@ export function registerCombatZoneApocalypse(
         chunkRegistry,
         () =>
           colorizeGeometry(
-            new THREE.CapsuleGeometry(0.24, 0.56, 5, 8).rotateZ(Math.PI / 2),
+            new THREE.CapsuleGeometry(0.24, 0.56, 2, 5).rotateZ(Math.PI / 2),
             0x7c7056,
             0.04,
             chunkRegistry
@@ -1198,7 +1203,7 @@ export function registerCombatZoneApocalypse(
       flushChunkInst(
         chunkGroup,
         chunkRegistry,
-        () => colorizeGeometry(new THREE.ConeGeometry(0.28, 2.25, 7), 0xd2c4ab, 0.05, chunkRegistry),
+        () => colorizeGeometry(new THREE.ConeGeometry(0.28, 2.25, 5), 0xd2c4ab, 0.05, chunkRegistry),
         palette.zombieBone,
         boneSpikeBuckets.getByCoords(cx, cz),
         { castShadow: true }
@@ -1206,7 +1211,7 @@ export function registerCombatZoneApocalypse(
       flushChunkInst(
         chunkGroup,
         chunkRegistry,
-        () => colorizeGeometry(new THREE.DodecahedronGeometry(0.88, 1), 0x451a2e, 0.05, chunkRegistry),
+        () => colorizeGeometry(new THREE.DodecahedronGeometry(0.88, 0), 0x451a2e, 0.05, chunkRegistry),
         bioFleshMat,
         bioPodBuckets.getByCoords(cx, cz),
         { castShadow: true }
@@ -1214,7 +1219,7 @@ export function registerCombatZoneApocalypse(
       flushChunkInst(
         chunkGroup,
         chunkRegistry,
-        () => colorizeGeometry(new THREE.SphereGeometry(0.46, 10, 8), 0xc73659, 0.04, chunkRegistry),
+        () => colorizeGeometry(new THREE.SphereGeometry(0.46, 6, 4), 0xc73659, 0.04, chunkRegistry),
         eggGlowMat,
         eggSacBuckets.getByCoords(cx, cz),
         { castShadow: false }
@@ -1222,7 +1227,7 @@ export function registerCombatZoneApocalypse(
       flushChunkInst(
         chunkGroup,
         chunkRegistry,
-        () => colorizeGeometry(new THREE.CircleGeometry(1.0, 20), 0x1a1719, 0.03, chunkRegistry),
+        () => colorizeGeometry(new THREE.CircleGeometry(1.0, 12), 0x1a1719, 0.03, chunkRegistry),
         scorchDecalMat,
         scorchBuckets.getByCoords(cx, cz),
         { castShadow: false, receiveShadow: true }
@@ -1230,7 +1235,7 @@ export function registerCombatZoneApocalypse(
       flushChunkInst(
         chunkGroup,
         chunkRegistry,
-        () => colorizeGeometry(new THREE.RingGeometry(0.72, 1.08, 20), 0x474548, 0.04, chunkRegistry),
+        () => colorizeGeometry(new THREE.RingGeometry(0.72, 1.08, 12), 0x474548, 0.04, chunkRegistry),
         scorchDecalMat,
         craterRimBuckets.getByCoords(cx, cz),
         { castShadow: false, receiveShadow: true }
@@ -1238,7 +1243,7 @@ export function registerCombatZoneApocalypse(
       flushChunkInst(
         chunkGroup,
         chunkRegistry,
-        () => colorizeGeometry(new THREE.CylinderGeometry(0.16, 0.42, 3.8, 8), 0x2a221f, 0.04, chunkRegistry),
+        () => colorizeGeometry(new THREE.CylinderGeometry(0.16, 0.42, 3.8, 5), 0x2a221f, 0.04, chunkRegistry),
         palette.wood,
         deadTrunkBuckets.getByCoords(cx, cz),
         { castShadow: true }
@@ -1246,7 +1251,7 @@ export function registerCombatZoneApocalypse(
       flushChunkInst(
         chunkGroup,
         chunkRegistry,
-        () => colorizeGeometry(new THREE.CylinderGeometry(0.05, 0.14, 2.1, 6), 0x261f1c, 0.04, chunkRegistry),
+        () => colorizeGeometry(new THREE.CylinderGeometry(0.05, 0.14, 2.1, 4), 0x261f1c, 0.04, chunkRegistry),
         palette.wood,
         deadBranchBuckets.getByCoords(cx, cz),
         { castShadow: true }

@@ -1,8 +1,13 @@
 import { CLASSES, ElementType, Loadout, ServantClass, combineMods } from './loadout';
 import {
+  ActiveRunBuff,
+  FOUNTAIN_RUN_BUFF_MAP,
   FountainOfferResult,
+  MAX_ACTIVE_RUN_BUFFS,
   MAX_STATUE_LEVEL,
   PlayZone,
+  RUN_BUFF_DURATION_WAVES,
+  RunBuffId,
   computeFountainBonuses,
   getTotalFountainRanks,
   offerFountainShards,
@@ -139,9 +144,12 @@ export interface Materials {
 
 export const MATERIAL_INFO: Record<keyof Materials, { name: string; desc: string }> = {
   book: { name: "Wanderer's Tome", desc: 'Legacy tome material convertible or stored in your satchel.' },
-  ore: { name: 'Enhancement Ore', desc: 'Used at the Park Forge to reinforce weapons and artifacts.' },
-  aetherDust: { name: 'Aether Dust', desc: 'Obtained by salvaging spare gear. Used to unlock Skill Runes and Reforge.' },
-  reforgeCore: { name: 'Reforge Core', desc: 'Earned from waves & bounties. Re-rolls Artifact sub-stats with Stat-Lock.' },
+  ore: { name: 'Enhancement Ore', desc: 'Paired with EXP at the Park Forge to reinforce weapons and artifacts.' },
+  aetherDust: {
+    name: 'Aether Dust',
+    desc: 'Spent on Skill Tree nodes, Skill Rune empowerment, Dust Artifact reforging, and PvE Fountain Run Buffs.',
+  },
+  reforgeCore: { name: 'Reforge Core', desc: 'Earned from waves & bounties. Cuts Artifact reforge Dust cost to 8 with free Stat-Lock.' },
   awakeningShard: { name: 'Awakening Shard', desc: 'Forged into Weapons to elevate Awakening Rank (R1 → R5).' },
 };
 
@@ -510,7 +518,9 @@ export interface RpgState {
   equippedWeapon: string | null;
   equippedArtifacts: Record<ArtifactSlot, string | null>;
   unlockedRunes: string[];
+  runeRanks?: Record<string, number>;
   equippedRunes: Record<RuneSocket, string | null>;
+  activeRunBuffs?: ActiveRunBuff[];
   presets: BuildPreset[];
   masteryXp: number;
   masteryRank: number;
@@ -576,8 +586,10 @@ export function createInitialRpg(): RpgState {
     equippedWeapon: 'w_iron',
     equippedArtifacts: { flower: 'a_c_flower', feather: 'a_c_feather', sands: null, goblet: null, circlet: null },
     unlockedRunes: ['rune_sk_haste', 'rune_ch_heavy', 'rune_bu_nova'],
+    runeRanks: { rune_sk_haste: 1, rune_ch_heavy: 1, rune_bu_nova: 1 },
     unlockedSkills: [],
     equippedRunes: { skill: 'rune_sk_haste', charge: 'rune_ch_heavy', burst: 'rune_bu_nova' },
+    activeRunBuffs: [],
     presets: [
       {
         slotId: 0,
@@ -627,6 +639,10 @@ export const artifactMain = (a: Artifact): StatEntry => ({ stat: a.main.stat, va
 
 export const charLevelCost = (lv: number) => lv + 1;
 export const itemLevelCost = (i: Item) => (i.kind === 'weapon' ? i.level : Math.ceil((i.level + 1) / 2) + 1);
+export const itemLevelExpCost = (i: Item) =>
+  i.kind === 'weapon'
+    ? Math.round(35 * Math.pow(1.16, Math.max(0, i.level - 1)))
+    : Math.round(25 * Math.pow(1.18, Math.max(0, i.level)));
 export const itemMaxLevel = (i: Item) => (i.kind === 'weapon' ? MAX_WEAPON_LEVEL : MAX_ARTIFACT_LEVEL);
 
 export function fmtStat(stat: StatKey, v: number): string {
@@ -686,16 +702,16 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
   { id: 'g4', branch: 'Mage', label: 'Keystone: Archmage', tier: 4, keystone: true, bonusText: '+18% Elem DMG, +15% ER' },
 ];
 
+export const SKILL_NODE_DUST_COST = 100;
+
 export function getAvailableSkillPoints(rpg: RpgState): number {
   const unlockedCount = rpg.unlockedSkills?.length ?? 0;
   const totalEarned = Math.max(1, rpg.charLevel + Math.floor(rpg.masteryRank / 2));
   return Math.max(0, totalEarned - unlockedCount);
 }
 
-export function canUnlockSkill(rpg: RpgState, skillId: string): boolean {
+export function hasSkillBranchPrereq(rpg: RpgState, skillId: string): boolean {
   const unlocked = rpg.unlockedSkills ?? [];
-  if (unlocked.includes(skillId)) return false;
-  if (getAvailableSkillPoints(rpg) <= 0) return false;
   const node = SKILL_TREE_NODES.find((n) => n.id === skillId);
   if (!node) return false;
   if (node.tier === 1) return true;
@@ -703,22 +719,104 @@ export function canUnlockSkill(rpg: RpgState, skillId: string): boolean {
   return prevNode ? unlocked.includes(prevNode.id) : false;
 }
 
+export function canUnlockSkill(rpg: RpgState, skillId: string): boolean {
+  const unlocked = rpg.unlockedSkills ?? [];
+  if (unlocked.includes(skillId)) return false;
+  if (getAvailableSkillPoints(rpg) <= 0) return false;
+  if (rpg.materials.aetherDust < SKILL_NODE_DUST_COST) return false;
+  return hasSkillBranchPrereq(rpg, skillId);
+}
+
 export function unlockSkillNode(rpg: RpgState, skillId: string): RpgState | null {
   if (!canUnlockSkill(rpg, skillId)) return null;
   const unlocked = rpg.unlockedSkills ?? [];
   return {
     ...rpg,
+    materials: {
+      ...rpg.materials,
+      aetherDust: rpg.materials.aetherDust - SKILL_NODE_DUST_COST,
+    },
     unlockedSkills: [...unlocked, skillId],
     updatedAtMs: Date.now(),
   };
 }
 
-export function computeStats(rpg: RpgState, loadout: Loadout): StatBlock {
+export interface PvERunBuffMods {
+  skillBurstDmgMult: number;
+  hpPctBonus: number;
+  defPctBonus: number;
+  erBonus: number;
+  moveSpeedBonus: number;
+  expMult: number;
+  dustDropMult: number;
+}
+
+const NEUTRAL_RUN_BUFF_MODS: PvERunBuffMods = {
+  skillBurstDmgMult: 1,
+  hpPctBonus: 0,
+  defPctBonus: 0,
+  erBonus: 0,
+  moveSpeedBonus: 0,
+  expMult: 1,
+  dustDropMult: 1,
+};
+
+/**
+ * Resolves active Fountain Run Buff modifiers strictly for PvE Combat Zone ('combat_zone').
+ * Always returns neutral modifiers in Park Lobby and PvP Arena to preserve 1v1 PvP balance.
+ */
+export function getActivePvERunBuffMods(rpg: RpgState, activeZone: PlayZone): PvERunBuffMods {
+  if (activeZone !== 'combat_zone') return NEUTRAL_RUN_BUFF_MODS;
+  const active = rpg.activeRunBuffs ?? [];
+  if (active.length === 0) return NEUTRAL_RUN_BUFF_MODS;
+
+  let skillBurstDmgMult = 1;
+  let hpPctBonus = 0;
+  let defPctBonus = 0;
+  let erBonus = 0;
+  let moveSpeedBonus = 0;
+  let expMult = 1;
+  let dustDropMult = 1;
+
+  for (const entry of active) {
+    if (entry.wavesRemaining <= 0) continue;
+    switch (entry.id) {
+      case 'ember_surge':
+        skillBurstDmgMult += 0.12;
+        break;
+      case 'aegis_ward':
+        hpPctBonus += 0.15;
+        defPctBonus += 0.1;
+        break;
+      case 'zephyr_cadence':
+        erBonus += 0.1;
+        moveSpeedBonus += 0.08;
+        break;
+      case 'fortunes_dew':
+        expMult += 0.25;
+        dustDropMult += 0.2;
+        break;
+    }
+  }
+
+  return {
+    skillBurstDmgMult,
+    hpPctBonus,
+    defPctBonus,
+    erBonus,
+    moveSpeedBonus,
+    expMult,
+    dustDropMult,
+  };
+}
+
+export function computeStats(rpg: RpgState, loadout: Loadout, activeZone: PlayZone = 'park_lobby'): StatBlock {
   const mods = combineMods(loadout);
   const cls = CLASSES[loadout.servantClass];
   const fountain = computeFountainBonuses(rpg.fountainRanks, rpg.fountainStatueLevel);
   const mastery = getMasteryBonuses(rpg.masteryRank);
   const unlockedSkills = new Set(rpg.unlockedSkills ?? []);
+  const runBuffs = getActivePvERunBuffMods(rpg, activeZone);
 
   const add: Record<StatKey, number> = { hp: 0, atk: 0, def: 0, hpPct: 0, atkPct: 0, defPct: 0, critRate: 0, critDmg: 0, er: 0, elemDmg: 0 };
   const apply = (e: StatEntry) => { add[e.stat] += e.value; };
@@ -757,14 +855,14 @@ export function computeStats(rpg: RpgState, loadout: Loadout): StatBlock {
   const classCritDmg = cls.critMult ? cls.critMult - 1.5 : 0;
 
   return {
-    hp: Math.round((baseHp + add.hp) * (1 + add.hpPct + mastery.hpPct) * mods.hp),
+    hp: Math.round((baseHp + add.hp) * (1 + add.hpPct + mastery.hpPct + runBuffs.hpPctBonus) * mods.hp),
     atk: Math.round((baseAtk + add.atk) * (1 + add.atkPct + mastery.atkPct) * mods.damage * fountain.atkMult * 10) / 10,
-    def: Math.round((baseDef + add.def) * (1 + add.defPct)),
+    def: Math.round((baseDef + add.def) * (1 + add.defPct + runBuffs.defPctBonus)),
     critRate: Math.min(1, 0.05 + add.critRate + (cls.critChance ?? 0) + fountain.critRateBonus),
     critDmg: 0.5 + add.critDmg + classCritDmg + fountain.critDmgBonus,
-    er: 1 + add.er,
+    er: 1 + add.er + runBuffs.erBonus,
     elemDmg: add.elemDmg,
-    moveSpeedMult: fountain.moveSpeedMult + skillMoveSpeedBonus,
+    moveSpeedMult: fountain.moveSpeedMult + skillMoveSpeedBonus + runBuffs.moveSpeedBonus,
     attackSpeedMult: fountain.attackSpeedMult + skillAttackSpeedBonus,
     damageTakenMult: fountain.damageTakenMult,
     maxStamina: 100 + fountain.maxStaminaBonus,
@@ -785,12 +883,14 @@ export function levelUpItem(rpg: RpgState, id: string, activeZone: PlayZone = 'p
   if (activeZone !== 'park_lobby') return null;
   const item = [...rpg.weapons, ...rpg.artifacts].find((i) => i.id === id);
   if (!item || item.level >= itemMaxLevel(item)) return null;
-  const cost = itemLevelCost(item);
-  if (rpg.materials.ore < cost) return null;
-  const materials = { ...rpg.materials, ore: rpg.materials.ore - cost };
+  const oreCost = itemLevelCost(item);
+  const expCost = itemLevelExpCost(item);
+  if (rpg.materials.ore < oreCost || rpg.bankedExp < expCost) return null;
+  const materials = { ...rpg.materials, ore: rpg.materials.ore - oreCost };
+  const bankedExp = rpg.bankedExp - expCost;
   return item.kind === 'weapon'
-    ? { ...rpg, materials, weapons: rpg.weapons.map((w) => (w.id === id ? { ...w, level: w.level + 1 } : w)), updatedAtMs: Date.now() }
-    : { ...rpg, materials, artifacts: rpg.artifacts.map((a) => (a.id === id ? { ...a, level: a.level + 1 } : a)), updatedAtMs: Date.now() };
+    ? { ...rpg, bankedExp, materials, weapons: rpg.weapons.map((w) => (w.id === id ? { ...w, level: w.level + 1 } : w)), updatedAtMs: Date.now() }
+    : { ...rpg, bankedExp, materials, artifacts: rpg.artifacts.map((a) => (a.id === id ? { ...a, level: a.level + 1 } : a)), updatedAtMs: Date.now() };
 }
 
 export function equipItem(rpg: RpgState, id: string): RpgState {
@@ -871,17 +971,30 @@ const SUB_POOL: Array<{ stat: StatKey; min: number; max: number }> = [
   { stat: 'elemDmg', min: 0.035, max: 0.075 },
 ];
 
+export const DUST_REFORGE_COST = 45;
+export const DUST_REFORGE_LOCKED_COST = 65;
+
+export function getDustReforgeCost(lockedSubIndex: number | null): number {
+  return lockedSubIndex !== null ? DUST_REFORGE_LOCKED_COST : DUST_REFORGE_COST;
+}
+
 export function reforgeArtifact(
   rpg: RpgState,
   artifactId: string,
   lockedSubIndex: number | null,
   activeZone: PlayZone = 'park_lobby',
-  rnd: () => number = Math.random
+  rnd: () => number = Math.random,
+  mode: 'core' | 'dust' = 'core'
 ): RpgState | null {
   if (activeZone !== 'park_lobby') return null;
-  if (rpg.materials.reforgeCore < 1 || rpg.materials.aetherDust < 8) return null;
   const art = rpg.artifacts.find((a) => a.id === artifactId);
   if (!art) return null;
+
+  const hasValidLock = lockedSubIndex !== null && Boolean(art.subs[lockedSubIndex]);
+  const dustCost = mode === 'dust' ? getDustReforgeCost(hasValidLock ? lockedSubIndex : null) : 8;
+  const coreCost = mode === 'core' ? 1 : 0;
+
+  if (rpg.materials.reforgeCore < coreCost || rpg.materials.aetherDust < dustCost) return null;
 
   const nextPity = (art.pityCounter ?? 0) + 1;
   const isPityMax = nextPity >= 5;
@@ -902,8 +1015,8 @@ export function reforgeArtifact(
     ...rpg,
     materials: {
       ...rpg.materials,
-      reforgeCore: rpg.materials.reforgeCore - 1,
-      aetherDust: rpg.materials.aetherDust - 8,
+      reforgeCore: rpg.materials.reforgeCore - coreCost,
+      aetherDust: rpg.materials.aetherDust - dustCost,
     },
     artifacts: rpg.artifacts.map((a) =>
       a.id === artifactId
@@ -947,7 +1060,54 @@ export function awakenWeapon(rpg: RpgState, weaponId: string, activeZone: PlayZo
   return next;
 }
 
-// ---- Skill Runes & Build Presets ----
+// ---- Skill Runes, Empowerment Ranks & Build Presets ----
+export const MAX_RUNE_RANK = 5;
+export const RUNE_EMPOWER_COSTS: readonly number[] = [60, 110, 180, 280];
+
+export function getRuneRank(rpg: RpgState, runeId: string): number {
+  if (!rpg.unlockedRunes.includes(runeId)) return 0;
+  const raw = rpg.runeRanks?.[runeId];
+  return typeof raw === 'number' && Number.isFinite(raw)
+    ? Math.max(1, Math.min(MAX_RUNE_RANK, Math.floor(raw)))
+    : 1;
+}
+
+export function getRuneEmpowerCost(currentRank: number): number | null {
+  if (currentRank < 1 || currentRank >= MAX_RUNE_RANK) return null;
+  return RUNE_EMPOWER_COSTS[currentRank - 1] ?? null;
+}
+
+export function getScaledRuneStats(
+  def: SkillRuneDef,
+  rank: number,
+  activeZone: PlayZone = 'park_lobby'
+): {
+  dmgMult: number;
+  cdMult: number;
+  poiseMult: number;
+  radiusMult: number;
+  healRatioBonus: number;
+  energyGainBonus: number;
+  effectiveRank: number;
+} {
+  // Clamp Rune empowerment to baseline Rank 1 in 1v1 PvP Arena for strict PvP balance parity
+  const effectiveRank =
+    activeZone === 'pvp_arena'
+      ? 1
+      : Math.max(1, Math.min(MAX_RUNE_RANK, Math.floor(rank || 1)));
+  const potencyMult = 1 + (effectiveRank - 1) * 0.06;
+
+  return {
+    dmgMult: def.dmgMult > 1 ? 1 + (def.dmgMult - 1) * potencyMult : def.dmgMult,
+    cdMult: def.cdMult < 1 ? Math.max(0.68, 1 - (1 - def.cdMult) * potencyMult) : def.cdMult,
+    poiseMult: def.poiseMult > 1 ? 1 + (def.poiseMult - 1) * potencyMult : def.poiseMult,
+    radiusMult: def.radiusMult > 1 ? 1 + (def.radiusMult - 1) * potencyMult : def.radiusMult,
+    healRatioBonus: def.healRatioBonus > 0 ? Number((def.healRatioBonus * potencyMult).toFixed(4)) : 0,
+    energyGainBonus: def.energyGainBonus > 0 ? Number((def.energyGainBonus * potencyMult).toFixed(2)) : 0,
+    effectiveRank,
+  };
+}
+
 export function unlockAndEquipRune(rpg: RpgState, runeId: string, activeZone: PlayZone = 'park_lobby'): RpgState | null {
   if (activeZone !== 'park_lobby') return null;
   const def = SKILL_RUNE_MAP[runeId];
@@ -958,14 +1118,102 @@ export function unlockAndEquipRune(rpg: RpgState, runeId: string, activeZone: Pl
   const alreadyUnlocked = rpg.unlockedRunes.includes(runeId);
   if (!alreadyUnlocked && rpg.materials.aetherDust < def.costDust) return null;
 
+  const prevRank = rpg.runeRanks?.[runeId];
+  const nextRuneRanks: Record<string, number> = {
+    ...(rpg.runeRanks ?? {}),
+    [runeId]: typeof prevRank === 'number' && Number.isFinite(prevRank) ? Math.max(1, Math.min(MAX_RUNE_RANK, Math.floor(prevRank))) : 1,
+  };
+
   return {
     ...rpg,
     materials: alreadyUnlocked
       ? rpg.materials
       : { ...rpg.materials, aetherDust: rpg.materials.aetherDust - def.costDust },
     unlockedRunes: alreadyUnlocked ? rpg.unlockedRunes : [...rpg.unlockedRunes, runeId],
+    runeRanks: nextRuneRanks,
     equippedRunes: { ...rpg.equippedRunes, [def.socket]: runeId },
     updatedAtMs: Date.now(),
+  };
+}
+
+export function empowerRune(rpg: RpgState, runeId: string, activeZone: PlayZone = 'park_lobby'): RpgState | null {
+  if (activeZone !== 'park_lobby') return null;
+  if (!rpg.unlockedRunes.includes(runeId)) return null;
+  const curRank = getRuneRank(rpg, runeId);
+  const cost = getRuneEmpowerCost(curRank);
+  if (cost === null || rpg.materials.aetherDust < cost) return null;
+
+  return {
+    ...rpg,
+    materials: {
+      ...rpg.materials,
+      aetherDust: rpg.materials.aetherDust - cost,
+    },
+    runeRanks: {
+      ...(rpg.runeRanks ?? {}),
+      [runeId]: curRank + 1,
+    },
+    updatedAtMs: Date.now(),
+  };
+}
+
+// ---- Fountain Run Buff Transitions (PvE Combat Zone Only) ----
+export function purchaseFountainRunBuff(
+  rpg: RpgState,
+  buffId: RunBuffId,
+  activeZone: PlayZone = 'park_lobby'
+): { ok: true; next: RpgState; refreshed: boolean } | { ok: false; reason: string } {
+  if (activeZone !== 'park_lobby') {
+    return { ok: false, reason: 'Return to the Kidapawan Park Fountain to imbue Run Buffs.' };
+  }
+  const def = FOUNTAIN_RUN_BUFF_MAP[buffId];
+  if (!def) {
+    return { ok: false, reason: 'Unknown Fountain draught.' };
+  }
+  const current = rpg.activeRunBuffs ?? [];
+  const existingIdx = current.findIndex((b) => b.id === buffId);
+  if (existingIdx === -1 && current.length >= MAX_ACTIVE_RUN_BUFFS) {
+    return {
+      ok: false,
+      reason: `Max ${MAX_ACTIVE_RUN_BUFFS} Run Buffs active. Refresh an active buff or clear waves first.`,
+    };
+  }
+  if (rpg.materials.aetherDust < def.costDust) {
+    return {
+      ok: false,
+      reason: `Need ${def.costDust - rpg.materials.aetherDust} more Aether Dust.`,
+    };
+  }
+
+  const refreshed = existingIdx >= 0;
+  const nextBuffs: ActiveRunBuff[] = refreshed
+    ? current.map((b) => (b.id === buffId ? { ...b, wavesRemaining: RUN_BUFF_DURATION_WAVES } : b))
+    : [...current, { id: buffId, wavesRemaining: RUN_BUFF_DURATION_WAVES }];
+
+  return {
+    ok: true,
+    refreshed,
+    next: {
+      ...rpg,
+      materials: {
+        ...rpg.materials,
+        aetherDust: rpg.materials.aetherDust - def.costDust,
+      },
+      activeRunBuffs: nextBuffs,
+      updatedAtMs: Date.now(),
+    },
+  };
+}
+
+export function tickRunBuffsOnWaveClear(rpg: RpgState): RpgState {
+  const current = rpg.activeRunBuffs ?? [];
+  if (current.length === 0) return rpg;
+  const nextBuffs = current
+    .map((b) => ({ ...b, wavesRemaining: b.wavesRemaining - 1 }))
+    .filter((b) => b.wavesRemaining > 0);
+  return {
+    ...rpg,
+    activeRunBuffs: nextBuffs,
   };
 }
 
@@ -1343,10 +1591,12 @@ export function rollKillLoot(
   rpg: RpgState,
   isBoss = false,
   isElite = false,
-  rnd: () => number = Math.random
+  rnd: () => number = Math.random,
+  activeZone: PlayZone = 'combat_zone'
 ): { next: RpgState; toast: LootToastItem | null } {
   let next = rpg;
   let toast: LootToastItem | null = null;
+  const dustMult = getActivePvERunBuffMods(rpg, activeZone).dustDropMult;
 
   if (isBoss) {
     next = {
@@ -1355,6 +1605,7 @@ export function rollKillLoot(
         ...next.materials,
         book: next.materials.book + 4,
         ore: next.materials.ore + 6,
+        aetherDust: next.materials.aetherDust + (dustMult > 1 ? 6 : 0),
         awakeningShard: next.materials.awakeningShard + 1,
         reforgeCore: next.materials.reforgeCore + 1,
       },
@@ -1398,11 +1649,15 @@ export function rollKillLoot(
   }
 
   const oreChance = isElite ? 0.75 : 0.34;
-  const dustChance = isElite ? 0.6 : 0.25;
+  const dustChance = Math.min(0.95, (isElite ? 0.6 : 0.25) * dustMult);
   const artChance = isElite ? 0.2 : 0.03;
 
   if (rnd() < oreChance) next = { ...next, materials: { ...next.materials, ore: next.materials.ore + (isElite ? 2 : 1) } };
-  if (rnd() < dustChance) next = { ...next, materials: { ...next.materials, aetherDust: next.materials.aetherDust + (isElite ? 5 : 2) } };
+  if (rnd() < dustChance) {
+    const baseDust = isElite ? 5 : 2;
+    const dustGain = dustMult > 1 ? Math.ceil(baseDust * dustMult) : baseDust;
+    next = { ...next, materials: { ...next.materials, aetherDust: next.materials.aetherDust + dustGain } };
+  }
   if (rnd() < artChance) {
     const sets = Object.keys(ARTIFACT_SETS);
     const setId = sets[Math.floor(rnd() * sets.length)];
@@ -1570,6 +1825,35 @@ export function mergeRpgWithDefaults(partial?: Partial<RpgState>): RpgState {
   const resolvedUnlockedSkills = Array.isArray(partial.unlockedSkills)
     ? Array.from(new Set(partial.unlockedSkills.filter((id): id is string => typeof id === 'string')))
     : init.unlockedSkills;
+  const resolvedUnlockedRunes = Array.isArray(partial.unlockedRunes)
+    ? Array.from(new Set([...init.unlockedRunes, ...partial.unlockedRunes.filter((id): id is string => typeof id === 'string')]))
+    : init.unlockedRunes;
+
+  const rawRuneRanks = partial.runeRanks && typeof partial.runeRanks === 'object' ? partial.runeRanks : {};
+  const resolvedRuneRanks: Record<string, number> = {};
+  for (const rId of resolvedUnlockedRunes) {
+    const rawRank = (rawRuneRanks as Record<string, unknown>)[rId];
+    resolvedRuneRanks[rId] =
+      typeof rawRank === 'number' && Number.isFinite(rawRank)
+        ? Math.max(1, Math.min(MAX_RUNE_RANK, Math.floor(rawRank)))
+        : 1;
+  }
+
+  const resolvedRunBuffs: ActiveRunBuff[] = Array.isArray(partial.activeRunBuffs)
+    ? partial.activeRunBuffs
+        .filter(
+          (b): b is ActiveRunBuff =>
+            Boolean(b) &&
+            typeof b === 'object' &&
+            typeof b.id === 'string' &&
+            b.id in FOUNTAIN_RUN_BUFF_MAP &&
+            typeof b.wavesRemaining === 'number' &&
+            Number.isFinite(b.wavesRemaining) &&
+            b.wavesRemaining > 0
+        )
+        .map((b) => ({ id: b.id, wavesRemaining: Math.min(RUN_BUFF_DURATION_WAVES, Math.floor(b.wavesRemaining)) }))
+        .slice(0, MAX_ACTIVE_RUN_BUFFS)
+    : [];
 
   let merged = refreshDailyQuestsIfNeeded({
     ...init,
@@ -1583,9 +1867,11 @@ export function mergeRpgWithDefaults(partial?: Partial<RpgState>): RpgState {
     weapons: mergedWeapons,
     artifacts: Array.isArray(partial.artifacts) ? partial.artifacts : init.artifacts,
     equippedArtifacts: { ...init.equippedArtifacts, ...(partial.equippedArtifacts ?? {}) },
-    unlockedRunes: Array.isArray(partial.unlockedRunes) ? Array.from(new Set([...init.unlockedRunes, ...partial.unlockedRunes])) : init.unlockedRunes,
+    unlockedRunes: resolvedUnlockedRunes,
+    runeRanks: resolvedRuneRanks,
     unlockedSkills: resolvedUnlockedSkills,
     equippedRunes: { ...init.equippedRunes, ...(partial.equippedRunes ?? {}) },
+    activeRunBuffs: resolvedRunBuffs,
     presets: Array.isArray(partial.presets) && partial.presets.length > 0 ? partial.presets : init.presets,
     dailyQuests: migratedDailies,
     achievements: mergedAch,

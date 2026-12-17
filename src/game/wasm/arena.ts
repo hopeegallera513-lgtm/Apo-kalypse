@@ -94,6 +94,7 @@ export const OFF_COL_ENTRY_IDX = 0x23000;
 export const OFF_COL_ENTRY_NEXT = 0x27000;
 export const OFF_COL_META = 0x2b000;
 export const OFF_COL_META_F = 0x2b040;
+export const OFF_COL_PHASEABLE = 0x2b100;
 
 // --- System 3: Combat & Damage Buffers (0x2C000 .. 0x30000) ---
 export const OFF_C_HIT_IDX = 0x2c000;

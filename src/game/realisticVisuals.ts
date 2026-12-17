@@ -673,7 +673,12 @@ export function updateShadowQualityForTier(
   const frustumHalf = tier === 'high' ? 30 : tier === 'medium' ? 24 : 18;
   const radius = tier === 'high' ? 2.6 : tier === 'medium' ? 2.0 : 1.4;
 
-  keyLight.castShadow = useShadows;
+  const shouldCast = useShadows && tier !== 'low';
+  keyLight.castShadow = shouldCast;
+  if (!shouldCast) {
+    return 1;
+  }
+
   if (keyLight.shadow.mapSize.x !== mapSize || keyLight.shadow.mapSize.y !== mapSize) {
     keyLight.shadow.map?.dispose();
     keyLight.shadow.map = null;

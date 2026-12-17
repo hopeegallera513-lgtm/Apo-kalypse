@@ -16,11 +16,14 @@ import {
 } from './FantasyIcons';
 import {
   FOUNTAIN_CATEGORY_META,
+  FOUNTAIN_RUN_BUFFS,
   FOUNTAIN_TIER_LABELS,
   FOUNTAIN_UPGRADES,
   FountainCategory,
+  MAX_ACTIVE_RUN_BUFFS,
   MAX_STATUE_LEVEL,
   PlayZone,
+  RunBuffId,
   STATUE_LEVELS,
   computeFountainBonuses,
   getAllowedBlessingRank,
@@ -33,6 +36,7 @@ import {
   RpgState,
   StatBlock,
   offerStatueShards,
+  purchaseFountainRunBuff,
   recordQuestProgress,
   updateAchievementProgress,
 } from '../game/rpg';
@@ -46,7 +50,7 @@ interface FountainModalProps {
   onClose: () => void;
 }
 
-type FountainMainTab = 'offerings' | 'blessings';
+type FountainMainTab = 'offerings' | 'blessings' | 'runbuffs';
 type BlessingFilter = 'all' | FountainCategory;
 
 const BLESSING_FILTERS: { id: BlessingFilter; label: string }[] = [
@@ -151,6 +155,23 @@ export const FountainModal: React.FC<FountainModalProps> = ({
     onRpgChange(next, true);
   };
 
+  const handleBuyRunBuff = (buffId: RunBuffId) => {
+    const res = purchaseFountainRunBuff(rpg, buffId, activeZone);
+    if (!res.ok) {
+      setFeedback(res.reason);
+      return;
+    }
+    const def = FOUNTAIN_RUN_BUFFS.find((b) => b.id === buffId);
+    setFeedback(
+      res.refreshed
+        ? `Refreshed ${def?.name ?? 'Run Buff'} to 5 Combat Zone waves.`
+        : `Imbued ${def?.name ?? 'Run Buff'} for 5 Combat Zone waves.`
+    );
+    onRpgChange(res.next, true);
+  };
+
+  const activeRunBuffs = rpg.activeRunBuffs ?? [];
+
   const filteredUpgrades =
     blessingFilter === 'all'
       ? FOUNTAIN_UPGRADES
@@ -243,15 +264,16 @@ export const FountainModal: React.FC<FountainModalProps> = ({
             </div>
           </div>
 
-          {/* Clean 2-Tab Switcher */}
+          {/* Clean 3-Tab Switcher */}
           <nav
             aria-label="Fountain Sections"
-            className="mt-[clamp(6px,1.6dvh,10px)] grid grid-cols-2 gap-1 rounded-lg bg-[#d5c8b0]/75 p-0.5"
+            className="mt-[clamp(6px,1.6dvh,10px)] grid grid-cols-3 gap-1 rounded-lg bg-[#d5c8b0]/75 p-0.5"
           >
             {(
               [
                 { id: 'offerings', label: 'Offerings' },
                 { id: 'blessings', label: 'Blessings' },
+                { id: 'runbuffs', label: 'Run Buffs' },
               ] as const
             ).map((t) => {
               const active = mainTab === t.id;
@@ -594,6 +616,102 @@ export const FountainModal: React.FC<FountainModalProps> = ({
               </div>
             </div>
           )}
+
+          {mainTab === 'runbuffs' && (
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-1 border-b border-[#d4c7af] pb-2 text-xs">
+                <div className="font-mono-num font-bold text-violet-700">
+                  Dust {rpg.materials.aetherDust.toLocaleString()}
+                </div>
+                <div className="font-mono-num font-bold text-[#0369a1]">
+                  Active {activeRunBuffs.length}/{MAX_ACTIVE_RUN_BUFFS}
+                </div>
+                <div className="text-[11px] font-semibold text-emerald-700">
+                  Combat Zone Only
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-[#cbbba0] bg-[#e5dac4]/70 px-3 py-2 text-[11px] leading-snug text-[#4c4031]">
+                Imbue temporary draughts with Aether Dust before venturing out. Buffs last{' '}
+                <strong className="font-bold text-[#352c21]">5 Combat Zone waves</strong> and are disabled in 1v1 PvP duels.
+              </div>
+
+              <div className="space-y-[clamp(5px,1.4dvh,8px)]">
+                {FOUNTAIN_RUN_BUFFS.map((def) => {
+                  const meta = FOUNTAIN_CATEGORY_META[def.category];
+                  const activeEntry = activeRunBuffs.find((b) => b.id === def.id);
+                  const slotsFull = !activeEntry && activeRunBuffs.length >= MAX_ACTIVE_RUN_BUFFS;
+                  const canAfford = rpg.materials.aetherDust >= def.costDust;
+                  const canBuy = inLobby && !slotsFull && canAfford;
+
+                  return (
+                    <div
+                      key={def.id}
+                      className={`rounded-lg border p-[clamp(7px,1.8dvh,10px)] ${
+                        activeEntry
+                          ? 'border-[#0891b2] bg-[#faf6ee] shadow-sm'
+                          : 'border-[#d6c9b2] bg-[#f7f2e7]/92'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span style={{ color: meta.accent }}>
+                            {getCategoryIcon(def.category)}
+                          </span>
+                          <span className="font-display truncate text-[clamp(10.5px,2.5dvh,12px)] font-extrabold text-[#352c21]">
+                            {def.name}
+                          </span>
+                        </div>
+                        {activeEntry ? (
+                          <span className="font-mono-num shrink-0 text-[10.5px] font-bold text-[#0891b2]">
+                            Active · {activeEntry.wavesRemaining}w
+                          </span>
+                        ) : (
+                          <span className="font-mono-num shrink-0 text-[10.5px] font-semibold text-[#5c4f3d]">
+                            {def.durationWaves} Waves
+                          </span>
+                        )}
+                      </div>
+
+                      <p className="mt-0.5 text-[clamp(9.5px,2.2dvh,11px)] leading-snug text-[#685946]">
+                        {def.description}
+                      </p>
+
+                      <div className="mt-1 text-[clamp(10px,2.3dvh,11px)] font-bold" style={{ color: meta.accent }}>
+                        {def.effectSummary}
+                      </div>
+
+                      <div className="mt-[clamp(4px,1.2dvh,8px)] flex items-center justify-between gap-2 border-t border-[#e3d8c4] pt-[clamp(4px,1.2dvh,8px)]">
+                        <span
+                          className={`font-mono-num text-[11px] font-bold ${
+                            canAfford ? 'text-violet-700' : 'text-red-600'
+                          }`}
+                        >
+                          {def.costDust} Aether Dust
+                        </span>
+
+                        <button
+                          type="button"
+                          disabled={!canBuy}
+                          onClick={() => handleBuyRunBuff(def.id)}
+                          className="inline-flex min-h-[clamp(30px,7.8dvh,38px)] shrink-0 items-center gap-1 rounded-md px-3 py-1 text-[clamp(10px,2.4dvh,12px)] font-bold whitespace-nowrap text-white shadow-sm transition-transform active:scale-95 disabled:cursor-not-allowed disabled:bg-[#cfc3ad] disabled:text-[#7c6d58]"
+                          style={canBuy ? { backgroundColor: meta.accent } : undefined}
+                        >
+                          <span>
+                            {slotsFull
+                              ? 'Slots Full'
+                              : activeEntry
+                              ? 'Refresh 5w'
+                              : 'Imbue'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Pinned Compact Bottom Offering & Action Bar */}
@@ -656,6 +774,10 @@ export const FountainModal: React.FC<FountainModalProps> = ({
             <div className="flex items-center justify-between gap-2">
               <div className="font-mono-num text-[clamp(10px,2.4dvh,11.5px)] font-semibold text-[#5c4f3d]">
                 <span>EXP {rpg.bankedExp.toLocaleString()}</span>
+                <span className="mx-1.5 text-[#a89a81]" aria-hidden="true">
+                  ·
+                </span>
+                <span className="text-violet-700">Dust {rpg.materials.aetherDust.toLocaleString()}</span>
                 <span className="mx-1.5 text-[#a89a81]" aria-hidden="true">
                   ·
                 </span>

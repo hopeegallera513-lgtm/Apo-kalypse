@@ -349,6 +349,7 @@ export class FxPool {
       pool.push(fresh);
       return fresh;
     }
+    // Recycle oldest active slot without allocating new geometry/materials during combat
     let oldest = pool[0];
     for (let i = 1; i < pool.length; i++) {
       if (pool[i].life < oldest.life) oldest = pool[i];
@@ -857,6 +858,71 @@ export class CombatEntityPools {
     this.templates = templates;
     this.palette = palette;
     this.registry = registry;
+  }
+
+  /**
+   * Prewarms all combat pools during load / zone-switch to eliminate mid-wave allocation stalls.
+   */
+  public prewarm(): void {
+    const counts: Record<ZombieKind, number> = {
+      shambler: 8,
+      stalker: 4,
+      bloat: 3,
+      husk: 2,
+      shrieker: 2,
+      boss: 1,
+    };
+    (Object.keys(counts) as ZombieKind[]).forEach((kind) => {
+      const target = counts[kind];
+      const list = this.zombieFree[kind];
+      while (list.length < target) {
+        const z = createZombieEntity(
+          kind,
+          0,
+          0,
+          this.templates,
+          this.palette,
+          this.registry,
+          'standard'
+        );
+        z.group.visible = false;
+        this.scene.add(z.group);
+        list.push(z);
+      }
+    });
+
+    while (this.projectileFree.length < 24) {
+      const p = createProjectileEntity(
+        0,
+        0,
+        0,
+        0,
+        1,
+        10,
+        10,
+        'arrow',
+        0x38bdf8,
+        this.registry,
+        false
+      );
+      p.group.visible = false;
+      this.scene.add(p.group);
+      this.projectileFree.push(p);
+    }
+
+    while (this.expOrbFree.length < 24) {
+      const o = createExpOrb(0, 0, 10, this.palette, this.registry);
+      o.group.visible = false;
+      this.scene.add(o.group);
+      this.expOrbFree.push(o);
+    }
+
+    while (this.bilePoolFree.length < 4) {
+      const b = createBilePoolHazard(0, 0, 0, 10, this.registry);
+      b.mesh.visible = false;
+      this.scene.add(b.mesh);
+      this.bilePoolFree.push(b);
+    }
   }
 
   public acquireZombie(

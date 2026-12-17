@@ -29,6 +29,7 @@ import { ClassEmblem } from './components/GameEmblems';
 import { ItemArtwork } from './components/ItemArtwork';
 import { TitleSelectionStage } from './components/TitleSelectionStage';
 import { TouchControls } from './components/TouchControls';
+import { FloatingDamageLayer, floatDispatcher } from './components/FloatingDamageLayer';
 import { PlazaOverlay } from './components/multiplayer/PlazaOverlay';
 import { PvPArenaHUD, PvPMatchResultsModal, PvPWagerModal } from './components/pvp/PvPModals';
 import {
@@ -71,7 +72,7 @@ import {
   SIGIL_MAX_COUNT,
   STAMINA_BASE_MAX,
 } from './game/constants';
-import { FOUNTAIN_TIER_LABELS } from './game/fountain';
+import { FOUNTAIN_RUN_BUFF_MAP, FOUNTAIN_TIER_LABELS } from './game/fountain';
 import {
   CLASSES,
   ELEMENTS,
@@ -87,6 +88,7 @@ import {
   allocToastId,
   computeStats,
   getActiveMilestoneTrackViews,
+  getActivePvERunBuffMods,
   getMasteryBonuses,
   isDailyChestClaimed,
   loadSavedProfile,
@@ -95,6 +97,7 @@ import {
   rollKillLoot,
   rollMysteryCache,
   saveProfile,
+  tickRunBuffsOnWaveClear,
   updateAchievementProgress,
 } from './game/rpg';
 import {
@@ -165,6 +168,7 @@ const INITIAL_HUD: HudSnapshot = {
   attackChainTotal: 4,
   attackStepName: '',
   activePerks: [],
+  activeRunBuffs: [],
   fps: 60,
   zoom: DEFAULT_GAMEPLAY_ZOOM,
   isMuted: false,
@@ -193,7 +197,6 @@ function GameViewport() {
 
   const [phase, setPhase] = useState<GamePhase>('title');
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
-  const [floats, setFloats] = useState<FloatTextItem[]>([]);
   const [lootToasts, setLootToasts] = useState<LootToastItem[]>([]);
   const [waveClearNotice, setWaveClearNotice] = useState<WaveRewardGrant | null>(null);
   const [servantClass, setServantClass] = useState<ServantClass>('saber');
@@ -505,31 +508,32 @@ function GameViewport() {
       });
   }, []);
 
-  // Debounced Firestore sync when signed in (skipped on rapid frames / zero-change writes)
+  // Debounced Firestore sync when signed in (skipped on rapid combat frames / zero-change writes)
   useEffect(() => {
     if (!authUser) return;
-    const fingerprint = JSON.stringify({
-      rpg,
-      bestScore,
-      bestWave,
-      currentWave,
-      accessibility,
-      pvpRating,
-      pvpWins,
-      pvpLosses,
-      savedFriendUids,
-      servantClass,
-      element,
-    });
-    if (fingerprint === lastCloudFingerprintRef.current) return;
 
     if (cloudSyncTimerRef.current !== null) {
       clearTimeout(cloudSyncTimerRef.current);
     }
     cloudSyncTimerRef.current = window.setTimeout(() => {
       cloudSyncTimerRef.current = null;
+      const fingerprint = JSON.stringify({
+        rpg: rpgRef.current,
+        bestScore: bestScoreRef.current,
+        bestWave: bestWaveRef.current,
+        currentWave: currentWaveRef.current,
+        accessibility,
+        pvpRating,
+        pvpWins,
+        pvpLosses,
+        savedFriendUids,
+        servantClass,
+        element,
+      });
+      if (fingerprint === lastCloudFingerprintRef.current) return;
+      lastCloudFingerprintRef.current = fingerprint;
       flushCloudSaveNow();
-    }, 1500);
+    }, 2500);
 
     return () => {
       if (cloudSyncTimerRef.current !== null) {
@@ -537,7 +541,21 @@ function GameViewport() {
         cloudSyncTimerRef.current = null;
       }
     };
-  }, [authUser, rpg, bestScore, bestWave, currentWave, accessibility, pvpRating, pvpWins, pvpLosses, savedFriendUids, servantClass, element, flushCloudSaveNow]);
+  }, [
+    authUser,
+    rpg.updatedAtMs,
+    bestScore,
+    bestWave,
+    currentWave,
+    accessibility,
+    pvpRating,
+    pvpWins,
+    pvpLosses,
+    savedFriendUids,
+    servantClass,
+    element,
+    flushCloudSaveNow,
+  ]);
 
   const handleSignInGoogle = useCallback(async () => {
     try {
@@ -802,12 +820,12 @@ function GameViewport() {
     }
   }, [phase, authUser, mpStatus, handleConnectPlaza]);
 
-  // Sync loadout/inventory changes to Plaza server whenever connected
+  // Sync loadout/inventory changes to Plaza server only when loadout actually changes
   useEffect(() => {
     if (mpStatus === 'connected') {
       mpClientRef.current?.sendProfileSync(buildMpProfilePayload());
     }
-  }, [mpStatus, rpg, servantClass, element, buildMpProfilePayload]);
+  }, [mpStatus, servantClass, element, rpg.masteryRank, rpg.weapons, rpg.artifacts, rpg.runeRanks, rpg.fountainRanks, buildMpProfilePayload]);
 
   useEffect(() => {
     return () => {
@@ -1082,8 +1100,30 @@ function GameViewport() {
     const container = mountRef.current;
     if (!container) return;
 
-    const floatTimers = new Set<number>();
     const toastTimers = new Set<number>();
+    const pendingExpRef = { current: 0 };
+    let expFlushTimer: number | null = null;
+
+    const flushPendingExp = () => {
+      if (expFlushTimer !== null) {
+        clearTimeout(expFlushTimer);
+        expFlushTimer = null;
+      }
+      const pending = pendingExpRef.current;
+      if (pending <= 0) return;
+      pendingExpRef.current = 0;
+      setRpg((prev) => {
+        const masteryExpMult = 1 + getMasteryBonuses(prev.masteryRank).expPct;
+        const runBuffExpMult = getActivePvERunBuffMods(prev, 'combat_zone').expMult;
+        const gained = Math.max(1, Math.round(pending * masteryExpMult * runBuffExpMult));
+        return {
+          ...prev,
+          bankedExp: prev.bankedExp + gained,
+          updatedAtMs: Date.now(),
+        };
+      });
+    };
+
     let engine: KidapawanGameEngine | null = null;
     try {
       engine = new KidapawanGameEngine(
@@ -1092,38 +1132,35 @@ function GameViewport() {
           onPhaseChange: (nextPhase) => setPhase(nextPhase),
           onHudUpdate: (nextHud) => setHud(nextHud),
           onFloatText: (item) => {
-            setFloats((prev) => [...prev.filter((f) => f.id !== item.id).slice(-14), item]);
-            const tid = window.setTimeout(() => {
-              floatTimers.delete(tid);
-              setFloats((prev) => prev.filter((f) => f.id !== item.id));
-            }, 720);
-            floatTimers.add(tid);
+            floatDispatcher.emit(item);
           },
           onFatalError: (msg) => setFatalError(msg),
           onContextRestored: () => setFatalError(null),
           onGainExp: (rawAmount) => {
-            setRpg((prev) => {
-              const masteryExpMult = 1 + getMasteryBonuses(prev.masteryRank).expPct;
-              const gained = Math.max(1, Math.round(rawAmount * masteryExpMult));
-              return {
-                ...prev,
-                bankedExp: prev.bankedExp + gained,
-                updatedAtMs: Date.now(),
-              };
-            });
+            pendingExpRef.current += rawAmount;
+            if (expFlushTimer === null) {
+              expFlushTimer = window.setTimeout(() => {
+                expFlushTimer = null;
+                flushPendingExp();
+              }, 750);
+            }
           },
           onWaveClear: (reward) => {
             if (!reward.granted) return;
-            setWaveClearNotice(reward);
+            const curExpMult = getActivePvERunBuffMods(rpgRef.current, 'combat_zone').expMult;
+            const displayBonusExp = Math.round(reward.bonusExp * curExpMult);
+            setWaveClearNotice({ ...reward, bonusExp: displayBonusExp });
             setBestWave((cur) => Math.max(cur, reward.wave));
             setCurrentWave((cur) => Math.max(cur, reward.wave + 1));
             if (!activeBountyRef.current?.completed) {
               setCommissionStreak(0);
             }
             setRpg((prev) => {
+              const expMult = getActivePvERunBuffMods(prev, 'combat_zone').expMult;
+              const bonusExp = Math.round(reward.bonusExp * expMult);
               let next: RpgState = {
                 ...prev,
-                bankedExp: prev.bankedExp + reward.bonusExp,
+                bankedExp: prev.bankedExp + bonusExp,
                 apoShards: prev.apoShards + reward.apoShards,
                 radiantShards: prev.radiantShards + reward.radiantShards,
                 currentWave: Math.max(prev.currentWave, reward.wave + 1),
@@ -1138,6 +1175,7 @@ function GameViewport() {
               next = addMasteryXp(next, 25 + reward.wave * 8);
               next = recordQuestProgress(next, 'waves', 1);
               next = updateAchievementProgress(next, 'highestWave', reward.wave, true);
+              next = tickRunBuffsOnWaveClear(next);
               return next;
             });
           },
@@ -1167,6 +1205,7 @@ function GameViewport() {
             }
           },
           onOpenFountain: () => {
+            flushPendingExp();
             setMenu(null);
             setBountyOpen(false);
             setFountainOpen(true);
@@ -1232,7 +1271,13 @@ function GameViewport() {
               }));
             }
             setRpg((prev) => {
-              const { next: afterLoot, toast } = rollKillLoot(prev, Boolean(info?.isBoss), Boolean(info?.isElite));
+              const { next: afterLoot, toast } = rollKillLoot(
+                prev,
+                Boolean(info?.isBoss),
+                Boolean(info?.isElite),
+                Math.random,
+                'combat_zone'
+              );
               if (toast) {
                 setLootToasts((cur) => [...cur.filter((x) => x.id !== toast.id).slice(-3), toast]);
                 const tId = window.setTimeout(() => {
@@ -1320,8 +1365,10 @@ function GameViewport() {
     }
 
     return () => {
-      floatTimers.forEach((tid) => clearTimeout(tid));
-      floatTimers.clear();
+      if (expFlushTimer !== null) {
+        clearTimeout(expFlushTimer);
+        flushPendingExp();
+      }
       toastTimers.forEach((tid) => clearTimeout(tid));
       toastTimers.clear();
       engine?.dispose();
@@ -1330,7 +1377,10 @@ function GameViewport() {
   }, [engineConfig.attempt, engineConfig.safeMode]);
 
   const activeLoadout = useMemo<Loadout>(() => ({ servantClass, element }), [servantClass, element]);
-  const stats = useMemo(() => computeStats(rpg, activeLoadout), [rpg, activeLoadout]);
+  const stats = useMemo(
+    () => computeStats(rpg, activeLoadout, hud.activeZone),
+    [rpg, activeLoadout, hud.activeZone]
+  );
 
   // Keep engine synced with loadout, stats, Fountain bonuses, Runes, saved EXP/Shards, and Bounties
   useEffect(() => {
@@ -1340,9 +1390,19 @@ function GameViewport() {
 
   useEffect(() => {
     engineRef.current?.setFountainRanks(rpg.fountainRanks, false, rpg.fountainStatueLevel);
-    engineRef.current?.setEquippedRunes(rpg.equippedRunes);
+    engineRef.current?.setEquippedRunes(rpg.equippedRunes, rpg.runeRanks);
+    engineRef.current?.setActiveRunBuffs(rpg.activeRunBuffs ?? []);
     engineRef.current?.setSavedResources(rpg.bankedExp, rpg.apoShards, rpg.radiantShards);
-  }, [rpg.fountainRanks, rpg.fountainStatueLevel, rpg.equippedRunes, rpg.bankedExp, rpg.apoShards, rpg.radiantShards]);
+  }, [
+    rpg.fountainRanks,
+    rpg.fountainStatueLevel,
+    rpg.equippedRunes,
+    rpg.runeRanks,
+    rpg.activeRunBuffs,
+    rpg.bankedExp,
+    rpg.apoShards,
+    rpg.radiantShards,
+  ]);
 
   useEffect(() => {
     engineRef.current?.setBountyAndEvent(activeBounty, activeWorldEvent);
@@ -1381,7 +1441,8 @@ function GameViewport() {
   const startWithLoadout = () => {
     engineRef.current?.setStats(stats);
     engineRef.current?.setFountainRanks(rpg.fountainRanks, false, rpg.fountainStatueLevel);
-    engineRef.current?.setEquippedRunes(rpg.equippedRunes);
+    engineRef.current?.setEquippedRunes(rpg.equippedRunes, rpg.runeRanks);
+    engineRef.current?.setActiveRunBuffs(rpg.activeRunBuffs ?? []);
     engineRef.current?.setSavedResources(rpg.bankedExp, rpg.apoShards, rpg.radiantShards);
     engineRef.current?.setSavedWave(currentWave);
     engineRef.current?.setAccessibility(accessibility);
@@ -1538,7 +1599,8 @@ function GameViewport() {
     engineRef.current?.setMusicVolume(
       restored.audioSettings.isMusicMuted ? 0 : restored.audioSettings.musicVolume
     );
-    engineRef.current?.setEquippedRunes(restored.rpg.equippedRunes);
+    engineRef.current?.setEquippedRunes(restored.rpg.equippedRunes, restored.rpg.runeRanks);
+    engineRef.current?.setActiveRunBuffs(restored.rpg.activeRunBuffs ?? []);
     engineRef.current?.setSavedResources(
       restored.rpg.bankedExp,
       restored.rpg.apoShards,
@@ -1734,24 +1796,8 @@ function GameViewport() {
         </div>
       )}
 
-      {/* Floating Damage & Kill Indicators */}
-      <div className="pointer-events-none fixed inset-0 z-15 overflow-hidden">
-        {floats.map((item) => (
-          <div
-            key={item.id}
-            className="animate-float-txt font-display absolute font-extrabold tracking-tight"
-            style={{
-              left: `${item.x}px`,
-              top: `${item.y}px`,
-              color: item.color,
-              fontSize: `${Math.round(15 * (item.scale ?? 1))}px`,
-              textShadow: '0 2px 6px rgba(12, 10, 9, 0.92)',
-            }}
-          >
-            {item.text}
-          </div>
-        ))}
-      </div>
+      {/* Floating Damage & Kill Indicators (Isolated sub-component) */}
+      <FloatingDamageLayer />
 
       {/* Rare / Event Loot Toast Stack (constrained to right HUD band so it never overlaps center Boss Bar) */}
       {lootToasts.length > 0 && (
@@ -1962,6 +2008,25 @@ function GameViewport() {
                   </>
                 )}
               </div>
+
+              {hud.activeZone === 'combat_zone' && hud.activeRunBuffs.length > 0 && (
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                  {hud.activeRunBuffs.map((buff) => {
+                    const def = FOUNTAIN_RUN_BUFF_MAP[buff.id];
+                    if (!def) return null;
+                    return (
+                      <div
+                        key={buff.id}
+                        className="inline-flex items-center gap-1 rounded-md border border-violet-400/45 bg-stone-950/65 px-2 py-0.5 text-[10px] font-semibold text-violet-100 shadow-sm backdrop-blur-sm"
+                        title={`${def.name}: ${def.effectSummary}`}
+                      >
+                        <span className="truncate max-w-[130px]">{def.name.replace(/ (Draught|Tonic|Ward)$/, '')}</span>
+                        <span className="font-mono-num text-cyan-300">{buff.wavesRemaining}w</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Top-Right Consolidated 3-Target Utility Bar + Live Style Meter (24% width band) */}

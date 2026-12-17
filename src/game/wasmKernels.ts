@@ -104,6 +104,7 @@ import {
   OFF_COL_HALF_W,
   OFF_COL_META,
   OFF_COL_META_F,
+  OFF_COL_PHASEABLE,
   OFF_COL_ROTATED,
   OFF_COL_SIN_Y,
   OFF_COL_VISIT_STAMP,
@@ -292,7 +293,7 @@ function buildComputeWasmBytes(): Uint8Array<ArrayBuffer> {
     [[I32], [I32]], // 8: xorshiftStep
     [[I32, F32, F32, F32, I32, I32, I32, I32], [I32]], // 9: stepMonsterAI
     [[F32, F32, F32], [I32]], // 10: isInsidePlaza
-    [[F32, F32, F32, I32], []], // 11: resolveCircleCollision
+    [[F32, F32, F32, I32, I32], []], // 11: resolveCircleCollision
     [[I32, I32], []], // 12: resolveZombiesCollisionBatch
     [[I32, F32, F32, F32, F32, F32, I32], []], // 13: computeClassDamageMult
     [[F32, F32, F32, F32, F32, I32, F32, F32, F32, I32], [I32]], // 14: computeDamageAndStagger
@@ -956,6 +957,7 @@ export interface WasmComputeKernels {
   readonly colAabbHx: Float32Array;
   readonly colAabbHz: Float32Array;
   readonly colRotated: Int32Array;
+  readonly colPhaseable: Int32Array;
   readonly colMetaF: Float32Array;
   // System 3: Combat & Damage Buffers
   readonly cHitIdx: Int32Array;
@@ -1044,7 +1046,13 @@ export interface WasmComputeKernels {
     cols: number,
     rows: number
   ): void;
-  resolveCircleCollision(x: number, z: number, radius: number, blockPlaza: number): void;
+  resolveCircleCollision(
+    x: number,
+    z: number,
+    radius: number,
+    blockPlaza: number,
+    ignorePhaseable?: number
+  ): void;
   resolveZombiesCollisionBatch(count: number, blockPlaza: number): void;
   computeClassDamageMult(
     classId: number,
@@ -1225,6 +1233,7 @@ function createComputeKernels(): WasmComputeKernels {
   const colAabbHx = new Float32Array(buffer, OFF_COL_AABB_HX, MAX_WASM_COLLIDERS);
   const colAabbHz = new Float32Array(buffer, OFF_COL_AABB_HZ, MAX_WASM_COLLIDERS);
   const colRotated = new Int32Array(buffer, OFF_COL_ROTATED, MAX_WASM_COLLIDERS);
+  const colPhaseable = new Int32Array(buffer, OFF_COL_PHASEABLE, MAX_WASM_COLLIDERS);
   const colVisitStamp = new Int32Array(buffer, OFF_COL_VISIT_STAMP, MAX_WASM_COLLIDERS);
   const colCellHead = new Int32Array(buffer, OFF_COL_CELL_HEAD, MAX_WASM_COL_CELLS);
   const colEntryIdx = new Int32Array(buffer, OFF_COL_ENTRY_IDX, MAX_WASM_COL_ENTRIES);
@@ -1339,6 +1348,7 @@ function createComputeKernels(): WasmComputeKernels {
     colAabbHx,
     colAabbHz,
     colRotated,
+    colPhaseable,
     colMetaF,
     cHitIdx,
     cHitDirX,
@@ -1428,12 +1438,23 @@ function createComputeKernels(): WasmComputeKernels {
         cols: number,
         rows: number
       ) => void,
-      resolveCircleCollision: wasmExports.resolveCircleCollision as (
+      resolveCircleCollision: (
         x: number,
         z: number,
         radius: number,
-        blockPlaza: number
-      ) => void,
+        blockPlaza: number,
+        ignorePhaseable = 0
+      ) => {
+        (
+          wasmExports.resolveCircleCollision as (
+            x: number,
+            z: number,
+            radius: number,
+            blockPlaza: number,
+            ignorePhaseable: number
+          ) => void
+        )(x, z, radius, blockPlaza, ignorePhaseable ? 1 : 0);
+      },
       resolveZombiesCollisionBatch: wasmExports.resolveZombiesCollisionBatch as (
         count: number,
         blockPlaza: number
@@ -1549,6 +1570,7 @@ function createComputeKernels(): WasmComputeKernels {
     colAabbHx,
     colAabbHz,
     colRotated,
+    colPhaseable,
     colVisitStamp,
     colCellHead,
     colEntryIdx,
@@ -1870,8 +1892,15 @@ function createComputeKernels(): WasmComputeKernels {
     rebuildColliderGrid(count, cellSize, minX, minZ, cols, rows): void {
       rebuildColliderGridFallback(colFallbackViews, count, cellSize, minX, minZ, cols, rows);
     },
-    resolveCircleCollision(x, z, radius, blockPlaza): void {
-      resolveCircleCollisionFallback(colFallbackViews, x, z, radius, blockPlaza);
+    resolveCircleCollision(x, z, radius, blockPlaza, ignorePhaseable = 0): void {
+      resolveCircleCollisionFallback(
+        colFallbackViews,
+        x,
+        z,
+        radius,
+        blockPlaza,
+        ignorePhaseable ? 1 : 0
+      );
     },
     resolveZombiesCollisionBatch(count, blockPlaza): void {
       resolveZombiesCollisionBatchFallback(colFallbackViews, count, blockPlaza);
@@ -1940,7 +1969,7 @@ function createComputeKernels(): WasmComputeKernels {
     pickStreetSpawnPos(segCount, totalWeight, playerX, playerZ, minDist, rngSeed): number {
       return pickStreetSpawnPosFallback(
         wgFallbackViews,
-        (x, z, r, bp) => resolveCircleCollisionFallback(colFallbackViews, x, z, r, bp),
+        (x, z, r, bp, ip = 0) => resolveCircleCollisionFallback(colFallbackViews, x, z, r, bp, ip),
         isInsidePlazaFallback,
         segCount,
         totalWeight,

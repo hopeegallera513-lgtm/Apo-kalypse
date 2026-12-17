@@ -76,7 +76,7 @@ export function createBeveledBox(
   height: number,
   depth: number,
   bevel = 0.055,
-  segments = 2,
+  segments = 1,
   colorHex: number | null = null,
   jitter = 0.025,
   registry?: ResourceRegistry
@@ -121,7 +121,7 @@ export function createBeveledPlinth(
   bottomRadius: number,
   topRadius: number,
   height: number,
-  radialSegments = 8,
+  radialSegments = 6,
   tiers = 2,
   colorHex = 0xead8bc,
   registry?: ResourceRegistry
@@ -183,7 +183,7 @@ export function createOctagonalTieredRim(
     bevelEnabled: true,
     bevelThickness: b,
     bevelSize: b,
-    bevelSegments: 2,
+    bevelSegments: 1,
     curveSegments: 1,
   });
   geo.rotateX(-Math.PI / 2);
@@ -266,17 +266,17 @@ export function createLayeredCanopyGeometry(
 
   for (let i = 0; i < specs.length; i++) {
     const [lx, ly, lz, lr, yScale] = specs[i];
-    const sphere = new THREE.IcosahedronGeometry(lr, 2);
+    const sphere = new THREE.IcosahedronGeometry(lr, 1);
     sphere.scale(1, yScale, 1);
     sphere.translate(lx, ly, lz);
-    sphere.computeVertexNormals();
     lobes.push(normalizeForMerge(sphere));
   }
 
-  const merged = mergeGeometries(lobes, false) ?? normalizeForMerge(new THREE.SphereGeometry(baseRadius, 14, 10));
+  const merged = mergeGeometries(lobes, false) ?? normalizeForMerge(new THREE.SphereGeometry(baseRadius, 9, 6));
   for (let i = 0; i < lobes.length; i++) {
     lobes[i].dispose();
   }
+  merged.computeVertexNormals();
 
   merged.computeBoundingBox();
   const bb = merged.boundingBox;
@@ -315,7 +315,7 @@ export function createGrassTuftGeometry(
   registry?: ResourceRegistry
 ): THREE.BufferGeometry {
   const count = Math.max(2, Math.min(5, Math.floor(bladeCount)));
-  const segs = 4;
+  const segs = 2;
   const pos: number[] = [];
   const uv: number[] = [];
   const col: number[] = [];

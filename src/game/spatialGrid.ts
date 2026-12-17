@@ -147,6 +147,7 @@ interface PreparedCollider {
   halfW: number;
   halfD: number;
   rotated: boolean;
+  phaseable: boolean;
   cosY: number;
   sinY: number;
   aabbHalfX: number;
@@ -204,6 +205,7 @@ export class StaticColliderGrid {
         halfW: raw.halfW,
         halfD: raw.halfD,
         rotated,
+        phaseable: Boolean(raw.phaseable),
         cosY,
         sinY,
         aabbHalfX,
@@ -253,6 +255,7 @@ export class StaticColliderGrid {
       colAabbHx,
       colAabbHz,
       colRotated,
+      colPhaseable,
     } = wasmKernels;
     for (let i = 0; i < n; i++) {
       const box = this.colliders[i];
@@ -265,6 +268,7 @@ export class StaticColliderGrid {
       colAabbHx[i] = box.aabbHalfX;
       colAabbHz[i] = box.aabbHalfZ;
       colRotated[i] = box.rotated ? 1 : 0;
+      colPhaseable[i] = box.phaseable ? 1 : 0;
     }
     wasmKernels.rebuildColliderGrid(n, this.cellSize, this.minX, this.minZ, this.cols, this.rows);
   }

@@ -36,6 +36,7 @@ class OfflineSaveManager {
   private latestState: OfflineSaveState | null = null;
   private latestRecoveryString = '';
   private listeners = new Set<RecoveryListener>();
+  private syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private writeQueue: Promise<void> = Promise.resolve();
   private lifecycleCleanup: (() => void) | null = null;
@@ -142,14 +143,21 @@ class OfflineSaveManager {
   }
 
   /**
-   * Schedules an offline dual-write auto-save. Synchronously writes localStorage
-   * immediately for crash safety, then debounces IndexedDB + AES-GCM recovery string
-   * regeneration so rapid combat drops stay smooth at 60 FPS.
+   * Schedules an offline dual-write auto-save. Debounces localStorage writes and
+   * IndexedDB + AES-GCM recovery string regeneration so rapid combat drops stay smooth at 60 FPS.
    */
-  public scheduleAutoSave(state: OfflineSaveState, debounceMs = 250): void {
+  public scheduleAutoSave(state: OfflineSaveState, debounceMs = 1200): void {
     const stamped = this.stampState(state);
     this.latestState = stamped;
-    writeLocalStorageSync(stamped);
+
+    if (!this.syncDebounceTimer) {
+      this.syncDebounceTimer = setTimeout(() => {
+        this.syncDebounceTimer = null;
+        if (this.latestState) {
+          writeLocalStorageSync(this.latestState);
+        }
+      }, 600);
+    }
 
     if (this.debounceTimer) {
       clearTimeout(this.debounceTimer);
@@ -165,6 +173,10 @@ class OfflineSaveManager {
    * `APO1-...` recovery string in the background.
    */
   public async saveNow(state: OfflineSaveState): Promise<string> {
+    if (this.syncDebounceTimer) {
+      clearTimeout(this.syncDebounceTimer);
+      this.syncDebounceTimer = null;
+    }
     if (this.debounceTimer) {
       clearTimeout(this.debounceTimer);
       this.debounceTimer = null;

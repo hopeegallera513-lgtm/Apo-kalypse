@@ -101,14 +101,14 @@ export function buildGenerateWaveRosterBody(): { locals: Array<[number, number]>
     ...ic(OFF_WG_WAVE_MULT),
     ...fc(1.0), OP.lGet, 15, ...fc(1.0), OP.fSub, ...fc(0.22), OP.fMul, OP.fAdd,
     OP.lGet, 16, ...fc(0.14), OP.fMul, OP.fAdd,
-    ...fc(ENEMY_DIFFICULTY_MULT * 2.0), OP.fMul,
+    ...fc(ENEMY_DIFFICULTY_MULT * 4.0), OP.fMul,
     ...memOp(OP.fStore, 0)
   );
   p(
     ...ic(OFF_WG_WAVE_MULT + 4),
     ...fc(1.0), OP.lGet, 15, ...fc(1.0), OP.fSub, ...fc(0.12), OP.fMul, OP.fAdd,
     OP.lGet, 16, ...fc(0.06), OP.fMul, OP.fAdd,
-    ...fc(ENEMY_DIFFICULTY_MULT), OP.fMul,
+    ...fc(ENEMY_DIFFICULTY_MULT * 2.0), OP.fMul,
     ...memOp(OP.fStore, 0)
   );
   p(...fc(1.06), OP.lGet, 17, ...fc(0.028), OP.fMul, OP.fAdd, ...fc(1.46), OP.fMin, OP.lSet, 18);
@@ -473,7 +473,7 @@ export function buildPickStreetSpawnPosBody(
   p(OP.lGet, 8, OP.iEqz, OP.if, VOID);
   p(OP.lGet, 24, OP.lSet, 12, OP.lGet, 25, OP.lSet, 13);
   p(OP.else);
-  p(OP.lGet, 24, OP.lGet, 25, ...fc(1.35), ...ic(1), OP.call, fnResolveCircle);
+  p(OP.lGet, 24, OP.lGet, 25, ...fc(1.35), ...ic(1), ...ic(0), OP.call, fnResolveCircle);
   p(...ic(OFF_COL_META_F + 12), ...memOp(OP.fLoad, 0), OP.lSet, 26);
   p(...ic(OFF_COL_META_F + 16), ...memOp(OP.fLoad, 0), OP.lSet, 27);
   p(OP.lGet, 26, OP.lGet, 27, ...fc(2.0), OP.call, fnIsInsidePlaza, OP.iEqz, OP.if, VOID);
@@ -530,8 +530,8 @@ export function generateWaveRosterFallback(v: WorldgenArenaViews, waveNum: numbe
   const tierLabelId = w >= 16 ? 4 : w >= 11 ? 3 : w >= 7 ? 2 : w >= 4 ? 1 : 0;
   const hasElite = w >= 11 ? 1 : 0;
 
-  v.wgWaveMult[0] = (1 + (w - 1) * 0.22 + Math.max(0, w - 10) * 0.14) * ENEMY_DIFFICULTY_MULT * 2.0;
-  v.wgWaveMult[1] = (1 + (w - 1) * 0.12 + Math.max(0, w - 10) * 0.06) * ENEMY_DIFFICULTY_MULT;
+  v.wgWaveMult[0] = (1 + (w - 1) * 0.22 + Math.max(0, w - 10) * 0.14) * ENEMY_DIFFICULTY_MULT * 4.0;
+  v.wgWaveMult[1] = (1 + (w - 1) * 0.12 + Math.max(0, w - 10) * 0.06) * ENEMY_DIFFICULTY_MULT * 2.0;
   v.wgWaveMult[2] = Math.min(1.46, 1.06 + Math.max(0, w - 3) * 0.028);
   v.wgWaveMult[3] = (1 + Math.max(0, w - 3) * 0.12) * ENEMY_DIFFICULTY_MULT;
 
@@ -687,7 +687,7 @@ export function generateAmbientPointsFallback(
 
 export function pickStreetSpawnPosFallback(
   v: WorldgenArenaViews,
-  resolveCircle: (x: number, z: number, r: number, blockPlaza: number) => void,
+  resolveCircle: (x: number, z: number, r: number, blockPlaza: number, ignorePhaseable?: number) => void,
   isInsidePlaza: (x: number, z: number, pad: number) => number,
   segCount: number,
   totalWeight: number,
@@ -731,7 +731,7 @@ export function pickStreetSpawnPosFallback(
     const cz = Math.min(WORLD_MAX_Z_PAD, Math.max(WORLD_MIN_Z_PAD, z1 + dz * t + (dx / len) * lat));
 
     if (attempt === 0) { bestX = cx; bestZ = cz; continue; }
-    resolveCircle(cx, cz, 1.35, 1);
+    resolveCircle(cx, cz, 1.35, 1, 0);
     const rx = v.colMetaF[3], rz = v.colMetaF[4];
     if (isInsidePlaza(rx, rz, 2.0) !== 0) continue;
     const distP = Math.hypot(rx - playerX, rz - playerZ);

@@ -486,13 +486,13 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
     uSelfIllum: { value: 0.0 },
   };
 
-  // Smooth hand-painted clay / timber / decorative surface
+  // Faceted rough-edge clay / timber / decorative surface
   const matte = applyAtmosphereGrading(
     registry.trackMat(
       new THREE.MeshStandardMaterial({
         vertexColors: true,
         map: textures.plasterWall,
-        flatShading: false,
+        flatShading: true,
         roughness: 0.80,
         metalness: 0.02,
       })
@@ -507,7 +507,7 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
       new THREE.MeshStandardMaterial({
         vertexColors: true,
         map: textures.clothWeave,
-        flatShading: false,
+        flatShading: true,
         roughness: 0.90,
         metalness: 0.0,
       })
@@ -522,7 +522,7 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
       new THREE.MeshStandardMaterial({
         vertexColors: true,
         map: textures.plasterWall,
-        flatShading: false,
+        flatShading: true,
         roughness: 0.86,
         metalness: 0.02,
       })
@@ -537,7 +537,7 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
       new THREE.MeshStandardMaterial({
         vertexColors: true,
         map: textures.grass,
-        flatShading: false,
+        flatShading: true,
         roughness: 0.92,
         metalness: 0.0,
       })
@@ -552,7 +552,7 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
       new THREE.MeshStandardMaterial({
         vertexColors: true,
         map: textures.roofShingle,
-        flatShading: false,
+        flatShading: true,
         roughness: 0.78,
         metalness: 0.04,
       })
@@ -567,7 +567,7 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
       new THREE.MeshStandardMaterial({
         vertexColors: true,
         map: textures.woodGrain,
-        flatShading: false,
+        flatShading: true,
         roughness: 0.84,
         metalness: 0.02,
       })
@@ -582,7 +582,7 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
       new THREE.MeshStandardMaterial({
         vertexColors: true,
         map: textures.roadStone,
-        flatShading: false,
+        flatShading: true,
         roughness: 0.88,
         metalness: 0.02,
       })
@@ -591,13 +591,13 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
     { worldPaintScale: 0.06, sunBounce: 0.035 }
   );
 
-  // Lush plump painted leaf-cluster canopies & hedges
+  // Faceted painted leaf-cluster canopies & hedges
   const foliage = applyAtmosphereGrading(
     registry.trackMat(
       new THREE.MeshStandardMaterial({
         vertexColors: true,
         map: textures.foliageLeaf,
-        flatShading: false,
+        flatShading: true,
         roughness: 0.84,
         metalness: 0.0,
       })
@@ -612,7 +612,7 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
       new THREE.MeshStandardMaterial({
         vertexColors: true,
         map: textures.foliageLeaf,
-        flatShading: false,
+        flatShading: true,
         roughness: 0.78,
         metalness: 0.0,
       })
@@ -626,7 +626,7 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
     registry.trackMat(
       new THREE.MeshStandardMaterial({
         vertexColors: true,
-        flatShading: false,
+        flatShading: true,
         roughness: 0.42,
         metalness: 0.48,
       })
@@ -730,13 +730,13 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
     { keyId: 'lancer-armor', armorSpec: 0.11, rimWeight: 0.13, saturationBoost: 1.08 }
   );
 
-  // Smooth Stylized Painterly Enemy Materials (zero flat-shaded low-poly chunks!)
+  // Faceted rough-edge enemy materials
   const zombieFlesh = applyCharacterShading(
     registry.trackMat(
       new THREE.MeshStandardMaterial({
         vertexColors: true,
         map: textures.plasterWall,
-        flatShading: false,
+        flatShading: true,
         roughness: 0.82,
         metalness: 0.0,
         envMapIntensity: 0.55,
@@ -751,7 +751,7 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
       new THREE.MeshStandardMaterial({
         vertexColors: true,
         map: textures.clothWeave,
-        flatShading: false,
+        flatShading: true,
         roughness: 0.92,
         metalness: 0.0,
         envMapIntensity: 0.45,
@@ -766,7 +766,7 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
       new THREE.MeshStandardMaterial({
         vertexColors: true,
         map: textures.plasterWall,
-        flatShading: false,
+        flatShading: true,
         roughness: 0.64,
         metalness: 0.08,
         envMapIntensity: 0.65,
@@ -780,7 +780,7 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
   const water = registry.trackMat(
     new THREE.MeshStandardMaterial({
       vertexColors: true,
-      flatShading: false,
+      flatShading: true,
       roughness: 0.16,
       metalness: 0.12,
       emissive: new THREE.Color(0x2ea7b8),
@@ -792,7 +792,7 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
   const lanternGlow = registry.trackMat(
     new THREE.MeshStandardMaterial({
       vertexColors: true,
-      flatShading: false,
+      flatShading: true,
       roughness: 0.3,
       metalness: 0.02,
       emissive: new THREE.Color(0xfbbf24),
@@ -804,7 +804,7 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
   const windowGlow = registry.trackMat(
     new THREE.MeshStandardMaterial({
       vertexColors: true,
-      flatShading: false,
+      flatShading: true,
       roughness: 0.22,
       metalness: 0.08,
       emissive: new THREE.Color(0xfde68a),
@@ -827,7 +827,7 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
     registry.trackMat(
       new THREE.MeshStandardMaterial({
         vertexColors: true,
-        flatShading: false,
+        flatShading: true,
         roughness: 0.86,
         metalness: 0.0,
         polygonOffset: true,
@@ -844,7 +844,7 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
       color: 0xffffff,
       emissive: new THREE.Color(0xfef08a),
       emissiveIntensity: 0.9,
-      flatShading: false,
+      flatShading: true,
       roughness: 0.45,
       metalness: 0.05,
     })

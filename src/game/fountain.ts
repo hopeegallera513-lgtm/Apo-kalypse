@@ -951,3 +951,68 @@ export function offerFountainShards(input: FountainOfferInput): FountainOfferRes
     rewardMasteryXp,
   };
 }
+
+// ---- PvE-Only Fountain Run Buffs (Aether Dust Sink) ----
+export type RunBuffId = 'ember_surge' | 'aegis_ward' | 'zephyr_cadence' | 'fortunes_dew';
+
+export interface ActiveRunBuff {
+  id: RunBuffId;
+  wavesRemaining: number;
+}
+
+export interface RunBuffDef {
+  id: RunBuffId;
+  name: string;
+  effectSummary: string;
+  description: string;
+  costDust: number;
+  durationWaves: number;
+  category: FountainCategory;
+}
+
+export const MAX_ACTIVE_RUN_BUFFS = 2;
+export const RUN_BUFF_DURATION_WAVES = 5;
+
+export const FOUNTAIN_RUN_BUFFS: RunBuffDef[] = [
+  {
+    id: 'ember_surge',
+    name: 'Ember Surge Draught',
+    effectSummary: '+12% Skill & Burst DMG',
+    description: 'Channels spring embers into your Servant arts inside the Combat Zone.',
+    costDust: 35,
+    durationWaves: RUN_BUFF_DURATION_WAVES,
+    category: 'offense',
+  },
+  {
+    id: 'aegis_ward',
+    name: 'Aegis Spring Ward',
+    effectSummary: '+15% Max HP & +10% DEF',
+    description: 'Fortifies vitality and armor plating against infected surges in the streets.',
+    costDust: 30,
+    durationWaves: RUN_BUFF_DURATION_WAVES,
+    category: 'defense',
+  },
+  {
+    id: 'zephyr_cadence',
+    name: 'Zephyr Cadence Tonic',
+    effectSummary: '+10% Energy Recharge & +8% Move Speed',
+    description: 'Quickens footwork and Noble Phantasm energy flow across Combat Zone waves.',
+    costDust: 35,
+    durationWaves: RUN_BUFF_DURATION_WAVES,
+    category: 'survival',
+  },
+  {
+    id: 'fortunes_dew',
+    name: "Fortune's Dew",
+    effectSummary: '+25% EXP & +20% Aether Dust Drops',
+    description: 'Blesses field spoils for richer EXP orbs, wave bonuses, and Aether Dust drops.',
+    costDust: 45,
+    durationWaves: RUN_BUFF_DURATION_WAVES,
+    category: 'special',
+  },
+];
+
+export const FOUNTAIN_RUN_BUFF_MAP: Record<RunBuffId, RunBuffDef> = Object.fromEntries(
+  FOUNTAIN_RUN_BUFFS.map((b) => [b.id, b])
+) as Record<RunBuffId, RunBuffDef>;
+

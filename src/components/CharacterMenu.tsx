@@ -30,6 +30,7 @@ import {
   BuildPreset,
   Item,
   MATERIAL_INFO,
+  MAX_RUNE_RANK,
   RpgState,
   RuneSocket,
   SKILL_RUNES,
@@ -44,11 +45,16 @@ import {
   autoEquipBest,
   awakenWeapon,
   bulkSalvageByRarity,
+  empowerRune,
   equipItem,
   equippedItems,
   fmtStat,
+  getDustReforgeCost,
+  getRuneEmpowerCost,
+  getRuneRank,
   isEquipped,
   itemLevelCost,
+  itemLevelExpCost,
   itemMaxLevel,
   levelUpItem,
   reforgeArtifact,
@@ -484,6 +490,11 @@ export const CharacterMenu: React.FC<Props> = ({
                         <span className="max-w-[78px] truncate rounded-full bg-[#ede4d2]/90 px-1.5 py-0.2 text-[9px] sm:text-[10px] font-bold text-[#352c21] shadow-sm">
                           {eqArt ? eqArt.name : shortLabel}
                         </span>
+                        {eqArt && (
+                          <span className="rounded-full bg-[#ede4d2]/90 px-1 py-0 text-[8px] sm:text-[8.5px] leading-tight tracking-tight text-amber-600 shadow-sm">
+                            {stars(eqArt.rarity)}
+                          </span>
+                        )}
                       </button>
                     );
                   })}
@@ -679,6 +690,14 @@ export const CharacterMenu: React.FC<Props> = ({
                               <div className="min-w-0">
                                 <div className="text-[9px] text-[#75654f]">{SLOT_LABEL[slot]}</div>
                                 <div className="truncate font-semibold text-[#352c21]">{a ? a.name : 'Empty'}</div>
+                                {a && (
+                                  <div className="truncate text-[9.5px] text-amber-700">
+                                    {stars(a.rarity)}{' '}
+                                    <span className="text-[#6b5c48]">
+                                      {ARTIFACT_SETS[a.setId]?.name ?? a.setId}
+                                    </span>
+                                  </div>
+                                )}
                               </div>
                             </div>
                             <span className="font-mono-num shrink-0 font-bold text-[#5c4f3d]">
@@ -910,7 +929,7 @@ export const CharacterMenu: React.FC<Props> = ({
                             <span>Back</span>
                           </button>
                           <span className="font-mono-num text-[10px] sm:text-[11px] font-bold text-[#0369a1]">
-                            Ore {rpg.materials.ore} · Shard {rpg.materials.awakeningShard}
+                            EXP {rpg.bankedExp.toLocaleString()} · Ore {rpg.materials.ore} · Shard {rpg.materials.awakeningShard}
                           </span>
                         </div>
 
@@ -927,7 +946,7 @@ export const CharacterMenu: React.FC<Props> = ({
                               {activeWeapon.name}
                             </div>
                             <div className="text-[10px] sm:text-[11px] font-semibold text-amber-700">
-                              Lv.{activeWeapon.level}/{itemMaxLevel(activeWeapon)} · R{activeWeapon.awakeningRank ?? 1}
+                              {stars(activeWeapon.rarity)} Lv.{activeWeapon.level}/{itemMaxLevel(activeWeapon)} · R{activeWeapon.awakeningRank ?? 1}
                             </div>
                           </div>
                         </div>
@@ -945,39 +964,50 @@ export const CharacterMenu: React.FC<Props> = ({
                             <PadlockLockedIcon className="h-3 w-3" />
                             <span>LOCKED IN ACTIVE 1V1 PVP WAGER</span>
                           </div>
-                        ) : (
-                          <div className="flex flex-col gap-1.5">
-                            {!isEquipped(rpg, activeWeapon.id) && (
+                        ) : (() => {
+                          const oreCost = itemLevelCost(activeWeapon);
+                          const expCost = itemLevelExpCost(activeWeapon);
+                          const isMaxed = activeWeapon.level >= itemMaxLevel(activeWeapon);
+                          const lackOre = rpg.materials.ore < oreCost;
+                          const lackExp = rpg.bankedExp < expCost;
+                          return (
+                            <div className="flex flex-col gap-1.5">
+                              {!isEquipped(rpg, activeWeapon.id) && (
+                                <button
+                                  type="button"
+                                  onClick={() => onRpg(equipItem(rpg, activeWeapon.id))}
+                                  className={ivoryPillBtn}
+                                >
+                                  Equip {activeWeapon.name}
+                                </button>
+                              )}
                               <button
                                 type="button"
-                                onClick={() => onRpg(equipItem(rpg, activeWeapon.id))}
-                                className={ivoryPillBtn}
+                                disabled={!inLobby || isMaxed || lackOre || lackExp}
+                                onClick={() => {
+                                  const n = levelUpItem(rpg, activeWeapon.id, activeZone);
+                                  if (n) {
+                                    onRpg(n);
+                                    setForgeNote(`Reinforced ${activeWeapon.name} to Lv.${activeWeapon.level + 1}!`);
+                                  }
+                                }}
+                                className={primaryTealBtn}
                               >
-                                Equip {activeWeapon.name}
+                                {!inLobby
+                                  ? 'Park Only: Level Up'
+                                  : isMaxed
+                                  ? 'Max Weapon Level'
+                                  : `Reinforce (${oreCost} Ore + ${expCost} EXP)`}
                               </button>
-                            )}
-                            <button
-                              type="button"
-                              disabled={
-                                !inLobby ||
-                                activeWeapon.level >= itemMaxLevel(activeWeapon) ||
-                                rpg.materials.ore < itemLevelCost(activeWeapon)
-                              }
-                              onClick={() => {
-                                const n = levelUpItem(rpg, activeWeapon.id, activeZone);
-                                if (n) {
-                                  onRpg(n);
-                                  setForgeNote(`Reinforced ${activeWeapon.name} to Lv.${activeWeapon.level + 1}!`);
-                                }
-                              }}
-                              className={primaryTealBtn}
-                            >
-                              {!inLobby
-                                ? 'Park Only: Level Up'
-                                : activeWeapon.level >= itemMaxLevel(activeWeapon)
-                                ? 'Max Weapon Level'
-                                : `Reinforce (${itemLevelCost(activeWeapon)} Ore)`}
-                            </button>
+                              {inLobby && !isMaxed && (lackOre || lackExp) && (
+                                <div className="text-center font-mono-num text-[9.5px] font-semibold text-red-700">
+                                  {lackOre && lackExp
+                                    ? `Need ${oreCost - rpg.materials.ore} Ore & ${expCost - rpg.bankedExp} EXP`
+                                    : lackOre
+                                    ? `Need ${oreCost - rpg.materials.ore} more Ore`
+                                    : `Need ${expCost - rpg.bankedExp} more EXP`}
+                                </div>
+                              )}
                             <button
                               type="button"
                               disabled={
@@ -1004,8 +1034,9 @@ export const CharacterMenu: React.FC<Props> = ({
                                   : `Awaken R${(activeWeapon.awakeningRank ?? 1) + 1} (${activeWeapon.awakeningRank ?? 1} Shard, ${(activeWeapon.awakeningRank ?? 1) * 4} Ore)`}
                               </span>
                             </button>
-                          </div>
-                        )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     )}
                   </div>
@@ -1201,10 +1232,13 @@ export const CharacterMenu: React.FC<Props> = ({
                                     />
                                     <div className="min-w-0">
                                       <div className="truncate font-bold text-[#352c21]">{a.name}</div>
-                                      <div className="truncate text-[9.5px] text-[#6b5c48]">
-                                        {ARTIFACT_SETS[a.setId]?.name ?? a.setId} · +{a.level} ·{' '}
-                                        {STAT_LABEL[artifactMain(a).stat]}{' '}
-                                        {fmtStat(artifactMain(a).stat, artifactMain(a).value)}
+                                      <div className="truncate text-[9.5px] text-amber-700">
+                                        {stars(a.rarity)}{' '}
+                                        <span className="text-[#6b5c48]">
+                                          {ARTIFACT_SETS[a.setId]?.name ?? a.setId} · +{a.level} ·{' '}
+                                          {STAT_LABEL[artifactMain(a).stat]}{' '}
+                                          {fmtStat(artifactMain(a).stat, artifactMain(a).value)}
+                                        </span>
                                       </div>
                                     </div>
                                   </div>
@@ -1246,6 +1280,12 @@ export const CharacterMenu: React.FC<Props> = ({
                                 Lv.{selectedArtifact.level}/{itemMaxLevel(selectedArtifact)}
                               </span>
                             </div>
+                            <div className="flex items-center justify-between gap-1.5 text-[10px]">
+                              <span className="tracking-wide text-amber-600">{stars(selectedArtifact.rarity)}</span>
+                              <span className="truncate text-[#6b5c48]">
+                                {ARTIFACT_SETS[selectedArtifact.setId]?.name ?? selectedArtifact.setId}
+                              </span>
+                            </div>
                             <ul className="space-y-0.5 text-[#4a3e30]">
                               {itemLines(selectedArtifact).map((line, idx) => {
                                 const subIndex = idx - 1;
@@ -1276,51 +1316,103 @@ export const CharacterMenu: React.FC<Props> = ({
                               <div className="text-center font-bold text-amber-800">
                                 LOCKED IN ACTIVE 1V1 PVP WAGER
                               </div>
-                            ) : (
-                              <div className="flex flex-wrap gap-1.5 pt-0.5">
-                                <button
-                                  type="button"
-                                  disabled={
-                                    !inLobby ||
-                                    selectedArtifact.level >= itemMaxLevel(selectedArtifact) ||
-                                    rpg.materials.ore < itemLevelCost(selectedArtifact)
-                                  }
-                                  onClick={() => {
-                                    const n = levelUpItem(rpg, selectedArtifact.id, activeZone);
-                                    if (n) {
-                                      onRpg(n);
-                                      setForgeNote(`Reinforced ${selectedArtifact.name}!`);
-                                    }
-                                  }}
-                                  className={primaryTealBtn}
-                                >
-                                  {!inLobby
-                                    ? 'Park Only'
-                                    : selectedArtifact.level >= itemMaxLevel(selectedArtifact)
-                                    ? 'Max Level'
-                                    : `Reinforce (${itemLevelCost(selectedArtifact)} Ore)`}
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={
-                                    !inLobby ||
-                                    rpg.materials.reforgeCore < 1 ||
-                                    rpg.materials.aetherDust < 8
-                                  }
-                                  onClick={() => {
-                                    const n = reforgeArtifact(rpg, selectedArtifact.id, lockedSubIdx, activeZone);
-                                    if (n) {
-                                      onRpg(n);
-                                      setForgeNote('Reforged Artifact sub-stats.');
-                                    }
-                                  }}
-                                  className={ivoryPillBtn}
-                                >
-                                  <ForgeHammerIcon className="h-3 w-3" />
-                                  <span>Reforge ({selectedArtifact.pityCounter ?? 0}/5)</span>
-                                </button>
-                              </div>
-                            )}
+                            ) : (() => {
+                              const oreCost = itemLevelCost(selectedArtifact);
+                              const expCost = itemLevelExpCost(selectedArtifact);
+                              const isMaxed = selectedArtifact.level >= itemMaxLevel(selectedArtifact);
+                              const lackOre = rpg.materials.ore < oreCost;
+                              const lackExp = rpg.bankedExp < expCost;
+                              const hasValidLock =
+                                lockedSubIdx !== null && Boolean(selectedArtifact.subs[lockedSubIdx]);
+                              const dustReforgeCost = getDustReforgeCost(hasValidLock ? lockedSubIdx : null);
+                              return (
+                                <div className="space-y-1.5 pt-0.5">
+                                  <div className="flex flex-wrap items-center justify-between gap-1 border-t border-[#e3d8c4] pt-1 font-mono-num text-[9.5px] font-semibold text-[#5c4f3d]">
+                                    <span>EXP {rpg.bankedExp.toLocaleString()}</span>
+                                    <span>Ore {rpg.materials.ore}</span>
+                                    <span className="text-violet-700">
+                                      Core {rpg.materials.reforgeCore} · Dust {rpg.materials.aetherDust}
+                                    </span>
+                                  </div>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    <button
+                                      type="button"
+                                      disabled={!inLobby || isMaxed || lackOre || lackExp}
+                                      onClick={() => {
+                                        const n = levelUpItem(rpg, selectedArtifact.id, activeZone);
+                                        if (n) {
+                                          onRpg(n);
+                                          setForgeNote(`Reinforced ${selectedArtifact.name}!`);
+                                        }
+                                      }}
+                                      className={primaryTealBtn}
+                                    >
+                                      {!inLobby
+                                        ? 'Park Only'
+                                        : isMaxed
+                                        ? 'Max Level'
+                                        : `Reinforce (${oreCost} Ore + ${expCost} EXP)`}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={
+                                        !inLobby ||
+                                        rpg.materials.reforgeCore < 1 ||
+                                        rpg.materials.aetherDust < 8
+                                      }
+                                      onClick={() => {
+                                        const n = reforgeArtifact(rpg, selectedArtifact.id, lockedSubIdx, activeZone);
+                                        if (n) {
+                                          onRpg(n);
+                                          setForgeNote('Reforged Artifact sub-stats.');
+                                        }
+                                      }}
+                                      className={ivoryPillBtn}
+                                      title="Uses 1 Reforge Core + 8 Aether Dust"
+                                    >
+                                      <ForgeHammerIcon className="h-3 w-3" />
+                                      <span>Core Reforge (1 Core + 8 Dust · {selectedArtifact.pityCounter ?? 0}/5)</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={!inLobby || rpg.materials.aetherDust < dustReforgeCost}
+                                      onClick={() => {
+                                        const n = reforgeArtifact(
+                                          rpg,
+                                          selectedArtifact.id,
+                                          lockedSubIdx,
+                                          activeZone,
+                                          Math.random,
+                                          'dust'
+                                        );
+                                        if (n) {
+                                          onRpg(n);
+                                          setForgeNote(
+                                            `Dust-reforged Artifact sub-stats (${dustReforgeCost} Aether Dust).`
+                                          );
+                                        }
+                                      }}
+                                      className={ivoryPillBtn}
+                                      title="Pure Aether Dust substat reroll (no Reforge Core needed)"
+                                    >
+                                      <SparkleStarIcon className="h-3 w-3 text-violet-700" />
+                                      <span className="text-violet-800">
+                                        Dust Reforge ({dustReforgeCost} Dust)
+                                      </span>
+                                    </button>
+                                  </div>
+                                  {inLobby && !isMaxed && (lackOre || lackExp) && (
+                                    <div className="font-mono-num text-[9.5px] font-semibold text-red-700">
+                                      {lackOre && lackExp
+                                        ? `Reinforce requires ${oreCost - rpg.materials.ore} more Ore & ${expCost - rpg.bankedExp} EXP.`
+                                        : lackOre
+                                        ? `Reinforce requires ${oreCost - rpg.materials.ore} more Ore.`
+                                        : `Reinforce requires ${expCost - rpg.bankedExp} more EXP.`}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </div>
                         )}
                       </div>
@@ -1333,13 +1425,18 @@ export const CharacterMenu: React.FC<Props> = ({
                 {/* ============================================================== */}
                 {tab === 'runes' && (
                   <div className="space-y-2.5 sm:space-y-3">
-                    <div className="flex items-center justify-between border-b border-[#cbbba0] pb-1.5">
-                      <h2 className="font-display text-xs sm:text-sm font-bold text-[#352c21]">
-                        Skill Runes
-                      </h2>
-                      <span className="font-mono-num text-[9.5px] sm:text-[10.5px] font-bold text-violet-700">
-                        Tier {fountain.runeTierUnlocked} · Dust {rpg.materials.aetherDust}
-                      </span>
+                    <div className="border-b border-[#cbbba0] pb-1.5">
+                      <div className="flex items-center justify-between">
+                        <h2 className="font-display text-xs sm:text-sm font-bold text-[#352c21]">
+                          Skill Runes
+                        </h2>
+                        <span className="font-mono-num text-[9.5px] sm:text-[10.5px] font-bold text-violet-700">
+                          Tier {fountain.runeTierUnlocked} · Dust {rpg.materials.aetherDust}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[9.5px] text-[#6b5c48]">
+                        Empower unlocked runes up to Rank {MAX_RUNE_RANK} (+6% potency/rank in PvE &amp; Co-op; Rank 1 in PvP).
+                      </p>
                     </div>
 
                     {(['skill', 'charge', 'burst'] as RuneSocket[]).map((socket) => {
@@ -1354,8 +1451,15 @@ export const CharacterMenu: React.FC<Props> = ({
                             const unlocked = rpg.unlockedRunes.includes(rune.id);
                             const equipped = eqId === rune.id;
                             const tierMet = fountain.runeTierUnlocked >= rune.tier;
+                            const runeRank = getRuneRank(rpg, rune.id);
+                            const empowerCost = unlocked ? getRuneEmpowerCost(runeRank) : null;
                             const canAct =
                               inLobby && tierMet && (unlocked || rpg.materials.aetherDust >= rune.costDust);
+                            const canEmpower =
+                              inLobby &&
+                              unlocked &&
+                              empowerCost !== null &&
+                              rpg.materials.aetherDust >= empowerCost;
                             return (
                               <div
                                 key={rune.id}
@@ -1373,42 +1477,67 @@ export const CharacterMenu: React.FC<Props> = ({
                                   sizeClass="h-7 w-7 sm:h-8 sm:w-8"
                                 />
                                 <div className="min-w-0 flex-1">
-                                  <div className="flex items-center gap-1">
+                                  <div className="flex flex-wrap items-center gap-1">
                                     <span className="truncate font-bold text-[#352c21]">{rune.name}</span>
                                     <span className="font-mono-num text-[9px] font-semibold text-[#75654f]">
                                       T{rune.tier}
                                     </span>
+                                    {unlocked && (
+                                      <span className="font-mono-num text-[9px] font-bold text-violet-700">
+                                        R{runeRank}/{MAX_RUNE_RANK}
+                                      </span>
+                                    )}
                                   </div>
                                   <p className="mt-0.5 text-[9.5px] leading-snug text-[#6b5c48] line-clamp-2">
                                     {rune.desc}
+                                    {unlocked && runeRank > 1
+                                      ? ` (+${(runeRank - 1) * 6}% PvE Potency)`
+                                      : ''}
                                   </p>
                                 </div>
-                                <button
-                                  type="button"
-                                  disabled={equipped || !canAct}
-                                  onClick={() => {
-                                    const next = unlockAndEquipRune(rpg, rune.id, activeZone);
-                                    if (next) onRpg(next);
-                                  }}
-                                  className={`inline-flex min-h-[26px] sm:min-h-[30px] shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[9.5px] sm:text-[10.5px] font-bold ${
-                                    equipped
-                                      ? 'border border-emerald-600/40 bg-emerald-50 text-emerald-700'
-                                      : 'border border-[#0e7490] bg-[#0891b2] text-white disabled:border-[#c2b59b] disabled:bg-[#d5cab4] disabled:text-[#847660]'
-                                  }`}
-                                >
-                                  {equipped ? (
-                                    <span>Active</span>
-                                  ) : !tierMet ? (
-                                    <>
-                                      <PadlockLockedIcon className="h-2.5 w-2.5" />
-                                      <span>T{rune.tier}</span>
-                                    </>
-                                  ) : unlocked ? (
-                                    <span>Equip</span>
-                                  ) : (
-                                    <span>{rune.costDust} Dust</span>
+                                <div className="flex flex-col items-end gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    disabled={equipped || !canAct}
+                                    onClick={() => {
+                                      const next = unlockAndEquipRune(rpg, rune.id, activeZone);
+                                      if (next) onRpg(next);
+                                    }}
+                                    className={`inline-flex min-h-[24px] sm:min-h-[28px] shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[9.5px] sm:text-[10.5px] font-bold ${
+                                      equipped
+                                        ? 'border border-emerald-600/40 bg-emerald-50 text-emerald-700'
+                                        : 'border border-[#0e7490] bg-[#0891b2] text-white disabled:border-[#c2b59b] disabled:bg-[#d5cab4] disabled:text-[#847660]'
+                                    }`}
+                                  >
+                                    {equipped ? (
+                                      <span>Active</span>
+                                    ) : !tierMet ? (
+                                      <>
+                                        <PadlockLockedIcon className="h-2.5 w-2.5" />
+                                        <span>T{rune.tier}</span>
+                                      </>
+                                    ) : unlocked ? (
+                                      <span>Equip</span>
+                                    ) : (
+                                      <span>{rune.costDust} Dust</span>
+                                    )}
+                                  </button>
+                                  {unlocked && (
+                                    <button
+                                      type="button"
+                                      disabled={!canEmpower}
+                                      onClick={() => {
+                                        const next = empowerRune(rpg, rune.id, activeZone);
+                                        if (next) onRpg(next);
+                                      }}
+                                      className="inline-flex min-h-[22px] shrink-0 items-center gap-1 rounded-full border border-violet-500/45 bg-violet-50 px-2 py-0.5 font-mono-num text-[9px] font-bold text-violet-800 hover:bg-violet-100 disabled:border-[#c2b59b] disabled:bg-[#e5dac4] disabled:text-[#847660]"
+                                    >
+                                      {empowerCost === null
+                                        ? `R${MAX_RUNE_RANK} Max`
+                                        : `Empower · ${empowerCost} Dust`}
+                                    </button>
                                   )}
-                                </button>
+                                </div>
                               </div>
                             );
                           })}
@@ -1644,8 +1773,11 @@ export const CharacterMenu: React.FC<Props> = ({
                                   />
                                   <div className="min-w-0">
                                     <div className="truncate font-bold text-[#352c21]">{a.name}</div>
-                                    <div className="truncate text-[9.5px] text-[#6b5c48]">
-                                      {SLOT_LABEL[a.slot]} · +{a.level} · {ARTIFACT_SETS[a.setId]?.name ?? a.setId}
+                                    <div className="truncate text-[9.5px] text-amber-700">
+                                      {stars(a.rarity)}{' '}
+                                      <span className="text-[#6b5c48]">
+                                        {SLOT_LABEL[a.slot]} · +{a.level} · {ARTIFACT_SETS[a.setId]?.name ?? a.setId}
+                                      </span>
                                     </div>
                                   </div>
                                 </div>

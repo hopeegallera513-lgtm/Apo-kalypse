@@ -17,10 +17,12 @@ import {
 } from './FantasyIcons';
 import {
   RpgState,
+  SKILL_NODE_DUST_COST,
   SKILL_TREE_NODES,
   SkillNodeDef,
   canUnlockSkill,
   getAvailableSkillPoints,
+  hasSkillBranchPrereq,
   unlockSkillNode,
 } from '../game/rpg';
 
@@ -136,6 +138,7 @@ export const SkillTreeGraph: React.FC<SkillTreeGraphProps> = ({ rpg, onRpg }) =>
   const [selectedId, setSelectedId] = useState<string>('m1');
 
   const availablePoints = getAvailableSkillPoints(rpg);
+  const aetherDust = rpg.materials.aetherDust;
   const unlockedSet = useMemo(() => new Set(rpg.unlockedSkills ?? []), [rpg.unlockedSkills]);
 
   const branchCounts = useMemo(() => {
@@ -149,6 +152,7 @@ export const SkillTreeGraph: React.FC<SkillTreeGraphProps> = ({ rpg, onRpg }) =>
   const selectedNode: SkillNodeDef =
     SKILL_TREE_NODES.find((n) => n.id === selectedId) ?? SKILL_TREE_NODES[0];
   const selectedUnlocked = unlockedSet.has(selectedNode.id);
+  const selectedPrereqMet = hasSkillBranchPrereq(rpg, selectedNode.id);
   const selectedUnlockable = canUnlockSkill(rpg, selectedNode.id);
   const selectedTheme = BRANCH_THEMES[selectedNode.branch];
 
@@ -179,6 +183,9 @@ export const SkillTreeGraph: React.FC<SkillTreeGraphProps> = ({ rpg, onRpg }) =>
             <span className="text-amber-700">Melee {branchCounts.Melee}/4</span>
             <span className="text-[#b4a68d]">·</span>
             <span className="text-rose-700">Mage {branchCounts.Mage}/4</span>
+          </div>
+          <div className="font-mono-num rounded-full border border-[#bfa77c] bg-[#faf6ee] px-3 py-1 text-xs font-bold text-violet-700 shadow-sm">
+            {aetherDust.toLocaleString()} Dust
           </div>
           <div className="font-mono-num rounded-full border border-[#bfa77c] bg-[#faf6ee] px-3.5 py-1 text-xs font-bold text-[#0369a1] shadow-sm">
             {availablePoints} SP Available
@@ -415,13 +422,23 @@ export const SkillTreeGraph: React.FC<SkillTreeGraphProps> = ({ rpg, onRpg }) =>
             <span className="font-semibold text-emerald-700">{selectedNode.bonusText}</span>
           </div>
           <p className="mt-0.5 text-[11px] text-[#6b5c48]">
-            {selectedUnlocked
-              ? 'Node unlocked — passive bonus is active.'
-              : selectedUnlockable
-              ? 'Ready to unlock for 1 Skill Point.'
-              : availablePoints <= 0
-              ? 'Earn more Skill Points by leveling up or raising Mastery Rank.'
-              : `Requires Tier ${selectedNode.tier - 1} in the ${selectedNode.branch} branch first.`}
+            {selectedUnlocked ? (
+              'Node unlocked — passive bonus is active.'
+            ) : selectedUnlockable ? (
+              `Ready to unlock for 1 Skill Point + ${SKILL_NODE_DUST_COST} Aether Dust.`
+            ) : !selectedPrereqMet ? (
+              `Requires Tier ${selectedNode.tier - 1} in the ${selectedNode.branch} branch first.`
+            ) : availablePoints <= 0 && aetherDust < SKILL_NODE_DUST_COST ? (
+              <span className="font-semibold text-red-700">
+                Requires 1 Skill Point and {SKILL_NODE_DUST_COST} Aether Dust ({SKILL_NODE_DUST_COST - aetherDust} Dust short).
+              </span>
+            ) : availablePoints <= 0 ? (
+              'Earn more Skill Points by leveling up or raising Mastery Rank.'
+            ) : (
+              <span className="font-semibold text-red-700">
+                Requires {SKILL_NODE_DUST_COST} Aether Dust ({SKILL_NODE_DUST_COST - aetherDust} Dust short).
+              </span>
+            )}
           </p>
         </div>
 
@@ -443,7 +460,7 @@ export const SkillTreeGraph: React.FC<SkillTreeGraphProps> = ({ rpg, onRpg }) =>
               <span>Unlocked</span>
             </>
           ) : selectedUnlockable ? (
-            <span>Unlock Node (1 SP)</span>
+            <span>Unlock Node (1 SP · {SKILL_NODE_DUST_COST} Dust)</span>
           ) : (
             <>
               <PadlockLockedIcon className="h-3.5 w-3.5" />

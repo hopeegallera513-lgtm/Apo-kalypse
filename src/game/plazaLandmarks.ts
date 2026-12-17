@@ -76,7 +76,7 @@ export function registerKidapawanPlazaLandmarks(
   ];
   pineCoords.forEach(([px, py, pz, ps], i) => {
     pineBucket.push(px, pz, [px, py, pz, ps, i]);
-    lobbyColliders.push({ cx: px, cz: pz, halfW: 0.45 * ps, halfD: 0.45 * ps, yawRad: 0 });
+    lobbyColliders.push({ cx: px, cz: pz, halfW: 0.45 * ps, halfD: 0.45 * ps, yawRad: 0, phaseable: true });
   });
 
   const palmBucket = new ChunkBucketMap<[number, number, number, number, number]>();
@@ -91,7 +91,7 @@ export function registerKidapawanPlazaLandmarks(
   ];
   palmCoords.forEach(([px, py, pz, ps], i) => {
     palmBucket.push(px, pz, [px, py, pz, ps, i]);
-    lobbyColliders.push({ cx: px, cz: pz, halfW: 0.36 * ps, halfD: 0.36 * ps, yawRad: 0 });
+    lobbyColliders.push({ cx: px, cz: pz, halfW: 0.36 * ps, halfD: 0.36 * ps, yawRad: 0, phaseable: true });
   });
 
   const rizalX = -25.5;
@@ -202,7 +202,7 @@ export function registerKidapawanPlazaLandmarks(
   ];
   binCoords.forEach(([bx, bz]) => {
     binBucket.push(bx, bz, [bx, bz]);
-    lobbyColliders.push({ cx: bx, cz: bz, halfW: 0.38, halfD: 0.38, yawRad: 0 });
+    lobbyColliders.push({ cx: bx, cz: bz, halfW: 0.38, halfD: 0.38, yawRad: 0, phaseable: true });
   });
 
   // =========================================================================
@@ -301,7 +301,7 @@ export function registerKidapawanPlazaLandmarks(
             new THREE.ExtrudeGeometry(makeArcSectorShape(rInner, rOuter, a0, a1), {
               depth: baseDepth,
               bevelEnabled: false,
-              curveSegments: 20,
+              curveSegments: 12,
             }).rotateX(-Math.PI / 2),
             0xe9d5b6,
             0.02,
@@ -323,8 +323,8 @@ export function registerKidapawanPlazaLandmarks(
               bevelEnabled: true,
               bevelThickness: 0.04,
               bevelSize: 0.05,
-              bevelSegments: 2,
-              curveSegments: 20,
+              bevelSegments: 1,
+              curveSegments: 12,
             }).rotateX(-Math.PI / 2),
             0xf5e8d1,
             0.018,
@@ -344,7 +344,7 @@ export function registerKidapawanPlazaLandmarks(
               {
                 depth: 0.14,
                 bevelEnabled: false,
-                curveSegments: 18,
+                curveSegments: 10,
               }
             ).rotateX(-Math.PI / 2),
             0x79c64b,
@@ -452,7 +452,7 @@ export function registerKidapawanPlazaLandmarks(
             bevelEnabled: true,
             bevelThickness: 0.03,
             bevelSize: 0.04,
-            bevelSegments: 2,
+            bevelSegments: 1,
           }).rotateX(-Math.PI / 2),
           0xe7d4b5,
           0.02,
@@ -484,8 +484,8 @@ export function registerKidapawanPlazaLandmarks(
         monument.add(m);
       });
 
-      const bollardGeo = colorizeGeometry(new THREE.CylinderGeometry(0.06, 0.09, 0.78, 10), 0x8f7141, 0.02, registry);
-      const bollardTopGeo = colorizeGeometry(new THREE.SphereGeometry(0.09, 10, 8), 0xd4a64a, 0.02, registry);
+      const bollardGeo = colorizeGeometry(new THREE.CylinderGeometry(0.06, 0.09, 0.78, 6), 0x8f7141, 0.02, registry);
+      const bollardTopGeo = colorizeGeometry(new THREE.SphereGeometry(0.09, 6, 4), 0xd4a64a, 0.02, registry);
       const bOff = 1.95;
       const bCorners: Array<[number, number]> = [
         [-bOff, -bOff],
@@ -509,7 +509,7 @@ export function registerKidapawanPlazaLandmarks(
             new THREE.Vector3(nx, 0.84, nz),
           ]);
           const chainMesh = new THREE.Mesh(
-            colorizeGeometry(new THREE.TubeGeometry(chainCurve, 12, 0.028, 6, false), 0xb88b44, 0.02, registry),
+            colorizeGeometry(new THREE.TubeGeometry(chainCurve, 8, 0.028, 4, false), 0xb88b44, 0.02, registry),
             palette.metal
           );
           monument.add(chainMesh);
@@ -517,7 +517,7 @@ export function registerKidapawanPlazaLandmarks(
       });
 
       const wreathBase = new THREE.Mesh(
-        colorizeGeometry(new THREE.TorusGeometry(0.46, 0.12, 8, 18).rotateX(Math.PI / 2), 0x438f38, 0.03, registry),
+        colorizeGeometry(new THREE.TorusGeometry(0.46, 0.12, 5, 11).rotateX(Math.PI / 2), 0x438f38, 0.03, registry),
         palette.foliage
       );
       wreathBase.position.set(0, 0.42, 1.48);
@@ -526,7 +526,7 @@ export function registerKidapawanPlazaLandmarks(
       for (let w = 0; w < 6; w++) {
         const wa = (w / 6) * Math.PI * 2;
         const wf = new THREE.Mesh(
-          colorizeGeometry(new THREE.SphereGeometry(0.09, 8, 6), w % 2 === 0 ? 0xf7cf52 : 0xfff4d4, 0.02, registry),
+          colorizeGeometry(new THREE.SphereGeometry(0.09, 6, 4), w % 2 === 0 ? 0xf7cf52 : 0xfff4d4, 0.02, registry),
           palette.blossomFoliage
         );
         wf.position.set(Math.cos(wa) * 0.44, 0.50 - Math.sin(wa) * 0.12, 1.48 + Math.sin(wa) * 0.40);
@@ -549,7 +549,7 @@ export function registerKidapawanPlazaLandmarks(
       });
       const plaqueMesh = new THREE.Mesh(
         registry.trackGeo(new THREE.PlaneGeometry(1.15, 0.58)),
-        registry.trackMat(new THREE.MeshStandardMaterial({ map: rizalPlaqueTex, roughness: 0.42, metalness: 0.35 }))
+        registry.trackMat(new THREE.MeshStandardMaterial({ map: rizalPlaqueTex, roughness: 0.42, metalness: 0.35, flatShading: true }))
       );
       plaqueMesh.position.set(0, 1.52, 0.79);
       monument.add(plaqueMesh);
@@ -559,7 +559,7 @@ export function registerKidapawanPlazaLandmarks(
           vertexColors: true,
           roughness: 0.38,
           metalness: 0.56,
-          flatShading: false,
+          flatShading: true,
         })
       );
       bronzeMat.name = 'statue_bronze';
@@ -570,11 +570,11 @@ export function registerKidapawanPlazaLandmarks(
         new THREE.Vector2(0.33, 1.24),
         new THREE.Vector2(0.22, 1.42),
       ];
-      const statueCoat = new THREE.Mesh(colorizeGeometry(new THREE.LatheGeometry(coatProfile, 16), 0x4b5d56, 0.03, registry), bronzeMat);
+      const statueCoat = new THREE.Mesh(colorizeGeometry(new THREE.LatheGeometry(coatProfile, 10), 0x4b5d56, 0.03, registry), bronzeMat);
       statueCoat.name = 'statue_prop';
       statueCoat.position.y = 2.48;
       statueCoat.castShadow = true;
-      const statueHead = new THREE.Mesh(colorizeGeometry(new THREE.SphereGeometry(0.22, 14, 12), 0x566a62, 0.025, registry), bronzeMat);
+      const statueHead = new THREE.Mesh(colorizeGeometry(new THREE.SphereGeometry(0.22, 9, 7), 0x566a62, 0.025, registry), bronzeMat);
       statueHead.name = 'statue_prop';
       statueHead.position.y = 4.06;
       statueHead.castShadow = true;
@@ -592,7 +592,7 @@ export function registerKidapawanPlazaLandmarks(
 
   const flagX = -19.2;
   const flagZ = 30.8;
-  lobbyColliders.push({ cx: flagX, cz: flagZ, halfW: 1.25, halfD: 1.25, yawRad: 0 });
+  lobbyColliders.push({ cx: flagX, cz: flagZ, halfW: 1.25, halfD: 1.25, yawRad: 0, phaseable: true });
   chunkMgr.addFeature({
     id: 'plaza_flagpole',
     zone: 'park_lobby',
@@ -622,24 +622,24 @@ export function registerKidapawanPlazaLandmarks(
       fpBase.castShadow = true;
       fpBase.receiveShadow = true;
       const fpCollar = new THREE.Mesh(
-        colorizeGeometry(new THREE.CylinderGeometry(0.18, 0.28, 0.26, 12), 0x8f7141, 0.02, registry),
+        colorizeGeometry(new THREE.CylinderGeometry(0.18, 0.28, 0.26, 7), 0x8f7141, 0.02, registry),
         palette.metal
       );
       fpCollar.position.y = 0.74;
       const fpPole = new THREE.Mesh(
-        colorizeGeometry(new THREE.CylinderGeometry(0.075, 0.12, 8.2, 12), 0xe8edf2, 0.015, registry),
+        colorizeGeometry(new THREE.CylinderGeometry(0.075, 0.12, 8.2, 7), 0xe8edf2, 0.015, registry),
         palette.metal
       );
       fpPole.name = 'flagpole_prop';
       fpPole.position.y = 4.65;
       fpPole.castShadow = true;
       const fpHalyard = new THREE.Mesh(
-        colorizeGeometry(new THREE.CylinderGeometry(0.014, 0.014, 6.8, 6), 0xf5efe0, 0.01, registry),
+        colorizeGeometry(new THREE.CylinderGeometry(0.014, 0.014, 6.8, 4), 0xf5efe0, 0.01, registry),
         palette.cloth
       );
       fpHalyard.position.set(0.14, 4.9, 0);
       const fpFinial = new THREE.Mesh(
-        colorizeGeometry(new THREE.SphereGeometry(0.20, 12, 10), 0xf6c453, 0.02, registry),
+        colorizeGeometry(new THREE.SphereGeometry(0.20, 7, 5), 0xf6c453, 0.02, registry),
         palette.lanternGlow
       );
       fpFinial.position.y = 8.85;
@@ -669,7 +669,7 @@ export function registerKidapawanPlazaLandmarks(
           c2d.fill();
         });
       });
-      const phFlagGeo = registry.trackGeo(new THREE.PlaneGeometry(2.38, 1.18, 12, 4));
+      const phFlagGeo = registry.trackGeo(new THREE.PlaneGeometry(2.38, 1.18, 7, 2));
       const fPos = phFlagGeo.attributes.position;
       for (let vi = 0; vi < fPos.count; vi++) {
         const fx = fPos.getX(vi);
@@ -688,7 +688,7 @@ export function registerKidapawanPlazaLandmarks(
             roughness: 0.72,
             metalness: 0.02,
             side: THREE.DoubleSide,
-            flatShading: false,
+            flatShading: true,
           })
         )
       );
@@ -708,7 +708,7 @@ export function registerKidapawanPlazaLandmarks(
     const ang = (i / 6) * Math.PI * 2 + Math.PI / 6;
     const px = Math.cos(ang) * 3.95;
     const pz = Math.sin(ang) * 3.95;
-    lobbyColliders.push({ cx: -26 + px, cz: -26 + pz, halfW: 0.38, halfD: 0.38, yawRad: 0 });
+    lobbyColliders.push({ cx: -26 + px, cz: -26 + pz, halfW: 0.38, halfD: 0.38, yawRad: 0, phaseable: true });
   }
   chunkMgr.addFeature({
     id: 'plaza_highland_gazebo',
@@ -723,7 +723,7 @@ export function registerKidapawanPlazaLandmarks(
       gazeboGroup.position.set(-26, 0.48, -26);
 
       const gazBaseStep = new THREE.Mesh(
-        createBeveledPlinth(5.55, 5.28, 0.16, 8, 2, 0xe6d4b7, registry),
+        createBeveledPlinth(5.55, 5.28, 0.16, 6, 2, 0xe6d4b7, registry),
         palette.stone
       );
       gazBaseStep.rotation.y = Math.PI / 8;
@@ -749,26 +749,26 @@ export function registerKidapawanPlazaLandmarks(
         gazPosts.push([px, pz, ang]);
 
         const plinth = new THREE.Mesh(
-          createBeveledPlinth(0.38, 0.29, 0.96, 8, 2, 0xead8bc, registry),
+          createBeveledPlinth(0.38, 0.29, 0.96, 6, 2, 0xead8bc, registry),
           palette.stone
         );
         plinth.position.set(px, 0.24, pz);
         plinth.castShadow = true;
         plinth.receiveShadow = true;
         const plinthCap = new THREE.Mesh(
-          createBeveledBox(0.68, 0.14, 0.68, 0.03, 2, 0xf5e8d1, 0.02, registry),
+          createBeveledBox(0.68, 0.14, 0.68, 0.03, 1, 0xf5e8d1, 0.02, registry),
           palette.stone
         );
         plinthCap.position.set(px, 1.24, pz);
         plinthCap.rotation.y = -ang;
         const post = new THREE.Mesh(
-          colorizeGeometry(new THREE.CylinderGeometry(0.16, 0.19, 3.0, 10), 0x8d5837, 0.03, registry),
+          colorizeGeometry(new THREE.CylinderGeometry(0.16, 0.19, 3.0, 6), 0x8d5837, 0.03, registry),
           palette.wood
         );
         post.position.set(px, 2.68, pz);
         post.castShadow = true;
         const capital = new THREE.Mesh(
-          createBeveledBox(0.48, 0.18, 0.48, 0.03, 2, 0x794a2e, 0.02, registry),
+          createBeveledBox(0.48, 0.18, 0.48, 0.03, 1, 0x794a2e, 0.02, registry),
           palette.wood
         );
         capital.position.set(px, 4.14, pz);
@@ -814,7 +814,7 @@ export function registerKidapawanPlazaLandmarks(
           for (let s = 1; s <= 5; s++) {
             const t = s / 6;
             const spindle = new THREE.Mesh(
-              colorizeGeometry(new THREE.CylinderGeometry(0.036, 0.04, 0.68, 6), 0x99633c, 0.02, registry),
+              colorizeGeometry(new THREE.CylinderGeometry(0.036, 0.04, 0.68, 4), 0x99633c, 0.02, registry),
               palette.wood
             );
             spindle.position.set(x0 + dx * t, 0.88, z0 + dz * t);
@@ -826,7 +826,7 @@ export function registerKidapawanPlazaLandmarks(
       for (let b = 0; b < 3; b++) {
         const ba = (b * Math.PI * 2) / 3 + 0.3;
         const bSeat = new THREE.Mesh(
-          createBeveledBox(2.1, 0.22, 0.68, 0.035, 2, 0x99633c, 0.03, registry),
+          createBeveledBox(2.1, 0.22, 0.68, 0.035, 1, 0x99633c, 0.03, registry),
           palette.wood
         );
         bSeat.position.set(Math.cos(ba) * 2.55, 0.62, Math.sin(ba) * 2.55);
@@ -836,30 +836,30 @@ export function registerKidapawanPlazaLandmarks(
         gazeboGroup.add(bSeat);
       }
       const gazRoofLower = new THREE.Mesh(
-        colorizeGeometry(new THREE.ConeGeometry(5.6, 1.9, 8), 0x579264, 0.035, registry),
+        colorizeGeometry(new THREE.ConeGeometry(5.6, 1.9, 6), 0x579264, 0.035, registry),
         palette.roof
       );
       gazRoofLower.position.y = 5.02;
       gazRoofLower.castShadow = true;
       const gazRoofUpper = new THREE.Mesh(
-        colorizeGeometry(new THREE.ConeGeometry(2.65, 1.35, 8), 0xd47644, 0.03, registry),
+        colorizeGeometry(new THREE.ConeGeometry(2.65, 1.35, 6), 0xd47644, 0.03, registry),
         palette.roof
       );
       gazRoofUpper.position.y = 6.18;
       gazRoofUpper.castShadow = true;
       const gazFinial = new THREE.Mesh(
-        colorizeGeometry(new THREE.SphereGeometry(0.28, 12, 10), 0xf6c453, 0.02, registry),
+        colorizeGeometry(new THREE.SphereGeometry(0.28, 7, 5), 0xf6c453, 0.02, registry),
         palette.lanternGlow
       );
       gazFinial.position.y = 6.98;
       gazFinial.layers.enable(RENDER_LAYERS.ATTACK_FX);
       const gazChain = new THREE.Mesh(
-        colorizeGeometry(new THREE.CylinderGeometry(0.03, 0.03, 0.85, 6), 0x3b4f45, 0.02, registry),
+        colorizeGeometry(new THREE.CylinderGeometry(0.03, 0.03, 0.85, 4), 0x3b4f45, 0.02, registry),
         palette.metal
       );
       gazChain.position.y = 3.92;
       const gazLantern = new THREE.Mesh(
-        colorizeGeometry(new THREE.SphereGeometry(0.28, 12, 10), 0xfff3c4, 0.015, registry),
+        colorizeGeometry(new THREE.SphereGeometry(0.28, 7, 5), 0xfff3c4, 0.015, registry),
         palette.lanternGlow
       );
       gazLantern.position.y = 3.42;
@@ -872,7 +872,7 @@ export function registerKidapawanPlazaLandmarks(
   const cartX = -32.2;
   const cartZ = -20.2;
   const cartYaw = Math.PI * 0.25;
-  lobbyColliders.push({ cx: cartX, cz: cartZ, halfW: 1.45, halfD: 0.85, yawRad: cartYaw });
+  lobbyColliders.push({ cx: cartX, cz: cartZ, halfW: 1.45, halfD: 0.85, yawRad: cartYaw, phaseable: true });
   chunkMgr.addFeature({
     id: 'plaza_market_cart',
     zone: 'park_lobby',
@@ -900,9 +900,9 @@ export function registerKidapawanPlazaLandmarks(
       counterTop.position.y = 1.06;
       counterTop.castShadow = true;
       counterTop.receiveShadow = true;
-      const wheelTireGeo = colorizeGeometry(new THREE.TorusGeometry(0.40, 0.055, 8, 16), 0x5c3a22, 0.02, registry);
-      const wheelHubGeo = colorizeGeometry(new THREE.CylinderGeometry(0.09, 0.09, 0.14, 10).rotateX(Math.PI / 2), 0x3b4f45, 0.02, registry);
-      const spokeGeo = colorizeGeometry(new THREE.CylinderGeometry(0.022, 0.022, 0.74, 6), 0x8d5837, 0.02, registry);
+      const wheelTireGeo = colorizeGeometry(new THREE.TorusGeometry(0.40, 0.055, 5, 10), 0x5c3a22, 0.02, registry);
+      const wheelHubGeo = colorizeGeometry(new THREE.CylinderGeometry(0.09, 0.09, 0.14, 6).rotateX(Math.PI / 2), 0x3b4f45, 0.02, registry);
+      const spokeGeo = colorizeGeometry(new THREE.CylinderGeometry(0.022, 0.022, 0.74, 4), 0x8d5837, 0.02, registry);
       for (const wz of [-0.68, 0.68]) {
         const wg = new THREE.Group();
         wg.position.set(-0.55, 0.42, wz);
@@ -919,12 +919,12 @@ export function registerKidapawanPlazaLandmarks(
       }
       for (const lz of [-0.52, 0.52]) {
         const fLeg = new THREE.Mesh(
-          colorizeGeometry(new THREE.CylinderGeometry(0.055, 0.065, 0.48, 8), 0x7c4e30, 0.02, registry),
+          colorizeGeometry(new THREE.CylinderGeometry(0.055, 0.065, 0.48, 5), 0x7c4e30, 0.02, registry),
           palette.wood
         );
         fLeg.position.set(0.95, 0.24, lz);
         const handle = new THREE.Mesh(
-          colorizeGeometry(new THREE.CylinderGeometry(0.04, 0.04, 0.72, 8).rotateZ(Math.PI / 2), 0x7c4e30, 0.02, registry),
+          colorizeGeometry(new THREE.CylinderGeometry(0.04, 0.04, 0.72, 5).rotateZ(Math.PI / 2), 0x7c4e30, 0.02, registry),
           palette.wood
         );
         handle.position.set(1.52, 0.86, lz);
@@ -933,7 +933,7 @@ export function registerKidapawanPlazaLandmarks(
       for (const px of [-1.1, 1.1]) {
         for (const pz of [-0.56, 0.56]) {
           const post = new THREE.Mesh(
-            colorizeGeometry(new THREE.CylinderGeometry(0.055, 0.065, 1.38, 8), 0x804f2f, 0.02, registry),
+            colorizeGeometry(new THREE.CylinderGeometry(0.055, 0.065, 1.38, 5), 0x804f2f, 0.02, registry),
             palette.wood
           );
           post.position.set(px, 1.72, pz);
@@ -971,7 +971,7 @@ export function registerKidapawanPlazaLandmarks(
         cart.add(crate);
         for (let f = 0; f < 4; f++) {
           const fruit = new THREE.Mesh(
-            colorizeGeometry(new THREE.SphereGeometry(0.13, 8, 6), f % 2 === 0 ? colA : colB, 0.02, registry),
+            colorizeGeometry(new THREE.SphereGeometry(0.13, 6, 4), f % 2 === 0 ? colA : colB, 0.02, registry),
             palette.blossomFoliage
           );
           fruit.position.set(cx + (f % 2 === 0 ? -0.14 : 0.14), 1.36, f < 2 ? -0.16 : 0.18);
@@ -1046,7 +1046,7 @@ export function registerKidapawanPlazaLandmarks(
   // =========================================================================
   for (const px of [-3.6, 0, 3.6]) {
     for (const pz of [-4.5, 4.5]) {
-      lobbyColliders.push({ cx: 38 + px, cz: pz, halfW: 0.38, halfD: 0.38, yawRad: 0 });
+      lobbyColliders.push({ cx: 38 + px, cz: pz, halfW: 0.38, halfD: 0.38, yawRad: 0, phaseable: true });
     }
   }
   chunkMgr.addFeature({
@@ -1075,7 +1075,7 @@ export function registerKidapawanPlazaLandmarks(
           );
           pCap.position.set(px, 0.70, pz);
           const p = new THREE.Mesh(
-            colorizeGeometry(new THREE.CylinderGeometry(0.18, 0.21, 3.1, 10), 0x6f4329, 0.03, registry),
+            colorizeGeometry(new THREE.CylinderGeometry(0.18, 0.21, 3.1, 6), 0x6f4329, 0.03, registry),
             palette.wood
           );
           p.position.set(px, 2.22, pz);
@@ -1107,17 +1107,17 @@ export function registerKidapawanPlazaLandmarks(
       }
       for (const lx of [-1.8, 1.8]) {
         const pChain = new THREE.Mesh(
-          colorizeGeometry(new THREE.CylinderGeometry(0.025, 0.025, 0.58, 6), 0x3b4f45, 0.02, registry),
+          colorizeGeometry(new THREE.CylinderGeometry(0.025, 0.025, 0.58, 4), 0x3b4f45, 0.02, registry),
           palette.metal
         );
         pChain.position.set(lx, 3.55, 0);
         const pGlobe = new THREE.Mesh(
-          colorizeGeometry(new THREE.SphereGeometry(0.24, 12, 10), 0xfff3c4, 0.015, registry),
+          colorizeGeometry(new THREE.SphereGeometry(0.24, 7, 5), 0xfff3c4, 0.015, registry),
           palette.lanternGlow
         );
         pGlobe.position.set(lx, 3.16, 0);
         const pShade = new THREE.Mesh(
-          colorizeGeometry(new THREE.ConeGeometry(0.34, 0.18, 10), 0x3b4f45, 0.02, registry),
+          colorizeGeometry(new THREE.ConeGeometry(0.34, 0.18, 6), 0x3b4f45, 0.02, registry),
           palette.metal
         );
         pShade.position.set(lx, 3.36, 0);
@@ -1130,8 +1130,8 @@ export function registerKidapawanPlazaLandmarks(
         [1.2, 4.22, 3.6, 1.15], [-1.2, 4.16, 3.4, 1.08], [-3.5, 3.25, -4.4, 0.82],
         [3.5, 3.15, 4.4, 0.85], [-3.5, 2.15, -4.4, 0.68], [3.5, 2.05, 4.4, 0.72],
       ];
-      const vineLeafGeo = colorizeGeometry(new THREE.SphereGeometry(0.68, 10, 8), 0x45993b, 0.035, registry);
-      const vineBloomGeo = colorizeGeometry(new THREE.SphereGeometry(0.20, 8, 6), 0xffffff, 0.02, registry);
+      const vineLeafGeo = colorizeGeometry(new THREE.SphereGeometry(0.68, 7, 5), 0x45993b, 0.035, registry);
+      const vineBloomGeo = colorizeGeometry(new THREE.SphereGeometry(0.20, 6, 4), 0xffffff, 0.02, registry);
       const vineLeafInst = new THREE.InstancedMesh(vineLeafGeo, palette.foliage, vineLeafSpots.length);
       const vineBloomInst = new THREE.InstancedMesh(vineBloomGeo, palette.blossomFoliage, vineLeafSpots.length * 3);
       vineLeafInst.name = 'tree_foliage';
@@ -1174,7 +1174,7 @@ export function registerKidapawanPlazaLandmarks(
     [40.5, -15.5, -Math.PI * 0.5],
   ];
   lawnBenchSpecs.forEach(([bx, bz, yaw], idx) => {
-    lobbyColliders.push({ cx: bx, cz: bz, halfW: 1.15, halfD: 0.48, yawRad: yaw });
+    lobbyColliders.push({ cx: bx, cz: bz, halfW: 1.15, halfD: 0.48, yawRad: yaw, phaseable: true });
     chunkMgr.addFeature({
       id: `plaza_lawn_bench_${idx}`,
       zone: 'park_lobby',
@@ -1202,7 +1202,7 @@ export function registerKidapawanPlazaLandmarks(
     });
   });
 
-  lobbyColliders.push({ cx: -9.2, cz: 28.0, halfW: 0.42, halfD: 0.42, yawRad: 0 });
+  lobbyColliders.push({ cx: -9.2, cz: 28.0, halfW: 0.42, halfD: 0.42, yawRad: 0, phaseable: true });
   chunkMgr.addFeature({
     id: 'plaza_wayfinding_signpost',
     zone: 'park_lobby',
@@ -1215,19 +1215,19 @@ export function registerKidapawanPlazaLandmarks(
       const signGroup = new THREE.Group();
       signGroup.position.set(-9.2, 0.48, 28.0);
       const signBase = new THREE.Mesh(
-        colorizeGeometry(new THREE.CylinderGeometry(0.32, 0.40, 0.28, 8), 0xead8ba, 0.02, registry),
+        colorizeGeometry(new THREE.CylinderGeometry(0.32, 0.40, 0.28, 6), 0xead8ba, 0.02, registry),
         palette.stone
       );
       signBase.position.y = 0.14;
       signBase.castShadow = true;
       const signPost = new THREE.Mesh(
-        colorizeGeometry(new THREE.CylinderGeometry(0.09, 0.11, 2.75, 8), 0x7c4e30, 0.025, registry),
+        colorizeGeometry(new THREE.CylinderGeometry(0.09, 0.11, 2.75, 5), 0x7c4e30, 0.025, registry),
         palette.wood
       );
       signPost.position.y = 1.48;
       signPost.castShadow = true;
       const signCap = new THREE.Mesh(
-        colorizeGeometry(new THREE.ConeGeometry(0.16, 0.16, 8), 0xd4a44a, 0.02, registry),
+        colorizeGeometry(new THREE.ConeGeometry(0.16, 0.16, 6), 0xd4a44a, 0.02, registry),
         palette.metal
       );
       signCap.position.y = 2.92;
@@ -1242,7 +1242,7 @@ export function registerKidapawanPlazaLandmarks(
         c2d.textAlign = 'center';
         c2d.fillText('RIZAL COURT  •  GAZEBO', w / 2, 41);
       });
-      const signMat = registry.trackMat(new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.72, metalness: 0.04 }));
+      const signMat = registry.trackMat(new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.72, metalness: 0.04, flatShading: true }));
       const signBoardA = new THREE.Mesh(registry.trackGeo(new THREE.BoxGeometry(1.55, 0.36, 0.09)), signMat);
       signBoardA.position.set(0.45, 2.38, 0);
       signBoardA.rotation.y = Math.PI * 0.22;
@@ -1270,8 +1270,8 @@ export function registerKidapawanPlazaLandmarks(
   ): void => {
     const lamps = lampPosBucket.getByCoords(cx, cz);
     if (lamps && lamps.length > 0) {
-      const lampPlinthGeo = createBeveledPlinth(0.48, 0.34, 0.38, 8, 2, 0xead8ba, chunkRegistry);
-      const lampCapGeo = colorizeGeometry(new THREE.ConeGeometry(0.42, 0.24, 12), 0x3b4f45, 0.02, chunkRegistry);
+      const lampPlinthGeo = createBeveledPlinth(0.48, 0.34, 0.38, 6, 2, 0xead8ba, chunkRegistry);
+      const lampCapGeo = colorizeGeometry(new THREE.ConeGeometry(0.42, 0.24, 7), 0x3b4f45, 0.02, chunkRegistry);
       const lampPlinthInst = new THREE.InstancedMesh(lampPlinthGeo, palette.stone, lamps.length);
       const lampCapInst = new THREE.InstancedMesh(lampCapGeo, palette.metal, lamps.length);
       lampPlinthInst.castShadow = true;
@@ -1299,10 +1299,10 @@ export function registerKidapawanPlazaLandmarks(
 
     const pines = pineBucket.getByCoords(cx, cz);
     if (pines && pines.length > 0) {
-      const hpTrunkGeo = colorizeGeometry(new THREE.CylinderGeometry(0.24, 0.38, 3.2, 12), 0x7a4e32, 0.03, chunkRegistry);
-      const hpTier1Geo = colorizeGeometry(new THREE.ConeGeometry(2.15, 2.9, 14), 0x357b45, 0.04, chunkRegistry);
-      const hpTier2Geo = colorizeGeometry(new THREE.ConeGeometry(1.62, 2.5, 14), 0x459452, 0.04, chunkRegistry);
-      const hpTier3Geo = colorizeGeometry(new THREE.ConeGeometry(1.08, 2.0, 12), 0x5cb262, 0.035, chunkRegistry);
+      const hpTrunkGeo = colorizeGeometry(new THREE.CylinderGeometry(0.24, 0.38, 3.2, 7), 0x7a4e32, 0.03, chunkRegistry);
+      const hpTier1Geo = colorizeGeometry(new THREE.ConeGeometry(2.15, 2.9, 8), 0x357b45, 0.04, chunkRegistry);
+      const hpTier2Geo = colorizeGeometry(new THREE.ConeGeometry(1.62, 2.5, 8), 0x459452, 0.04, chunkRegistry);
+      const hpTier3Geo = colorizeGeometry(new THREE.ConeGeometry(1.08, 2.0, 7), 0x5cb262, 0.035, chunkRegistry);
       const hpTrunks = new THREE.InstancedMesh(hpTrunkGeo, palette.wood, pines.length);
       const hpT1 = new THREE.InstancedMesh(hpTier1Geo, palette.foliage, pines.length);
       const hpT2 = new THREE.InstancedMesh(hpTier2Geo, palette.foliage, pines.length);
@@ -1343,9 +1343,9 @@ export function registerKidapawanPlazaLandmarks(
 
     const palms = palmBucket.getByCoords(cx, cz);
     if (palms && palms.length > 0) {
-      const palmTrunkGeo = colorizeGeometry(new THREE.CylinderGeometry(0.18, 0.3, 6.0, 12), 0x8e603f, 0.03, chunkRegistry);
+      const palmTrunkGeo = colorizeGeometry(new THREE.CylinderGeometry(0.18, 0.3, 6.0, 7), 0x8e603f, 0.03, chunkRegistry);
       const palmFrondGeo = colorizeGeometry(
-        new THREE.CapsuleGeometry(0.28, 2.0, 6, 10).rotateZ(Math.PI / 2),
+        new THREE.CapsuleGeometry(0.28, 2.0, 2, 6).rotateZ(Math.PI / 2),
         0x55aa3f,
         0.035,
         chunkRegistry
@@ -1382,7 +1382,7 @@ export function registerKidapawanPlazaLandmarks(
     const shrubs = shrubBucket.getByCoords(cx, cz);
     if (shrubs && shrubs.length > 0) {
       const shrubLeafGeo = createLayeredCanopyGeometry(0.68, 0x6ec94b, 0x2d7a36, cx * 31 + cz * 17 + 7, chunkRegistry);
-      const shrubBloomGeo = colorizeGeometry(new THREE.SphereGeometry(0.18, 8, 6), 0xffffff, 0.02, chunkRegistry);
+      const shrubBloomGeo = colorizeGeometry(new THREE.SphereGeometry(0.18, 6, 4), 0xffffff, 0.02, chunkRegistry);
       const shrubLeaves = new THREE.InstancedMesh(shrubLeafGeo, palette.foliage, shrubs.length);
       const shrubBlooms = new THREE.InstancedMesh(shrubBloomGeo, palette.blossomFoliage, shrubs.length * 3);
       shrubLeaves.name = 'tree_foliage';
@@ -1421,7 +1421,7 @@ export function registerKidapawanPlazaLandmarks(
 
     const flowers = flowerBucket.getByCoords(cx, cz);
     if (flowers && flowers.length > 0) {
-      const mfGeo = colorizeGeometry(new THREE.CylinderGeometry(0.24, 0.16, 0.08, 8), 0xffffff, 0.02, chunkRegistry);
+      const mfGeo = colorizeGeometry(new THREE.CylinderGeometry(0.24, 0.16, 0.08, 5), 0xffffff, 0.02, chunkRegistry);
       const mfInst = new THREE.InstancedMesh(mfGeo, palette.blossomFoliage, flowers.length * 3);
       const mfCol = new THREE.Color();
       let mfIdx = 0;
@@ -1447,7 +1447,7 @@ export function registerKidapawanPlazaLandmarks(
 
     const stones = stepStoneBucket.getByCoords(cx, cz);
     if (stones && stones.length > 0) {
-      const stepStoneGeo = createBeveledPlinth(0.96, 0.86, 0.13, 8, 2, 0xebd9bc, chunkRegistry);
+      const stepStoneGeo = createBeveledPlinth(0.96, 0.86, 0.13, 6, 2, 0xebd9bc, chunkRegistry);
       const stepStoneInst = new THREE.InstancedMesh(stepStoneGeo, palette.stone, stones.length);
       stepStoneInst.name = 'plaza_tile';
       stepStoneInst.receiveShadow = true;
@@ -1466,7 +1466,7 @@ export function registerKidapawanPlazaLandmarks(
     const wells = treeWellBucket.getByCoords(cx, cz);
     if (wells && wells.length > 0) {
       const treeWellRimGeo = createOctagonalTieredRim(1.32, 1.04, 0.16, 0.035, 8, 0xe6d3b4, chunkRegistry);
-      const treeWellMulchGeo = colorizeGeometry(new THREE.CylinderGeometry(1.12, 1.14, 0.08, 16), 0x6b4f38, 0.03, chunkRegistry);
+      const treeWellMulchGeo = colorizeGeometry(new THREE.CylinderGeometry(1.12, 1.14, 0.08, 8), 0x6b4f38, 0.03, chunkRegistry);
       const treeWellRims = new THREE.InstancedMesh(treeWellRimGeo, palette.stone, wells.length);
       const treeWellMulch = new THREE.InstancedMesh(treeWellMulchGeo, palette.wood, wells.length);
       treeWellRims.castShadow = true;
@@ -1516,8 +1516,8 @@ export function registerKidapawanPlazaLandmarks(
 
     const bins = binBucket.getByCoords(cx, cz);
     if (bins && bins.length > 0) {
-      const binBodyGeo = colorizeGeometry(new THREE.CylinderGeometry(0.32, 0.28, 0.88, 10), 0x456e53, 0.025, chunkRegistry);
-      const binLidGeo = colorizeGeometry(new THREE.CylinderGeometry(0.24, 0.36, 0.20, 10), 0x355440, 0.02, chunkRegistry);
+      const binBodyGeo = colorizeGeometry(new THREE.CylinderGeometry(0.32, 0.28, 0.88, 6), 0x456e53, 0.025, chunkRegistry);
+      const binLidGeo = colorizeGeometry(new THREE.CylinderGeometry(0.24, 0.36, 0.20, 6), 0x355440, 0.02, chunkRegistry);
       const binBodies = new THREE.InstancedMesh(binBodyGeo, palette.metal, bins.length);
       const binLids = new THREE.InstancedMesh(binLidGeo, palette.metal, bins.length);
       binBodies.castShadow = true;

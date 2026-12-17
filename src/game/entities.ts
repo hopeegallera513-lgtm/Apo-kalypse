@@ -144,6 +144,8 @@ function mergeColorizedParts(
   if (!merged) {
     return colorizeGeometry(new THREE.BoxGeometry(0.4, 0.4, 0.4), 0x94a3b8, 0.02, registry);
   }
+  // Recompute flat per-triangle normals on non-indexed enemy geometry for crisp rough edges
+  merged.computeVertexNormals();
   return registry.trackGeo(merged);
 }
 
@@ -198,17 +200,15 @@ const gLathe = (
     phiLength
   );
 
-function gLimbLathe(rTop: number, rMid: number, rBot: number, height: number, radial = 12): THREE.BufferGeometry {
+function gLimbLathe(rTop: number, rMid: number, rBot: number, height: number, radial = 8): THREE.BufferGeometry {
   const hh = height * 0.5;
   return gLathe(
     [
       [0, -hh],
-      [rBot * 0.78, -hh + height * 0.03],
-      [rBot, -hh + height * 0.14],
-      [rMid * 1.04, -hh * 0.15],
+      [rBot, -hh + height * 0.10],
+      [rMid * 1.03, -hh * 0.15],
       [rMid, hh * 0.25],
-      [rTop, hh - height * 0.14],
-      [rTop * 0.78, hh - height * 0.03],
+      [rTop, hh - height * 0.10],
       [0, hh],
     ],
     radial
@@ -474,13 +474,13 @@ export function createZombieTemplates(registry: ResourceRegistry): ZombieTemplat
   const huskRing = registry.trackGeo(new THREE.PlaneGeometry(6.4, 6.4).rotateX(-Math.PI / 2));
   const bloatRing = registry.trackGeo(new THREE.PlaneGeometry(8.2, 8.2).rotateX(-Math.PI / 2));
   const wailRing = registry.trackGeo(new THREE.PlaneGeometry(11.0, 11.0).rotateX(-Math.PI / 2));
-  const bossRing = registry.trackGeo(new THREE.RingGeometry(4.8, 5.8, 36).rotateX(-Math.PI / 2));
+  const bossRing = registry.trackGeo(new THREE.RingGeometry(4.8, 5.8, 20).rotateX(-Math.PI / 2));
 
-  // 1. SHAMBLER: Smooth painterly hunched coat + sculpted limbs + expressive head
+  // 1. SHAMBLER: Faceted hunched coat + low-poly sculpted limbs
   const shambler: ZombieMeshParts = {
     torso: mergeColorizedParts(
       [
-        { geo: gLimbLathe(0.39, 0.34, 0.28, 0.96, 14), hex: 0x7e8c76, pos: [0, 0, 0], scale: [1.05, 1, 0.78] },
+        { geo: gLimbLathe(0.39, 0.34, 0.28, 0.96, 8), hex: 0x7e8c76, pos: [0, 0, 0], scale: [1.05, 1, 0.78] },
         { geo: new THREE.BoxGeometry(0.34, 0.42, 0.14), hex: 0x8f3232, pos: [0, 0.08, 0.22] },
         { geo: new THREE.BoxGeometry(0.22, 0.88, 0.44), hex: 0x566048, pos: [-0.25, -0.02, -0.04], rot: [0, 0, 0.08] },
         { geo: new THREE.BoxGeometry(0.22, 0.88, 0.44), hex: 0x4d5640, pos: [0.25, -0.02, -0.04], rot: [0, 0, -0.08] },
@@ -490,9 +490,9 @@ export function createZombieTemplates(registry: ResourceRegistry): ZombieTemplat
     ),
     head: mergeColorizedParts(
       [
-        { geo: gLimbLathe(0.24, 0.33, 0.21, 0.56, 14), hex: 0x94a38b, scale: [0.95, 1, 1.05] },
-        { geo: new THREE.SphereGeometry(0.06, 10, 8), hex: 0x1e293b, pos: [-0.11, 0.06, 0.26] },
-        { geo: new THREE.SphereGeometry(0.06, 10, 8), hex: 0x1e293b, pos: [0.11, 0.06, 0.26] },
+        { geo: gLimbLathe(0.24, 0.33, 0.21, 0.56, 8), hex: 0x94a38b, scale: [0.95, 1, 1.05] },
+        { geo: new THREE.SphereGeometry(0.06, 6, 4), hex: 0x1e293b, pos: [-0.11, 0.06, 0.26] },
+        { geo: new THREE.SphereGeometry(0.06, 6, 4), hex: 0x1e293b, pos: [0.11, 0.06, 0.26] },
         { geo: new THREE.BoxGeometry(0.34, 0.06, 0.14), hex: 0x82917a, pos: [0, 0.14, 0.22] },
         { geo: new THREE.BoxGeometry(0.21, 0.15, 0.18), hex: 0x7c3636, pos: [0, -0.22, 0.15], rot: [0.28, 0, 0] },
       ],
@@ -500,170 +500,170 @@ export function createZombieTemplates(registry: ResourceRegistry): ZombieTemplat
     ),
     arm: mergeColorizedParts(
       [
-        { geo: gLimbLathe(0.13, 0.115, 0.1, 0.42, 12), hex: 0x566048, pos: [0, -0.2, 0] },
-        { geo: gLimbLathe(0.105, 0.095, 0.078, 0.44, 12), hex: 0x9aa68f, pos: [0, -0.58, 0] },
-        { geo: new THREE.ConeGeometry(0.045, 0.19, 10), hex: 0x6b7263, pos: [-0.04, -0.84, 0.02], rot: [Math.PI, 0, 0.15] },
-        { geo: new THREE.ConeGeometry(0.045, 0.19, 10), hex: 0x6b7263, pos: [0.04, -0.84, 0.02], rot: [Math.PI, 0, -0.15] },
+        { geo: gLimbLathe(0.13, 0.115, 0.1, 0.42, 7), hex: 0x566048, pos: [0, -0.2, 0] },
+        { geo: gLimbLathe(0.105, 0.095, 0.078, 0.44, 7), hex: 0x9aa68f, pos: [0, -0.58, 0] },
+        { geo: new THREE.ConeGeometry(0.045, 0.19, 5), hex: 0x6b7263, pos: [-0.04, -0.84, 0.02], rot: [Math.PI, 0, 0.15] },
+        { geo: new THREE.ConeGeometry(0.045, 0.19, 5), hex: 0x6b7263, pos: [0.04, -0.84, 0.02], rot: [Math.PI, 0, -0.15] },
       ],
       registry
     ),
     leg: mergeColorizedParts(
       [
-        { geo: gLimbLathe(0.15, 0.13, 0.105, 0.72, 12), hex: 0x455568 },
+        { geo: gLimbLathe(0.15, 0.13, 0.105, 0.72, 7), hex: 0x455568 },
         { geo: new THREE.BoxGeometry(0.17, 0.14, 0.17), hex: 0x8f3232, pos: [0, -0.1, 0.07] },
       ],
       registry
     ),
     boot: mergeColorizedParts(
-      [{ geo: new THREE.CapsuleGeometry(0.12, 0.18, 6, 10).rotateX(Math.PI / 2), hex: 0x7e8a75 }],
+      [{ geo: new THREE.CapsuleGeometry(0.12, 0.18, 2, 6).rotateX(Math.PI / 2), hex: 0x7e8a75 }],
       registry
     ),
     accent: mergeColorizedParts(
-      [{ geo: new THREE.TorusGeometry(0.29, 0.075, 10, 20), hex: 0x48503c, rot: [Math.PI / 2, 0, 0] }],
+      [{ geo: new THREE.TorusGeometry(0.29, 0.075, 5, 12), hex: 0x48503c, rot: [Math.PI / 2, 0, 0] }],
       registry
     ),
   };
 
-  // 2. FERAL STALKER: Smooth agile dark runner with mane crest & curved claws
+  // 2. FERAL STALKER: Faceted agile dark runner with mane crest & sharp claws
   const stalker: ZombieMeshParts = {
     torso: mergeColorizedParts(
       [
-        { geo: gLimbLathe(0.35, 0.31, 0.24, 0.94, 14), hex: 0x5c5148, scale: [1, 1, 0.72] },
+        { geo: gLimbLathe(0.35, 0.31, 0.24, 0.94, 8), hex: 0x5c5148, scale: [1, 1, 0.72] },
         { geo: new THREE.BoxGeometry(0.46, 0.34, 0.34), hex: 0x755c42, pos: [0, -0.42, 0] },
-        { geo: new THREE.ConeGeometry(0.16, 0.38, 10), hex: 0x634d37, pos: [-0.14, -0.56, 0.14], rot: [Math.PI, 0, 0.18] },
-        { geo: new THREE.ConeGeometry(0.16, 0.38, 10), hex: 0x634d37, pos: [0.14, -0.56, -0.14], rot: [Math.PI, 0, -0.18] },
+        { geo: new THREE.ConeGeometry(0.16, 0.38, 6), hex: 0x634d37, pos: [-0.14, -0.56, 0.14], rot: [Math.PI, 0, 0.18] },
+        { geo: new THREE.ConeGeometry(0.16, 0.38, 6), hex: 0x634d37, pos: [0.14, -0.56, -0.14], rot: [Math.PI, 0, -0.18] },
       ],
       registry
     ),
     head: mergeColorizedParts(
       [
-        { geo: gLimbLathe(0.22, 0.30, 0.19, 0.54, 14), hex: 0x695d53, scale: [0.95, 1, 1.06] },
-        { geo: new THREE.SphereGeometry(0.055, 10, 8), hex: 0xfbbf24, pos: [-0.1, 0.05, 0.26] },
-        { geo: new THREE.SphereGeometry(0.055, 10, 8), hex: 0xfbbf24, pos: [0.1, 0.05, 0.26] },
-        { geo: new THREE.ConeGeometry(0.14, 0.45, 10), hex: 0x362f2a, pos: [0, 0.22, -0.12], rot: [-0.75, 0, 0] },
-        { geo: new THREE.ConeGeometry(0.11, 0.38, 10), hex: 0x2b2623, pos: [-0.12, 0.18, -0.16], rot: [-0.85, 0, 0.25] },
-        { geo: new THREE.ConeGeometry(0.11, 0.38, 10), hex: 0x2b2623, pos: [0.12, 0.18, -0.16], rot: [-0.85, 0, -0.25] },
+        { geo: gLimbLathe(0.22, 0.30, 0.19, 0.54, 8), hex: 0x695d53, scale: [0.95, 1, 1.06] },
+        { geo: new THREE.SphereGeometry(0.055, 6, 4), hex: 0xfbbf24, pos: [-0.1, 0.05, 0.26] },
+        { geo: new THREE.SphereGeometry(0.055, 6, 4), hex: 0xfbbf24, pos: [0.1, 0.05, 0.26] },
+        { geo: new THREE.ConeGeometry(0.14, 0.45, 5), hex: 0x362f2a, pos: [0, 0.22, -0.12], rot: [-0.75, 0, 0] },
+        { geo: new THREE.ConeGeometry(0.11, 0.38, 5), hex: 0x2b2623, pos: [-0.12, 0.18, -0.16], rot: [-0.85, 0, 0.25] },
+        { geo: new THREE.ConeGeometry(0.11, 0.38, 5), hex: 0x2b2623, pos: [0.12, 0.18, -0.16], rot: [-0.85, 0, -0.25] },
       ],
       registry
     ),
     arm: mergeColorizedParts(
       [
-        { geo: gLimbLathe(0.105, 0.09, 0.075, 0.84, 12), hex: 0x5c5148, pos: [0, -0.38, 0] },
-        { geo: new THREE.ConeGeometry(0.048, 0.34, 10), hex: 0x292524, pos: [-0.06, -0.92, 0.04], rot: [Math.PI + 0.15, 0, 0.18] },
-        { geo: new THREE.ConeGeometry(0.048, 0.38, 10), hex: 0x292524, pos: [0, -0.95, 0.05], rot: [Math.PI + 0.15, 0, 0] },
-        { geo: new THREE.ConeGeometry(0.048, 0.34, 10), hex: 0x292524, pos: [0.06, -0.92, 0.04], rot: [Math.PI + 0.15, 0, -0.18] },
+        { geo: gLimbLathe(0.105, 0.09, 0.075, 0.84, 7), hex: 0x5c5148, pos: [0, -0.38, 0] },
+        { geo: new THREE.ConeGeometry(0.048, 0.34, 5), hex: 0x292524, pos: [-0.06, -0.92, 0.04], rot: [Math.PI + 0.15, 0, 0.18] },
+        { geo: new THREE.ConeGeometry(0.048, 0.38, 5), hex: 0x292524, pos: [0, -0.95, 0.05], rot: [Math.PI + 0.15, 0, 0] },
+        { geo: new THREE.ConeGeometry(0.048, 0.34, 5), hex: 0x292524, pos: [0.06, -0.92, 0.04], rot: [Math.PI + 0.15, 0, -0.18] },
       ],
       registry
     ),
     leg: mergeColorizedParts(
-      [{ geo: gLimbLathe(0.13, 0.11, 0.088, 0.8, 12), hex: 0x524841 }],
+      [{ geo: gLimbLathe(0.13, 0.11, 0.088, 0.8, 7), hex: 0x524841 }],
       registry
     ),
     boot: mergeColorizedParts(
       [
-        { geo: new THREE.CapsuleGeometry(0.1, 0.18, 6, 10).rotateX(Math.PI / 2), hex: 0x453c36 },
-        { geo: new THREE.ConeGeometry(0.04, 0.18, 8), hex: 0x292524, pos: [0, -0.02, 0.22], rot: [Math.PI / 2, 0, 0] },
+        { geo: new THREE.CapsuleGeometry(0.1, 0.18, 2, 6).rotateX(Math.PI / 2), hex: 0x453c36 },
+        { geo: new THREE.ConeGeometry(0.04, 0.18, 5), hex: 0x292524, pos: [0, -0.02, 0.22], rot: [Math.PI / 2, 0, 0] },
       ],
       registry
     ),
     accent: mergeColorizedParts(
       [
-        { geo: new THREE.ConeGeometry(0.08, 0.26, 10), hex: 0x38322f, pos: [0, 0.18, -0.25], rot: [-0.6, 0, 0] },
-        { geo: new THREE.ConeGeometry(0.07, 0.24, 10), hex: 0x38322f, pos: [0, -0.05, -0.25], rot: [-0.6, 0, 0] },
+        { geo: new THREE.ConeGeometry(0.08, 0.26, 5), hex: 0x38322f, pos: [0, 0.18, -0.25], rot: [-0.6, 0, 0] },
+        { geo: new THREE.ConeGeometry(0.07, 0.24, 5), hex: 0x38322f, pos: [0, -0.05, -0.25], rot: [-0.6, 0, 0] },
       ],
       registry
     ),
   };
 
-  // 3. PUSTULE BLOAT: Plump smooth stylized bog-monster + rounded glowing lime spores
+  // 3. PUSTULE BLOAT: Faceted bog-monster + angular glowing lime spores
   const bloat: ZombieMeshParts & { ring: THREE.BufferGeometry } = {
     torso: mergeColorizedParts(
       [
-        { geo: new THREE.SphereGeometry(0.76, 18, 14), hex: 0x624e66, pos: [0, 0.02, 0.06], scale: [1.08, 1.04, 1.12] },
-        { geo: new THREE.SphereGeometry(0.56, 16, 12), hex: 0x577850, pos: [0, -0.22, 0.34], scale: [1.05, 0.92, 0.95] },
-        { geo: new THREE.CylinderGeometry(0.6, 0.68, 0.36, 16), hex: 0x524134, pos: [0, -0.58, 0] },
+        { geo: new THREE.SphereGeometry(0.76, 10, 7), hex: 0x624e66, pos: [0, 0.02, 0.06], scale: [1.08, 1.04, 1.12] },
+        { geo: new THREE.SphereGeometry(0.56, 9, 6), hex: 0x577850, pos: [0, -0.22, 0.34], scale: [1.05, 0.92, 0.95] },
+        { geo: new THREE.CylinderGeometry(0.6, 0.68, 0.36, 9), hex: 0x524134, pos: [0, -0.58, 0] },
       ],
       registry
     ),
     head: mergeColorizedParts(
       [
-        { geo: new THREE.SphereGeometry(0.36, 16, 12), hex: 0x67875b },
-        { geo: new THREE.SphereGeometry(0.08, 10, 8), hex: 0xa3e635, pos: [-0.12, 0.08, 0.28] },
-        { geo: new THREE.SphereGeometry(0.08, 10, 8), hex: 0xa3e635, pos: [0.12, 0.08, 0.28] },
+        { geo: new THREE.SphereGeometry(0.36, 9, 6), hex: 0x67875b },
+        { geo: new THREE.SphereGeometry(0.08, 6, 4), hex: 0xa3e635, pos: [-0.12, 0.08, 0.28] },
+        { geo: new THREE.SphereGeometry(0.08, 6, 4), hex: 0xa3e635, pos: [0.12, 0.08, 0.28] },
         { geo: new THREE.BoxGeometry(0.24, 0.14, 0.16), hex: 0x4a263a, pos: [0, -0.14, 0.26] },
       ],
       registry
     ),
     arm: mergeColorizedParts(
       [
-        { geo: new THREE.CylinderGeometry(0.2, 0.14, 0.96, 14), hex: 0x68526e, pos: [0, -0.44, 0] },
-        { geo: new THREE.SphereGeometry(0.18, 12, 10), hex: 0x7ca12e, pos: [0, -0.88, 0] },
+        { geo: new THREE.CylinderGeometry(0.2, 0.14, 0.96, 7), hex: 0x68526e, pos: [0, -0.44, 0] },
+        { geo: new THREE.SphereGeometry(0.18, 7, 5), hex: 0x7ca12e, pos: [0, -0.88, 0] },
       ],
       registry
     ),
     leg: mergeColorizedParts(
-      [{ geo: new THREE.CylinderGeometry(0.22, 0.17, 0.72, 14), hex: 0x544656 }],
+      [{ geo: new THREE.CylinderGeometry(0.22, 0.17, 0.72, 7), hex: 0x544656 }],
       registry
     ),
     boot: mergeColorizedParts(
-      [{ geo: new THREE.CapsuleGeometry(0.16, 0.2, 6, 10).rotateX(Math.PI / 2), hex: 0x453d45 }],
+      [{ geo: new THREE.CapsuleGeometry(0.16, 0.2, 2, 6).rotateX(Math.PI / 2), hex: 0x453d45 }],
       registry
     ),
     accent: mergeColorizedParts(
       [
-        { geo: new THREE.SphereGeometry(0.16, 12, 10), hex: 0x84cc16, pos: [-0.28, -0.1, 0.64] },
-        { geo: new THREE.SphereGeometry(0.2, 12, 10), hex: 0xa3e635, pos: [0.2, -0.22, 0.68] },
-        { geo: new THREE.SphereGeometry(0.14, 12, 10), hex: 0x84cc16, pos: [0.02, 0.18, 0.62] },
-        { geo: new THREE.SphereGeometry(0.19, 12, 10), hex: 0x84cc16, pos: [-0.62, 0.36, 0.12] },
-        { geo: new THREE.SphereGeometry(0.17, 12, 10), hex: 0xa3e635, pos: [0.62, 0.32, 0.08] },
-        { geo: new THREE.SphereGeometry(0.22, 12, 10), hex: 0x84cc16, pos: [-0.22, 0.28, -0.6] },
-        { geo: new THREE.SphereGeometry(0.18, 12, 10), hex: 0x84cc16, pos: [0.25, 0.1, -0.62] },
+        { geo: new THREE.SphereGeometry(0.16, 7, 5), hex: 0x84cc16, pos: [-0.28, -0.1, 0.64] },
+        { geo: new THREE.SphereGeometry(0.2, 7, 5), hex: 0xa3e635, pos: [0.2, -0.22, 0.68] },
+        { geo: new THREE.SphereGeometry(0.14, 7, 5), hex: 0x84cc16, pos: [0.02, 0.18, 0.62] },
+        { geo: new THREE.SphereGeometry(0.19, 7, 5), hex: 0x84cc16, pos: [-0.62, 0.36, 0.12] },
+        { geo: new THREE.SphereGeometry(0.17, 7, 5), hex: 0xa3e635, pos: [0.62, 0.32, 0.08] },
+        { geo: new THREE.SphereGeometry(0.22, 7, 5), hex: 0x84cc16, pos: [-0.22, 0.28, -0.6] },
+        { geo: new THREE.SphereGeometry(0.18, 7, 5), hex: 0x84cc16, pos: [0.25, 0.1, -0.62] },
       ],
       registry
     ),
     ring: bloatRing,
   };
 
-  // 4. IRONCLAD HUSK: Smooth sculpted bone-plate brute with rounded pauldrons & horns
+  // 4. IRONCLAD HUSK: Faceted bone-plate brute with angular pauldrons & horns
   const huskTorsoParts = [
-    { geo: new THREE.CylinderGeometry(0.74, 0.52, 1.32, 16), hex: 0x5c4e44, pos: [0, 0, 0] as [number, number, number] },
+    { geo: new THREE.CylinderGeometry(0.74, 0.52, 1.32, 9), hex: 0x5c4e44, pos: [0, 0, 0] as [number, number, number] },
     { geo: new THREE.BoxGeometry(1.18, 0.72, 0.86), hex: 0xd1c29e, pos: [0, 0.22, 0.04] as [number, number, number] },
     { geo: new THREE.BoxGeometry(0.82, 0.44, 0.78), hex: 0xc2b08c, pos: [0, -0.28, 0.02] as [number, number, number] },
-    { geo: new THREE.SphereGeometry(0.46, 14, 12), hex: 0xdccda7, pos: [-0.76, 0.48, 0] as [number, number, number], scale: [1.1, 0.95, 1.05] as [number, number, number] },
-    { geo: new THREE.SphereGeometry(0.46, 14, 12), hex: 0xdccda7, pos: [0.76, 0.48, 0] as [number, number, number], scale: [1.1, 0.95, 1.05] as [number, number, number] },
-    { geo: new THREE.ConeGeometry(0.18, 0.56, 12), hex: 0xe8dcc0, pos: [-0.84, 0.86, -0.04] as [number, number, number], rot: [0, 0, 0.38] as [number, number, number] },
-    { geo: new THREE.ConeGeometry(0.18, 0.56, 12), hex: 0xe8dcc0, pos: [0.84, 0.86, -0.04] as [number, number, number], rot: [0, 0, -0.38] as [number, number, number] },
-    { geo: new THREE.CylinderGeometry(0.56, 0.66, 0.42, 16), hex: 0x4d3b2e, pos: [0, -0.68, 0] as [number, number, number] },
+    { geo: new THREE.SphereGeometry(0.46, 8, 6), hex: 0xdccda7, pos: [-0.76, 0.48, 0] as [number, number, number], scale: [1.1, 0.95, 1.05] as [number, number, number] },
+    { geo: new THREE.SphereGeometry(0.46, 8, 6), hex: 0xdccda7, pos: [0.76, 0.48, 0] as [number, number, number], scale: [1.1, 0.95, 1.05] as [number, number, number] },
+    { geo: new THREE.ConeGeometry(0.18, 0.56, 6), hex: 0xe8dcc0, pos: [-0.84, 0.86, -0.04] as [number, number, number], rot: [0, 0, 0.38] as [number, number, number] },
+    { geo: new THREE.ConeGeometry(0.18, 0.56, 6), hex: 0xe8dcc0, pos: [0.84, 0.86, -0.04] as [number, number, number], rot: [0, 0, -0.38] as [number, number, number] },
+    { geo: new THREE.CylinderGeometry(0.56, 0.66, 0.42, 9), hex: 0x4d3b2e, pos: [0, -0.68, 0] as [number, number, number] },
   ];
 
   const huskHeadParts = [
-    { geo: new THREE.SphereGeometry(0.44, 16, 12), hex: 0xd4c39e },
+    { geo: new THREE.SphereGeometry(0.44, 9, 6), hex: 0xd4c39e },
     { geo: new THREE.BoxGeometry(0.38, 0.2, 0.3), hex: 0xe5d9ba, pos: [0, -0.22, 0.14] as [number, number, number] },
-    { geo: new THREE.SphereGeometry(0.068, 10, 8), hex: 0xf97316, pos: [-0.14, 0.06, 0.38] as [number, number, number] },
-    { geo: new THREE.SphereGeometry(0.068, 10, 8), hex: 0xf97316, pos: [0.14, 0.06, 0.38] as [number, number, number] },
-    { geo: new THREE.ConeGeometry(0.12, 0.38, 10), hex: 0xebdfc2, pos: [-0.24, 0.38, 0] as [number, number, number], rot: [0, 0, 0.35] as [number, number, number] },
-    { geo: new THREE.ConeGeometry(0.12, 0.38, 10), hex: 0xebdfc2, pos: [0.24, 0.38, 0] as [number, number, number], rot: [0, 0, -0.35] as [number, number, number] },
+    { geo: new THREE.SphereGeometry(0.068, 6, 4), hex: 0xf97316, pos: [-0.14, 0.06, 0.38] as [number, number, number] },
+    { geo: new THREE.SphereGeometry(0.068, 6, 4), hex: 0xf97316, pos: [0.14, 0.06, 0.38] as [number, number, number] },
+    { geo: new THREE.ConeGeometry(0.12, 0.38, 6), hex: 0xebdfc2, pos: [-0.24, 0.38, 0] as [number, number, number], rot: [0, 0, 0.35] as [number, number, number] },
+    { geo: new THREE.ConeGeometry(0.12, 0.38, 6), hex: 0xebdfc2, pos: [0.24, 0.38, 0] as [number, number, number], rot: [0, 0, -0.35] as [number, number, number] },
   ];
 
   const huskArmGeo = mergeColorizedParts(
     [
-      { geo: gLimbLathe(0.22, 0.20, 0.18, 0.54, 14), hex: 0x6b5c50, pos: [0, -0.22, 0] },
-      { geo: gLimbLathe(0.24, 0.23, 0.21, 0.52, 14), hex: 0x5c6b7d, pos: [0, -0.7, 0] },
-      { geo: new THREE.SphereGeometry(0.26, 12, 10), hex: 0xc9b995, pos: [0, -1.04, 0] },
+      { geo: gLimbLathe(0.22, 0.20, 0.18, 0.54, 7), hex: 0x6b5c50, pos: [0, -0.22, 0] },
+      { geo: gLimbLathe(0.24, 0.23, 0.21, 0.52, 7), hex: 0x5c6b7d, pos: [0, -0.7, 0] },
+      { geo: new THREE.SphereGeometry(0.26, 7, 5), hex: 0xc9b995, pos: [0, -1.04, 0] },
     ],
     registry
   );
 
   const huskLegGeo = mergeColorizedParts(
     [
-      { geo: gLimbLathe(0.24, 0.22, 0.2, 0.48, 14), hex: 0x5c4e44, pos: [0, 0.16, 0] },
+      { geo: gLimbLathe(0.24, 0.22, 0.2, 0.48, 7), hex: 0x5c4e44, pos: [0, 0.16, 0] },
       { geo: new THREE.BoxGeometry(0.36, 0.48, 0.38), hex: 0xd1c29e, pos: [0, -0.18, 0.04] },
     ],
     registry
   );
 
   const huskBootGeo = mergeColorizedParts(
-    [{ geo: new THREE.CapsuleGeometry(0.18, 0.24, 6, 10).rotateX(Math.PI / 2), hex: 0x455568 }],
+    [{ geo: new THREE.CapsuleGeometry(0.18, 0.24, 2, 6).rotateX(Math.PI / 2), hex: 0x455568 }],
     registry
   );
 
@@ -675,80 +675,80 @@ export function createZombieTemplates(registry: ResourceRegistry): ZombieTemplat
     boot: huskBootGeo,
     accent: mergeColorizedParts(
       [
-        { geo: new THREE.ConeGeometry(0.16, 0.45, 10), hex: 0xebdfc2, pos: [-0.36, 0.1, -0.35], rot: [-0.5, 0, 0.2] },
-        { geo: new THREE.ConeGeometry(0.16, 0.45, 10), hex: 0xebdfc2, pos: [0.36, 0.1, -0.35], rot: [-0.5, 0, -0.2] },
+        { geo: new THREE.ConeGeometry(0.16, 0.45, 5), hex: 0xebdfc2, pos: [-0.36, 0.1, -0.35], rot: [-0.5, 0, 0.2] },
+        { geo: new THREE.ConeGeometry(0.16, 0.45, 5), hex: 0xebdfc2, pos: [0.36, 0.1, -0.35], rot: [-0.5, 0, -0.2] },
       ],
       registry
     ),
     ring: huskRing,
   };
 
-  // BOSS: Elite Alpha Ironclad Husk (smooth golden-horned armored guardian)
+  // BOSS: Elite Alpha Ironclad Husk (faceted golden-horned armored guardian)
   const boss: ZombieMeshParts & { ring: THREE.BufferGeometry } = {
     torso: mergeColorizedParts(
       [
         ...huskTorsoParts,
         { geo: new THREE.BoxGeometry(0.62, 0.52, 0.94), hex: 0xb03a36, pos: [0, 0.26, 0.08] },
-        { geo: new THREE.ConeGeometry(0.2, 0.72, 12), hex: 0xf6c453, pos: [-0.95, 0.95, 0], rot: [0, 0, 0.52] },
-        { geo: new THREE.ConeGeometry(0.2, 0.72, 12), hex: 0xf6c453, pos: [0.95, 0.95, 0], rot: [0, 0, -0.52] },
+        { geo: new THREE.ConeGeometry(0.2, 0.72, 6), hex: 0xf6c453, pos: [-0.95, 0.95, 0], rot: [0, 0, 0.52] },
+        { geo: new THREE.ConeGeometry(0.2, 0.72, 6), hex: 0xf6c453, pos: [0.95, 0.95, 0], rot: [0, 0, -0.52] },
       ],
       registry
     ),
     head: mergeColorizedParts(
       [
         ...huskHeadParts,
-        { geo: new THREE.ConeGeometry(0.16, 0.65, 12), hex: 0xf6c453, pos: [-0.34, 0.52, 0], rot: [0, 0, 0.48] },
-        { geo: new THREE.ConeGeometry(0.16, 0.65, 12), hex: 0xf6c453, pos: [0.34, 0.52, 0], rot: [0, 0, -0.48] },
+        { geo: new THREE.ConeGeometry(0.16, 0.65, 6), hex: 0xf6c453, pos: [-0.34, 0.52, 0], rot: [0, 0, 0.48] },
+        { geo: new THREE.ConeGeometry(0.16, 0.65, 6), hex: 0xf6c453, pos: [0.34, 0.52, 0], rot: [0, 0, -0.48] },
       ],
       registry
     ),
     arm: huskArmGeo,
     leg: huskLegGeo,
     boot: huskBootGeo,
-    accent: registry.trackGeo(new THREE.TorusGeometry(0.54, 0.09, 12, 24)),
+    accent: registry.trackGeo(new THREE.TorusGeometry(0.54, 0.09, 6, 14)),
     ring: bossRing,
   };
 
-  // 5. WRAITH SHRIEKER: Smooth hooded floating spirit with flowing teal robes & wail halo
+  // 5. WRAITH SHRIEKER: Faceted hooded floating spirit with angular teal robes & wail halo
   const shrieker: ZombieMeshParts & { ring: THREE.BufferGeometry } = {
     torso: mergeColorizedParts(
       [
-        { geo: new THREE.CylinderGeometry(0.32, 0.58, 1.15, 16), hex: 0x456068, pos: [0, -0.05, 0] },
+        { geo: new THREE.CylinderGeometry(0.32, 0.58, 1.15, 9), hex: 0x456068, pos: [0, -0.05, 0] },
         { geo: new THREE.BoxGeometry(0.84, 0.42, 0.44), hex: 0x354b52, pos: [0, 0.36, -0.04] },
-        { geo: new THREE.ConeGeometry(0.28, 0.75, 12), hex: 0x2e4147, pos: [0, -0.42, -0.26], rot: [Math.PI - 0.3, 0, 0] },
+        { geo: new THREE.ConeGeometry(0.28, 0.75, 6), hex: 0x2e4147, pos: [0, -0.42, -0.26], rot: [Math.PI - 0.3, 0, 0] },
       ],
       registry
     ),
     head: mergeColorizedParts(
       [
-        { geo: new THREE.ConeGeometry(0.42, 0.78, 16), hex: 0x32454c, pos: [0, 0.16, -0.06], rot: [-0.28, 0, 0] },
-        { geo: new THREE.SphereGeometry(0.24, 14, 12), hex: 0xdce4ed, pos: [0, 0.02, 0.12] },
-        { geo: new THREE.SphereGeometry(0.05, 10, 8), hex: 0xb06af7, pos: [-0.08, 0.05, 0.31] },
-        { geo: new THREE.SphereGeometry(0.05, 10, 8), hex: 0xb06af7, pos: [0.08, 0.05, 0.31] },
+        { geo: new THREE.ConeGeometry(0.42, 0.78, 9), hex: 0x32454c, pos: [0, 0.16, -0.06], rot: [-0.28, 0, 0] },
+        { geo: new THREE.SphereGeometry(0.24, 8, 6), hex: 0xdce4ed, pos: [0, 0.02, 0.12] },
+        { geo: new THREE.SphereGeometry(0.05, 6, 4), hex: 0xb06af7, pos: [-0.08, 0.05, 0.31] },
+        { geo: new THREE.SphereGeometry(0.05, 6, 4), hex: 0xb06af7, pos: [0.08, 0.05, 0.31] },
       ],
       registry
     ),
     arm: mergeColorizedParts(
       [
-        { geo: new THREE.CylinderGeometry(0.14, 0.24, 0.48, 12), hex: 0x456068, pos: [0, -0.2, 0] },
-        { geo: new THREE.CylinderGeometry(0.06, 0.05, 0.44, 10), hex: 0xa8b6c7, pos: [0, -0.58, 0] },
-        { geo: new THREE.ConeGeometry(0.04, 0.24, 8), hex: 0xdce4ed, pos: [-0.04, -0.84, 0.02], rot: [Math.PI, 0, 0.14] },
-        { geo: new THREE.ConeGeometry(0.04, 0.24, 8), hex: 0xdce4ed, pos: [0.04, -0.84, 0.02], rot: [Math.PI, 0, -0.14] },
+        { geo: new THREE.CylinderGeometry(0.14, 0.24, 0.48, 7), hex: 0x456068, pos: [0, -0.2, 0] },
+        { geo: new THREE.CylinderGeometry(0.06, 0.05, 0.44, 6), hex: 0xa8b6c7, pos: [0, -0.58, 0] },
+        { geo: new THREE.ConeGeometry(0.04, 0.24, 5), hex: 0xdce4ed, pos: [-0.04, -0.84, 0.02], rot: [Math.PI, 0, 0.14] },
+        { geo: new THREE.ConeGeometry(0.04, 0.24, 5), hex: 0xdce4ed, pos: [0.04, -0.84, 0.02], rot: [Math.PI, 0, -0.14] },
       ],
       registry
     ),
     leg: mergeColorizedParts(
       [
-        { geo: new THREE.ConeGeometry(0.22, 0.85, 12), hex: 0x364a52, pos: [0, 0, 0], rot: [Math.PI, 0, 0] },
-        { geo: new THREE.ConeGeometry(0.14, 0.55, 10), hex: 0x2a3b42, pos: [0.08, -0.2, -0.1], rot: [Math.PI - 0.15, 0, 0] },
+        { geo: new THREE.ConeGeometry(0.22, 0.85, 6), hex: 0x364a52, pos: [0, 0, 0], rot: [Math.PI, 0, 0] },
+        { geo: new THREE.ConeGeometry(0.14, 0.55, 6), hex: 0x2a3b42, pos: [0.08, -0.2, -0.1], rot: [Math.PI - 0.15, 0, 0] },
       ],
       registry
     ),
     boot: mergeColorizedParts(
-      [{ geo: new THREE.SphereGeometry(0.09, 10, 8), hex: 0x9b5de5, pos: [0, 0.35, 0] }],
+      [{ geo: new THREE.SphereGeometry(0.09, 6, 4), hex: 0x9b5de5, pos: [0, 0.35, 0] }],
       registry
     ),
-    accent: registry.trackGeo(new THREE.TorusGeometry(0.46, 0.065, 12, 24)),
+    accent: registry.trackGeo(new THREE.TorusGeometry(0.46, 0.065, 6, 14)),
     ring: wailRing,
   };
 
@@ -2310,6 +2310,7 @@ export interface ProjectileEntity {
   speed: number;
   autoTarget: boolean;
   targetZombieId: number;
+  homingRate: number;
   fromEnemy?: boolean;
   spawnBilePool?: boolean;
 }
@@ -2430,6 +2431,7 @@ export function createProjectileEntity(
     speed,
     autoTarget: false,
     targetZombieId: -1,
+    homingRate: 14,
     fromEnemy,
     spawnBilePool,
   };
@@ -2508,6 +2510,7 @@ export function reconfigureProjectileEntity(
   proj.speed = speed;
   proj.autoTarget = false;
   proj.targetZombieId = -1;
+  proj.homingRate = 14;
   proj.fromEnemy = fromEnemy;
   proj.spawnBilePool = spawnBilePool;
 
@@ -2742,6 +2745,54 @@ export class ParticlePool {
         if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
         return;
       }
+    }
+  }
+
+  public burstImplode(
+    cx: number,
+    cy: number,
+    cz: number,
+    radius: number,
+    colorHex: number,
+    count = 8,
+    life = 0.28,
+    scale = 0.52
+  ): void {
+    const targetCount = Math.max(1, Math.round(count * this.particleScale));
+    const safeLife = Math.max(0.14, life);
+    const invT = 1 / safeLife;
+    let spawned = 0;
+    const { pActive, pLife, pMaxLife, pX, pY, pZ, pVx, pVy, pVz, pScale, pRx, pRy } = wasmKernels;
+    this.colorScratch.setHex(colorHex);
+    for (let i = 0; i < this.effectiveCapacity && spawned < targetCount; i++) {
+      if (pActive[i] === 0) {
+        pActive[i] = 1;
+        this.activeCount++;
+        const a = Math.random() * Math.PI * 2;
+        const elev = (Math.random() - 0.35) * radius * 0.85;
+        const r = radius * (0.7 + Math.random() * 0.5);
+        const sx = cx + Math.cos(a) * r;
+        const sy = Math.max(0.25, cy + elev);
+        const sz = cz + Math.sin(a) * r;
+        const sw = 0.22;
+        pLife[i] = safeLife;
+        pMaxLife[i] = safeLife;
+        pX[i] = sx;
+        pY[i] = sy;
+        pZ[i] = sz;
+        pVx[i] = (cx - sx - Math.sin(a) * r * sw) * invT;
+        pVy[i] = (cy - sy) * invT + 9 * safeLife;
+        pVz[i] = (cz - sz + Math.cos(a) * r * sw) * invT;
+        pScale[i] = scale * (0.75 + Math.random() * 0.5);
+        pRx[i] = Math.random() * 6;
+        pRy[i] = Math.random() * 6;
+        this.mesh.setColorAt(i, this.colorScratch);
+        spawned++;
+      }
+    }
+    if (spawned > 0) {
+      this.mesh.visible = true;
+      if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
     }
   }
 
