@@ -19,10 +19,15 @@ export function detectSoftwareGlFromContext(
   }
 }
 
+export interface DisposableResource {
+  disposeAll(): void;
+}
+
 export class ResourceRegistry {
   private geometries = new Set<THREE.BufferGeometry>();
   private materials = new Set<THREE.Material>();
   private textures = new Set<THREE.Texture>();
+  private disposables = new Set<DisposableResource>();
 
   public trackGeo<T extends THREE.BufferGeometry>(geo: T): T {
     this.geometries.add(geo);
@@ -39,13 +44,20 @@ export class ResourceRegistry {
     return tex;
   }
 
+  public trackDisposable<T extends DisposableResource>(res: T): T {
+    this.disposables.add(res);
+    return res;
+  }
+
   public disposeAll(): void {
     this.geometries.forEach((g) => g.dispose());
     this.materials.forEach((m) => m.dispose());
     this.textures.forEach((t) => t.dispose());
+    this.disposables.forEach((d) => d.disposeAll());
     this.geometries.clear();
     this.materials.clear();
     this.textures.clear();
+    this.disposables.clear();
   }
 }
 
@@ -289,13 +301,16 @@ export interface CharacterShadingOptions {
   rimWeight?: number;
   saturationBoost?: number;
   isUndead?: boolean;
+  /** Enables per-pixel surface mask (R channel of surfaceMaskTex: Skin SSS / Cloth / Hair Sheen / Armor Spec) */
+  useSurfaceMask?: boolean;
+  surfaceMaskTex?: THREE.Texture | null;
 }
 
 /**
  * Stylized Cel-Shaded Figurine Character PBR Shader:
+ * - Supports both painted UV albedo+ORM+Normal atlases and vertex-colored modular props/weapons.
  * - 3-band stepped terminator ramp (highlight / midtone / cel shadow) matching illustrated turnarounds.
- * - Warm rose-peach skin subsurface tint in shadow vs cool slate-indigo shadow depth on cloth & steel.
- * - Crisp anisotropic anime hair sheen band & sharp metallic specular highlights on armor plates.
+ * - Per-pixel or per-material Skin SSS, Hair Sheen, and Metallic Armor Specular without splitting into 5 draw calls.
  * - Crisp Fresnel silhouette rim highlight tinted by class/elemental energy.
  */
 export function applyCharacterShading<T extends THREE.MeshStandardMaterial>(
@@ -309,8 +324,14 @@ export function applyCharacterShading<T extends THREE.MeshStandardMaterial>(
   const rimW = (opts.rimWeight ?? 0.35).toFixed(3);
   const satB = (opts.saturationBoost ?? 1.12).toFixed(3);
   const isUndead = opts.isUndead ? '1.0' : '0.0';
+  const useMask = Boolean(opts.useSurfaceMask);
+  const surfaceMaskUniform: { value: THREE.Texture | null } = {
+    value: opts.surfaceMaskTex ?? null,
+  };
+  mat.userData.surfaceMaskUniform = surfaceMaskUniform;
 
-  mat.customProgramCacheKey = () => `kidapawan-char-cel-${opts.keyId}-v5`;
+  mat.customProgramCacheKey = () =>
+    `kidapawan-char-cel-${opts.keyId}-${useMask ? 'masked' : 'flat'}-v6`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uBattleMix = uniforms.uBattleMix;
     shader.uniforms.uTime = uniforms.uTime;
@@ -318,6 +339,9 @@ export function applyCharacterShading<T extends THREE.MeshStandardMaterial>(
     shader.uniforms.uRimStrength = uniforms.uRimStrength;
     shader.uniforms.uHitFlash = uniforms.uHitFlash;
     shader.uniforms.uSelfIllum = uniforms.uSelfIllum;
+    if (useMask) {
+      shader.uniforms.uSurfaceMaskMap = surfaceMaskUniform;
+    }
 
     shader.vertexShader =
       'varying float vCharHeight;\n' +
@@ -334,13 +358,14 @@ export function applyCharacterShading<T extends THREE.MeshStandardMaterial>(
       uniform float uRimStrength;
       uniform float uHitFlash;
       uniform float uSelfIllum;
+      ${useMask ? 'uniform sampler2D uSurfaceMaskMap;' : ''}
       varying float vCharHeight;\n` +
       shader.fragmentShader
         .replace(
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
-          #if defined( USE_COLOR )
-            totalEmissiveRadiance *= vColor.rgb * uSelfIllum;
+          #if defined( USE_COLOR ) || defined( USE_MAP )
+            totalEmissiveRadiance *= diffuseColor.rgb * uSelfIllum;
           #else
             totalEmissiveRadiance *= uSelfIllum;
           #endif`
@@ -354,6 +379,20 @@ export function applyCharacterShading<T extends THREE.MeshStandardMaterial>(
           vec3 viewN = normalize(normal);
           vec3 viewV = normalize(vViewPosition);
 
+          float maskSub = ${sub};
+          float maskSheen = ${sheen};
+          float maskSpec = ${specW};
+          ${
+            useMask
+              ? `#ifdef USE_MAP
+                float surfId = texture2D(uSurfaceMaskMap, vMapUv).r;
+                maskSub = (1.0 - smoothstep(0.18, 0.30, surfId)) * ${sub};
+                maskSheen = smoothstep(0.54, 0.62, surfId) * (1.0 - smoothstep(0.74, 0.80, surfId)) * ${sheen};
+                maskSpec = smoothstep(0.74, 0.86, surfId) * ${specW};
+              #endif`
+              : ''
+          }
+
           // Primary key light direction in view space for crisp cel terminator
           float ndl = dot(viewN, normalize(vec3(0.28, 0.76, 0.58)));
           float bandShadow = smoothstep(-0.18, -0.06, ndl);
@@ -364,43 +403,49 @@ export function applyCharacterShading<T extends THREE.MeshStandardMaterial>(
           celFactor = mix(celFactor, 1.15, bandHigh);
 
           if (${isUndead} < 0.5) {
-            #if defined( USE_COLOR )
-              // Blend physical scene radiance with crisp cel-stepped base albedo so shadows stay clean & chromatic
-              vec3 celBase = vColor.rgb * celFactor;
+            #if defined( USE_COLOR ) || defined( USE_MAP )
+              // Blend physical scene radiance with crisp cel-stepped base albedo so painted details stay sharp & chromatic
+              vec3 celBase = diffuseColor.rgb * celFactor;
               float envFollow = clamp(0.45 + luma * 0.85, 0.38, 1.25);
-              col = mix(col, celBase * envFollow, 0.42);
+              col = mix(col, celBase * envFollow, 0.44);
             #else
               col *= mix(0.84, 1.12, bandShadow * 0.55 + bandMid * 0.45);
             #endif
           } else {
-            col *= mix(0.76, 1.08, bandShadow * 0.65 + bandHigh * 0.35);
+            #ifdef USE_MAP
+              vec3 undeadCel = diffuseColor.rgb * mix(0.68, 1.08, bandShadow * 0.62 + bandHigh * 0.38);
+              float undeadEnv = clamp(0.42 + luma * 0.9, 0.35, 1.2);
+              col = mix(col, undeadCel * undeadEnv, 0.36);
+            #else
+              col *= mix(0.76, 1.08, bandShadow * 0.65 + bandHigh * 0.35);
+            #endif
           }
 
           // Vivid illustrated color saturation
           float celLuma = dot(col, vec3(0.2126, 0.7152, 0.0722));
           col = max(vec3(0.0), mix(vec3(celLuma), col, ${satB}));
 
-          // Warm rose-peach SSS shadow tint on skin vs subtle cool slate shadow shift on cloth/metal
+          // Warm rose-peach SSS shadow tint on skin vs cool slate shadow shift on cloth/metal
           float shadowMask = 1.0 - bandShadow;
-          vec3 warmSss = vec3(0.085, 0.026, 0.022) * ${sub};
-          vec3 coolShadow = vec3(-0.015, -0.008, 0.024) * (1.0 - ${sub});
+          vec3 warmSss = vec3(0.085, 0.026, 0.022) * maskSub;
+          vec3 coolShadow = vec3(-0.015, -0.008, 0.024) * (1.0 - maskSub);
           col += (warmSss + coolShadow * col) * shadowMask;
 
           // Crisp anime horizontal hair sheen halo
-          if (${sheen} > 0.001) {
+          if (maskSheen > 0.001) {
             float haloPos = smoothstep(0.18, 0.42, viewN.y) * smoothstep(0.76, 0.48, viewN.y);
             float haloFront = smoothstep(0.05, 0.36, viewN.z);
             float crispBand = smoothstep(0.32, 0.52, haloPos * haloFront);
-            col += mix(col, vec3(1.0, 0.98, 0.92), 0.35) * crispBand * ${sheen};
+            col += mix(col, vec3(1.0, 0.98, 0.92), 0.35) * crispBand * maskSheen;
           }
 
-          // Crisp stepped metallic specular band on steel pauldrons, cuirass, faulds & blades
-          if (${specW} > 0.001) {
+          // Crisp stepped metallic specular band on armor plates, gauntlets & buckles
+          if (maskSpec > 0.001) {
             vec3 halfVec = normalize(normalize(vec3(0.26, 0.70, 0.66)) + viewV);
             float ndh = dot(viewN, halfVec);
             float sharpSpec = smoothstep(0.76, 0.82, ndh);
             float broadSpec = smoothstep(0.48, 0.58, ndh) * 0.28;
-            col += vec3(0.95, 0.98, 1.0) * (sharpSpec + broadSpec) * ${specW};
+            col += vec3(0.95, 0.98, 1.0) * (sharpSpec + broadSpec) * maskSpec;
           }
 
           // Grounding vertical ambient occlusion
@@ -411,8 +456,8 @@ export function applyCharacterShading<T extends THREE.MeshStandardMaterial>(
           float rimRaw = 1.0 - clamp(abs(dot(viewN, viewV)), 0.0, 1.0);
           float crispRim = smoothstep(0.56, 0.78, rimRaw);
           float topBias = 0.40 + 0.60 * smoothstep(-0.22, 0.72, viewN.y);
-          #if defined( USE_COLOR )
-            vec3 rimHue = mix(vColor.rgb * 1.15, uRimColor, 0.58);
+          #if defined( USE_COLOR ) || defined( USE_MAP )
+            vec3 rimHue = mix(diffuseColor.rgb * 1.15, uRimColor, 0.58);
           #else
             vec3 rimHue = uRimColor;
           #endif
@@ -430,6 +475,49 @@ export function applyCharacterShading<T extends THREE.MeshStandardMaterial>(
       );
   };
   return mat;
+}
+
+/**
+ * Creates a single-draw-call unified character material driven by painted Albedo + Normal + packed ORM/Mask maps.
+ */
+export function createAtlasCharacterMaterial(
+  uniforms: CharacterShaderUniforms,
+  registry: ResourceRegistry,
+  texBundle: { albedoMap: THREE.Texture; normalMap: THREE.Texture; ormMap: THREE.Texture },
+  opts: {
+    keyId: string;
+    isUndead?: boolean;
+    lowShimmer?: boolean;
+  }
+): THREE.MeshStandardMaterial {
+  const mat = registry.trackMat(
+    new THREE.MeshStandardMaterial({
+      map: texBundle.albedoMap,
+      normalMap: texBundle.normalMap,
+      normalScale: new THREE.Vector2(opts.isUndead ? 0.65 : 0.42, opts.isUndead ? 0.65 : 0.42),
+      roughnessMap: texBundle.ormMap,
+      metalnessMap: texBundle.ormMap,
+      roughness: 1.0,
+      metalness: opts.lowShimmer ? 0.35 : 0.9,
+      envMapIntensity: opts.isUndead ? 0.52 : opts.lowShimmer ? 0.32 : 0.85,
+      flatShading: false,
+      vertexColors: false,
+      emissive: opts.isUndead ? new THREE.Color(0x000000) : new THREE.Color(0xffffff),
+      emissiveIntensity: opts.isUndead ? 0 : opts.lowShimmer ? 0.9 : 2.35,
+    })
+  );
+
+  return applyCharacterShading(mat, uniforms, {
+    keyId: opts.keyId,
+    subsurface: opts.isUndead ? 0.22 : 0.92,
+    hairSheen: opts.isUndead ? 0.0 : 0.34,
+    armorSpec: opts.isUndead ? 0.14 : opts.lowShimmer ? 0.12 : 0.36,
+    rimWeight: opts.isUndead ? 0.18 : opts.lowShimmer ? 0.14 : 0.38,
+    saturationBoost: opts.isUndead ? 1.03 : 1.1,
+    isUndead: opts.isUndead,
+    useSurfaceMask: true,
+    surfaceMaskTex: texBundle.ormMap,
+  });
 }
 
 export interface MaterialPalette {
@@ -844,7 +932,7 @@ export function createMaterialPalette(registry: ResourceRegistry): MaterialPalet
       color: 0xffffff,
       emissive: new THREE.Color(0xfef08a),
       emissiveIntensity: 0.9,
-      flatShading: true,
+      flatShading: false,
       roughness: 0.45,
       metalness: 0.05,
     })

@@ -19,7 +19,7 @@ import { computePoiseDecay, computePoiseHit, PoiseHitResult } from './combatMath
 import slamDecalUrl from '../assets/vfx/telegraph_slam_ring.png';
 import chargeDecalUrl from '../assets/vfx/telegraph_charge_lane.png';
 import cataclysmDecalUrl from '../assets/vfx/telegraph_cataclysm_nova.png';
-import { buildServantClassMesh, WORLD_RIG_SCALE } from './characterModels';
+import { buildServantClassMesh, BuiltServantMesh, WORLD_RIG_SCALE } from './characterModels';
 import { CHARACTER_MOVESETS } from './characterMovesets';
 import {
   AttackAnimPhase,
@@ -28,6 +28,13 @@ import {
   CharacterRigAnimator,
   RigSockets,
 } from './characterRig';
+import {
+  AtlasRect,
+  CharacterSkinId,
+  ENEMY_UV_ATLAS,
+  getCharacterTextureCache,
+} from './characterTextures';
+import { countObjectTriangles } from './characterTopology';
 import {
   ENEMY_TIER_MODS,
   EnemyTier,
@@ -38,7 +45,12 @@ import {
 } from './constants';
 import { getLodConfigForTier, QualityTier, setHierarchyLayer } from './layerBloomPass';
 import { ElementType, ServantClass } from './loadout';
-import { colorizeGeometry, MaterialPalette, ResourceRegistry } from './materials';
+import {
+  colorizeGeometry,
+  createAtlasCharacterMaterial,
+  MaterialPalette,
+  ResourceRegistry,
+} from './materials';
 import {
   applyPolarArcUVs,
   createArcaneRuneCircleShaderMaterial,
@@ -79,6 +91,9 @@ export interface PlayerRig {
   classTriangleCounts: Record<ServantClass, number>;
   getActiveSockets: () => RigSockets;
   setWeaponClass: (cls: ServantClass, elementHex: number, element?: ElementType) => void;
+  setOutfitSkin: (skinId: CharacterSkinId) => void;
+  setQualityTier: (tier: QualityTier) => void;
+  getActiveSkinId: () => CharacterSkinId;
   setGlowEnabled: (enabled: boolean) => void;
   playAttackClip: (clipName: string, durationSec?: number) => void;
   setAttackPhase: (phase: AttackAnimPhase, progress: number) => void;
@@ -93,10 +108,13 @@ interface ClassModelBundle {
   rig: CharacterRig;
   animator: CharacterRigAnimator;
   parts: Array<{ mesh: THREE.Mesh; defaultMat: THREE.Material }>;
+  bodyMesh: THREE.SkinnedMesh;
+  bodyMat: THREE.MeshStandardMaterial;
+  skinId: CharacterSkinId;
+  qualityTier: QualityTier;
+  textureKey: string | null;
   triangleCount: number;
 }
-
-type MatKey = 'matte' | 'cloth' | 'metal' | 'stone' | 'trim';
 
 interface ColorPartSpec {
   geo: THREE.BufferGeometry;
@@ -144,30 +162,8 @@ function mergeColorizedParts(
   if (!merged) {
     return colorizeGeometry(new THREE.BoxGeometry(0.4, 0.4, 0.4), 0x94a3b8, 0.02, registry);
   }
-  // Recompute flat per-triangle normals on non-indexed enemy geometry for crisp rough edges
+  // Recompute flat per-triangle normals on non-indexed accent geometry
   merged.computeVertexNormals();
-  return registry.trackGeo(merged);
-}
-
-function mergeTrimParts(
-  parts: ColorPartSpec[],
-  registry: ResourceRegistry
-): THREE.BufferGeometry {
-  const prepped: THREE.BufferGeometry[] = [];
-  for (const p of parts) {
-    applyPartTransform(p.geo, p.pos, p.rot, p.scale);
-    if (!p.geo.attributes.normal) p.geo.computeVertexNormals();
-    const nonIdx = p.geo.index ? p.geo.toNonIndexed() : p.geo;
-    if (nonIdx !== p.geo) p.geo.dispose();
-    if (nonIdx.attributes.uv) nonIdx.deleteAttribute('uv');
-    if (nonIdx.attributes.color) nonIdx.deleteAttribute('color');
-    prepped.push(nonIdx);
-  }
-  const merged = mergeGeometries(prepped, false);
-  for (const g of prepped) g.dispose();
-  if (!merged) {
-    return registry.trackGeo(new THREE.SphereGeometry(0.04, 10, 8));
-  }
   return registry.trackGeo(merged);
 }
 
@@ -223,16 +219,20 @@ function gLimbLathe(rTop: number, rMid: number, rBot: number, height: number, ra
  * - ~25-30% triangle budget concentrated in chiseled Head/Face/Hair silhouette
  * - Crisp PBR material separation across Skin, Hair, Cloth, Leather, Armor & Elemental Trim
  */
-export function createPlayerRig(palette: MaterialPalette, registry: ResourceRegistry): PlayerRig {
+export function createPlayerRig(
+  palette: MaterialPalette,
+  registry: ResourceRegistry,
+  initialQualityTier: QualityTier = 'high'
+): PlayerRig {
   const group = new THREE.Group();
   const bodyParts: Array<{ mesh: THREE.Mesh; defaultMat: THREE.Material }> = [];
+  const texCache = getCharacterTextureCache(registry);
 
   const shadow = new THREE.Mesh(palette.shadowGeo, palette.contactShadowHero);
   shadow.position.y = 0.025;
   group.add(shadow);
 
   // Dedicated real PointLight: actively casts rich saturated colored light onto the ground and scene
-  // Modern Three.js physically correct decay=2: high intensity (28) and distance (14) with castShadow=false prevents self-shadowing
   const charLight = new THREE.PointLight(0xff5a36, 0, 14, 2.0);
   charLight.position.set(0, 1.45, 0.15);
   charLight.castShadow = false;
@@ -249,12 +249,66 @@ export function createPlayerRig(palette: MaterialPalette, registry: ResourceRegi
     })
   );
 
+  // Lightweight 1x1 placeholder texture for offscreen inactive classes so they hold 0 atlas RAM until equipped
+  const placeholderTex = registry.trackTex(
+    new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1, THREE.RGBAFormat)
+  );
+  placeholderTex.needsUpdate = true;
+
+  let activeClass: ServantClass = 'saber';
+  let activeSkinId: CharacterSkinId = 'default';
+  let activeQualityTier: QualityTier = initialQualityTier;
+
   const buildClassBundle = (cls: ServantClass): ClassModelBundle => {
     const rig = buildHumanoidRig(cls);
-    const { parts, totalTriangles } = buildServantClassMesh(cls, rig, palette, registry, elementalTrimMat);
+    const built: BuiltServantMesh = buildServantClassMesh(
+      cls,
+      rig,
+      palette,
+      registry,
+      elementalTrimMat,
+      activeSkinId,
+      activeQualityTier
+    );
     const animator = new CharacterRigAnimator(rig);
+    animator.setSecondaryBonesEnabled(activeQualityTier !== 'low');
     group.add(rig.root);
-    return { rig, animator, parts, triangleCount: totalTriangles };
+
+    // Release offscreen classes' initial textures until selected so only 1 hero atlas stays resident
+    if (cls !== 'saber') {
+      const oldKey = built.textureKey;
+      built.bodyMat.map = placeholderTex;
+      built.bodyMat.normalMap = placeholderTex;
+      built.bodyMat.roughnessMap = placeholderTex;
+      built.bodyMat.metalnessMap = placeholderTex;
+      if (built.bodyMat.userData.surfaceMaskUniform) {
+        built.bodyMat.userData.surfaceMaskUniform.value = placeholderTex;
+      }
+      texCache.release(oldKey);
+      return {
+        rig,
+        animator,
+        parts: built.parts,
+        bodyMesh: built.bodyMesh,
+        bodyMat: built.bodyMat,
+        skinId: activeSkinId,
+        qualityTier: activeQualityTier,
+        textureKey: null,
+        triangleCount: built.totalTriangles,
+      };
+    }
+
+    return {
+      rig,
+      animator,
+      parts: built.parts,
+      bodyMesh: built.bodyMesh,
+      bodyMat: built.bodyMat,
+      skinId: built.skinId,
+      qualityTier: built.qualityTier,
+      textureKey: built.textureKey,
+      triangleCount: built.totalTriangles,
+    };
   };
 
   const classBundles: Record<ServantClass, ClassModelBundle> = {
@@ -289,9 +343,45 @@ export function createPlayerRig(palette: MaterialPalette, registry: ResourceRegi
     elementOrbMeshes.push(orb);
   }
 
-  let activeClass: ServantClass = 'saber';
   let glowEnabled = false;
   let activeShowcasePose: 'idle' | 'weapon' | 'runes' | null = null;
+
+  const syncBundleTexture = (cls: ServantClass, bundle: ClassModelBundle, parkUnused: boolean): void => {
+    if (parkUnused) {
+      if (bundle.textureKey !== null) {
+        const prevKey = bundle.textureKey;
+        bundle.bodyMat.map = placeholderTex;
+        bundle.bodyMat.normalMap = placeholderTex;
+        bundle.bodyMat.roughnessMap = placeholderTex;
+        bundle.bodyMat.metalnessMap = placeholderTex;
+        if (bundle.bodyMat.userData.surfaceMaskUniform) {
+          bundle.bodyMat.userData.surfaceMaskUniform.value = placeholderTex;
+        }
+        bundle.textureKey = null;
+        texCache.release(prevKey);
+      }
+      return;
+    }
+
+    const nextTex = texCache.acquireHeroSkin(cls, activeSkinId, activeQualityTier);
+    if (bundle.textureKey === nextTex.key) {
+      // Balance refCount since acquireHeroSkin incremented it on hit
+      texCache.release(nextTex.key);
+      return;
+    }
+    const prevKey = bundle.textureKey;
+    bundle.bodyMat.map = nextTex.albedoMap;
+    bundle.bodyMat.normalMap = nextTex.normalMap;
+    bundle.bodyMat.roughnessMap = nextTex.ormMap;
+    bundle.bodyMat.metalnessMap = nextTex.ormMap;
+    if (bundle.bodyMat.userData.surfaceMaskUniform) {
+      bundle.bodyMat.userData.surfaceMaskUniform.value = nextTex.ormMap;
+    }
+    bundle.textureKey = nextTex.key;
+    bundle.skinId = activeSkinId;
+    bundle.qualityTier = activeQualityTier;
+    texCache.release(prevKey);
+  };
 
   const result: PlayerRig = {
     group,
@@ -314,6 +404,22 @@ export function createPlayerRig(palette: MaterialPalette, registry: ResourceRegi
       elementalAuraGroup.visible = enabled;
     },
     getActiveSockets: () => classBundles[activeClass].rig.sockets,
+    getActiveSkinId: () => activeSkinId,
+    setOutfitSkin: (skinId: CharacterSkinId) => {
+      if (activeSkinId === skinId) return;
+      activeSkinId = skinId;
+      syncBundleTexture(activeClass, classBundles[activeClass], false);
+    },
+    setQualityTier: (tier: QualityTier) => {
+      if (activeQualityTier === tier) return;
+      activeQualityTier = tier;
+      for (const [key, bundle] of Object.entries(classBundles) as Array<[ServantClass, ClassModelBundle]>) {
+        bundle.animator.setSecondaryBonesEnabled(tier !== 'low');
+        if (key === activeClass) {
+          syncBundleTexture(key, bundle, false);
+        }
+      }
+    },
     setWeaponClass: (cls: ServantClass, elementHex: number, element?: ElementType) => {
       activeClass = cls;
       elementalTrimMat.color.setHex(elementHex);
@@ -325,10 +431,12 @@ export function createPlayerRig(palette: MaterialPalette, registry: ResourceRegi
       charLight.distance = 14;
       result.triangleCount = classTriangleCounts[cls];
 
-      for (const [key, bundle] of Object.entries(classBundles)) {
+      for (const [key, bundle] of Object.entries(classBundles) as Array<[ServantClass, ClassModelBundle]>) {
         const isActive = key === cls;
         bundle.rig.root.visible = isActive;
+        syncBundleTexture(key, bundle, !isActive);
         if (isActive) {
+          bundle.animator.setSecondaryBonesEnabled(activeQualityTier !== 'low');
           bodyParts.length = 0;
           bodyParts.push(...bundle.parts);
           bundle.animator.setShowcasePose(activeShowcasePose);
@@ -451,13 +559,29 @@ export function createPlayerRig(palette: MaterialPalette, registry: ResourceRegi
   };
 }
 
+export interface ZombieRigSpec {
+  legSpread: number;
+  legTopY: number;
+  torsoY: number;
+  armY: number;
+  armSpread: number;
+  headY: number;
+  headZ: number;
+  baseHipsY: number;
+  hoverOffset: number;
+  restTorsoRotX: number;
+  restArmRotX: number;
+}
+
 export interface ZombieMeshParts {
-  leg: THREE.BufferGeometry;
-  boot: THREE.BufferGeometry;
-  torso: THREE.BufferGeometry;
-  arm: THREE.BufferGeometry;
-  head: THREE.BufferGeometry;
-  accent: THREE.BufferGeometry;
+  bodyGeo: THREE.BufferGeometry;
+  material: THREE.MeshStandardMaterial;
+  rigSpec: ZombieRigSpec;
+  boneInverses: THREE.Matrix4[];
+  triangleCount: number;
+  textureKey: string;
+  qualityTier: QualityTier;
+  accent?: THREE.BufferGeometry;
   ring?: THREE.BufferGeometry;
 }
 
@@ -470,289 +594,619 @@ export interface ZombieTemplateSet {
   boss: ZombieMeshParts & { ring: THREE.BufferGeometry };
 }
 
-export function createZombieTemplates(registry: ResourceRegistry): ZombieTemplateSet {
+type EnemyBoneNodes = {
+  bones: THREE.Bone[];
+  hips: THREE.Bone;
+  hipL: THREE.Bone;
+  leftLeg: THREE.Bone;
+  hipR: THREE.Bone;
+  rightLeg: THREE.Bone;
+  torso: THREE.Bone;
+  shoulderL: THREE.Bone;
+  leftArm: THREE.Bone;
+  shoulderR: THREE.Bone;
+  rightArm: THREE.Bone;
+  head: THREE.Bone;
+};
+
+function buildZombieSkeletonNodes(spec: ZombieRigSpec): EnemyBoneNodes {
+  const hips = new THREE.Bone();
+  hips.position.set(0, spec.baseHipsY, 0);
+
+  const hipL = new THREE.Bone();
+  hipL.position.set(-spec.legSpread, 0, 0);
+  const leftLeg = new THREE.Bone();
+  hipL.add(leftLeg);
+
+  const hipR = new THREE.Bone();
+  hipR.position.set(spec.legSpread, 0, 0);
+  const rightLeg = new THREE.Bone();
+  hipR.add(rightLeg);
+
+  const torso = new THREE.Bone();
+  torso.position.set(0, spec.torsoY - spec.baseHipsY, 0);
+
+  const shoulderL = new THREE.Bone();
+  shoulderL.position.set(-spec.armSpread, spec.armY - spec.torsoY, 0.1);
+  const leftArm = new THREE.Bone();
+  shoulderL.add(leftArm);
+
+  const shoulderR = new THREE.Bone();
+  shoulderR.position.set(spec.armSpread, spec.armY - spec.torsoY, 0.1);
+  const rightArm = new THREE.Bone();
+  shoulderR.add(rightArm);
+
+  const head = new THREE.Bone();
+  head.position.set(0, spec.headY - spec.torsoY, spec.headZ);
+
+  hips.add(hipL, hipR, torso);
+  torso.add(shoulderL, shoulderR, head);
+
+  return {
+    bones: [hips, hipL, leftLeg, hipR, rightLeg, torso, shoulderL, leftArm, shoulderR, rightArm, head],
+    hips,
+    hipL,
+    leftLeg,
+    hipR,
+    rightLeg,
+    torso,
+    shoulderL,
+    leftArm,
+    shoulderR,
+    rightArm,
+    head,
+  };
+}
+
+const ENEMY_CREASE_COS = [
+  -0.45, // 0: flesh / skull / robe (smooth shaded so painted eyes & jaws stay crisp)
+  0.05,  // 1: ragged leather / shoulder wraps
+  0.42,  // 2: bone plates / armor horns / claws
+];
+
+class EnemySkinnedBuilder {
+  private readonly nodes: EnemyBoneNodes;
+  private readonly positions: number[] = [];
+  private readonly uvs: number[] = [];
+  private readonly bucketIds: number[] = [];
+  private readonly skinIndices: number[] = [];
+  private readonly skinWeights: number[] = [];
+
+  constructor(spec: ZombieRigSpec) {
+    this.nodes = buildZombieSkeletonNodes(spec);
+    const neutralRoot = new THREE.Group();
+    neutralRoot.add(this.nodes.hips);
+    neutralRoot.updateMatrixWorld(true);
+  }
+
+  public addPart(
+    boneIdx: number,
+    geo: THREE.BufferGeometry,
+    uvRegion: keyof typeof ENEMY_UV_ATLAS,
+    opts?: {
+      bucket?: 0 | 1 | 2;
+      pos?: [number, number, number];
+      rot?: [number, number, number];
+      scale?: [number, number, number];
+      uvVRange?: [number, number];
+      frontHead?: boolean;
+    }
+  ): void {
+    const bucket = opts?.bucket ?? 0;
+    applyPartTransform(geo, opts?.pos, opts?.rot, opts?.scale);
+
+    const nonIdx = geo.index ? geo.toNonIndexed() : geo;
+    if (nonIdx !== geo) geo.dispose();
+
+    const posAttr = nonIdx.getAttribute('position') as THREE.BufferAttribute | undefined;
+    if (!posAttr || posAttr.count < 3) {
+      nonIdx.dispose();
+      return;
+    }
+
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let maxX = 0.05;
+    for (let i = 0; i < posAttr.count; i++) {
+      const lx = posAttr.getX(i);
+      const ly = posAttr.getY(i);
+      if (ly < minY) minY = ly;
+      if (ly > maxY) maxY = ly;
+      const ax = Math.abs(lx);
+      if (ax > maxX) maxX = ax;
+    }
+    const spanY = Math.max(0.02, maxY - minY);
+    const rect: AtlasRect = ENEMY_UV_ATLAS[uvRegion];
+    const [vLo, vHi] = opts?.uvVRange ?? [0.06, 0.94];
+    const boneMat = this.nodes.bones[boneIdx].matrixWorld;
+    const vTmp = new THREE.Vector3();
+
+    const triVerts = Math.floor(posAttr.count / 3) * 3;
+    for (let i = 0; i < triVerts; i++) {
+      const lx = posAttr.getX(i);
+      const ly = posAttr.getY(i);
+      const lz = posAttr.getZ(i);
+
+      let uNorm: number;
+      if (opts?.frontHead) {
+        if (lz >= 0) {
+          uNorm = 0.5 + THREE.MathUtils.clamp(lx / maxX, -1, 1) * 0.28;
+        } else {
+          uNorm = lx >= 0 ? THREE.MathUtils.lerp(0.78, 0.96, -lz / maxX) : THREE.MathUtils.lerp(0.22, 0.04, -lz / maxX);
+        }
+      } else {
+        uNorm = 0.5 + Math.atan2(lx, lz) / (Math.PI * 2);
+      }
+      const vNorm = THREE.MathUtils.lerp(vLo, vHi, (ly - minY) / spanY);
+      const u = THREE.MathUtils.lerp(rect.u0, rect.u1, THREE.MathUtils.clamp(uNorm, 0.01, 0.99));
+      const v = THREE.MathUtils.lerp(rect.v0, rect.v1, THREE.MathUtils.clamp(vNorm, 0.01, 0.99));
+
+      vTmp.set(lx, ly, lz).applyMatrix4(boneMat);
+      this.positions.push(vTmp.x, vTmp.y, vTmp.z);
+      this.uvs.push(u, v);
+      this.bucketIds.push(bucket);
+      this.skinIndices.push(boneIdx, 0, 0, 0);
+      this.skinWeights.push(1, 0, 0, 0);
+    }
+
+    nonIdx.dispose();
+  }
+
+  public finalize(registry: ResourceRegistry): {
+    bodyGeo: THREE.BufferGeometry;
+    boneInverses: THREE.Matrix4[];
+    triangleCount: number;
+  } {
+    const skel = new THREE.Skeleton(this.nodes.bones);
+    skel.calculateInverses();
+    const boneInverses = skel.boneInverses.map((m) => m.clone());
+
+    const vertCount = this.positions.length / 3;
+    const triCount = Math.floor(vertCount / 3);
+    const faceNormals = new Float32Array(triCount * 3);
+    const posToTris = new Map<string, number[]>();
+
+    for (let t = 0; t < triCount; t++) {
+      const i0 = t * 9;
+      const ax = this.positions[i0];
+      const ay = this.positions[i0 + 1];
+      const az = this.positions[i0 + 2];
+      const abx = this.positions[i0 + 3] - ax;
+      const aby = this.positions[i0 + 4] - ay;
+      const abz = this.positions[i0 + 5] - az;
+      const acx = this.positions[i0 + 6] - ax;
+      const acy = this.positions[i0 + 7] - ay;
+      const acz = this.positions[i0 + 8] - az;
+      faceNormals[t * 3] = aby * acz - abz * acy;
+      faceNormals[t * 3 + 1] = abz * acx - abx * acz;
+      faceNormals[t * 3 + 2] = abx * acy - aby * acx;
+
+      for (let k = 0; k < 3; k++) {
+        const vOff = i0 + k * 3;
+        const pKey = `${Math.round(this.positions[vOff] * 4000)}_${Math.round(this.positions[vOff + 1] * 4000)}_${Math.round(this.positions[vOff + 2] * 4000)}`;
+        let list = posToTris.get(pKey);
+        if (!list) {
+          list = [];
+          posToTris.set(pKey, list);
+        }
+        list.push(t);
+      }
+    }
+
+    const weldedPos: number[] = [];
+    const weldedNorm: number[] = [];
+    const weldedUv: number[] = [];
+    const weldedSkinIdx: number[] = [];
+    const weldedSkinW: number[] = [];
+    const indices: number[] = [];
+    const weldMap = new Map<string, number>();
+
+    for (let t = 0; t < triCount; t++) {
+      const no = t * 3;
+      const fnx = faceNormals[no];
+      const fny = faceNormals[no + 1];
+      const fnz = faceNormals[no + 2];
+      const fLen = Math.hypot(fnx, fny, fnz) || 1;
+      const ux = fnx / fLen;
+      const uy = fny / fLen;
+      const uz = fnz / fLen;
+
+      for (let k = 0; k < 3; k++) {
+        const vIdx = t * 3 + k;
+        const vOff = vIdx * 3;
+        const uvOff = vIdx * 2;
+        const sOff = vIdx * 4;
+        const bId = this.bucketIds[vIdx];
+        const creaseCos = ENEMY_CREASE_COS[bId] ?? 0.05;
+        const pKey = `${Math.round(this.positions[vOff] * 4000)}_${Math.round(this.positions[vOff + 1] * 4000)}_${Math.round(this.positions[vOff + 2] * 4000)}`;
+        const neighbors = posToTris.get(pKey);
+        let sx = 0;
+        let sy = 0;
+        let sz = 0;
+        if (neighbors) {
+          for (let n = 0; n < neighbors.length; n++) {
+            const nt = neighbors[n];
+            if (this.bucketIds[nt * 3] !== bId) continue;
+            const nno = nt * 3;
+            const nnx = faceNormals[nno];
+            const nny = faceNormals[nno + 1];
+            const nnz = faceNormals[nno + 2];
+            const nLen = Math.hypot(nnx, nny, nnz) || 1;
+            if ((ux * nnx + uy * nny + uz * nnz) / nLen >= creaseCos) {
+              sx += nnx;
+              sy += nny;
+              sz += nnz;
+            }
+          }
+        }
+        const sLen = Math.hypot(sx, sy, sz);
+        const nx = sLen > 1e-8 ? sx / sLen : ux;
+        const ny = sLen > 1e-8 ? sy / sLen : uy;
+        const nz = sLen > 1e-8 ? sz / sLen : uz;
+
+        const u = this.uvs[uvOff];
+        const v = this.uvs[uvOff + 1];
+        const wKey = `${pKey}|${bId}|${Math.round(nx * 500)}_${Math.round(ny * 500)}_${Math.round(nz * 500)}|${Math.round(u * 2000)}_${Math.round(v * 2000)}|${this.skinIndices[sOff]}`;
+        let outIdx = weldMap.get(wKey);
+        if (outIdx === undefined) {
+          outIdx = weldedPos.length / 3;
+          weldMap.set(wKey, outIdx);
+          weldedPos.push(this.positions[vOff], this.positions[vOff + 1], this.positions[vOff + 2]);
+          weldedNorm.push(nx, ny, nz);
+          weldedUv.push(u, v);
+          weldedSkinIdx.push(this.skinIndices[sOff], 0, 0, 0);
+          weldedSkinW.push(1, 0, 0, 0);
+        }
+        indices.push(outIdx);
+      }
+    }
+
+    const bodyGeo = new THREE.BufferGeometry();
+    bodyGeo.setAttribute('position', new THREE.Float32BufferAttribute(weldedPos, 3));
+    bodyGeo.setAttribute('normal', new THREE.Float32BufferAttribute(weldedNorm, 3));
+    bodyGeo.setAttribute('uv', new THREE.Float32BufferAttribute(weldedUv, 2));
+    bodyGeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(weldedSkinIdx, 4));
+    bodyGeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weldedSkinW, 4));
+    bodyGeo.setIndex(indices);
+    bodyGeo.computeTangents();
+    bodyGeo.computeBoundingSphere();
+
+    return {
+      bodyGeo: registry.trackGeo(bodyGeo),
+      boneInverses,
+      triangleCount: triCount,
+    };
+  }
+}
+
+export function createZombieTemplates(
+  registry: ResourceRegistry,
+  palette?: MaterialPalette,
+  qualityTier: QualityTier = 'high'
+): ZombieTemplateSet {
+  const texCache = getCharacterTextureCache(registry);
   const huskRing = registry.trackGeo(new THREE.PlaneGeometry(6.4, 6.4).rotateX(-Math.PI / 2));
   const bloatRing = registry.trackGeo(new THREE.PlaneGeometry(8.2, 8.2).rotateX(-Math.PI / 2));
   const wailRing = registry.trackGeo(new THREE.PlaneGeometry(11.0, 11.0).rotateX(-Math.PI / 2));
   const bossRing = registry.trackGeo(new THREE.RingGeometry(4.8, 5.8, 20).rotateX(-Math.PI / 2));
 
-  // 1. SHAMBLER: Faceted hunched coat + low-poly sculpted limbs
+  const createEnemyMat = (kind: ZombieKind): { material: THREE.MeshStandardMaterial; textureKey: string } => {
+    const tex = texCache.acquireEnemyAtlas(kind, qualityTier);
+    const mat = palette
+      ? createAtlasCharacterMaterial(palette.characterUniforms, registry, tex, {
+          keyId: `enemy-${kind}`,
+          isUndead: true,
+        })
+      : registry.trackMat(
+          new THREE.MeshStandardMaterial({
+            map: tex.albedoMap,
+            normalMap: tex.normalMap,
+            roughnessMap: tex.ormMap,
+            metalnessMap: tex.ormMap,
+            roughness: 1.0,
+            metalness: 0.9,
+            flatShading: false,
+          })
+        );
+    return { material: mat, textureKey: tex.key };
+  };
+
+  // Bone indices: 2=leftLeg, 4=rightLeg, 5=torso, 7=leftArm, 9=rightArm, 10=head
+  // 1. SHAMBLER (~1,000 tris single SkinnedMesh)
+  const shamblerSpec: ZombieRigSpec = {
+    legSpread: 0.21,
+    legTopY: 0.72,
+    torsoY: 1.24,
+    armY: 1.54,
+    armSpread: 0.48,
+    headY: 2.02,
+    headZ: 0.08,
+    hoverOffset: 0,
+    baseHipsY: 0.72,
+    restTorsoRotX: 0.16,
+    restArmRotX: -1.35,
+  };
+  const shB = new EnemySkinnedBuilder(shamblerSpec);
+  shB.addPart(5, gLimbLathe(0.39, 0.34, 0.28, 0.96, 12), 'torso', { bucket: 0, scale: [1.05, 1, 0.78] });
+  shB.addPart(5, gBox(0.34, 0.44, 0.14), 'torso', { bucket: 1, pos: [0, 0.06, 0.22], uvVRange: [0.35, 0.78] });
+  shB.addPart(5, gBox(0.22, 0.86, 0.42), 'torso', { bucket: 1, pos: [-0.25, -0.02, -0.04], rot: [0, 0, 0.08] });
+  shB.addPart(5, gBox(0.22, 0.86, 0.42), 'torso', { bucket: 1, pos: [0.25, -0.02, -0.04], rot: [0, 0, -0.08] });
+  shB.addPart(5, gTorus(0.28, 0.072, 5, 10), 'accent', { bucket: 1, pos: [0, 0.44, 0.04], rot: [Math.PI / 2, 0, 0] });
+  shB.addPart(10, gSphere(0.29, 12, 8), 'head', { bucket: 0, scale: [0.94, 1.12, 1.05], frontHead: true });
+  shB.addPart(10, gBox(0.32, 0.07, 0.14), 'head', { bucket: 1, pos: [0, 0.14, 0.2], uvVRange: [0.58, 0.72] });
+  for (const [armBone, s] of [[7, -1], [9, 1]] as const) {
+    shB.addPart(armBone, gLimbLathe(0.13, 0.11, 0.08, 0.78, 8), 'limbs', { bucket: 0, pos: [0, -0.4, 0], uvVRange: [0.46, 0.96] });
+    shB.addPart(armBone, gCone(0.042, 0.19, 4, 1), 'limbs', { bucket: 2, pos: [-0.04 * s, -0.84, 0.02], rot: [Math.PI, 0, 0.15 * s], uvVRange: [0.02, 0.11] });
+    shB.addPart(armBone, gCone(0.042, 0.19, 4, 1), 'limbs', { bucket: 2, pos: [0.04 * s, -0.84, 0.02], rot: [Math.PI, 0, -0.15 * s], uvVRange: [0.02, 0.11] });
+  }
+  for (const legBone of [2, 4] as const) {
+    shB.addPart(legBone, gLimbLathe(0.15, 0.13, 0.105, 0.72, 8), 'limbs', { bucket: 1, pos: [0, -0.36, 0], uvVRange: [0.14, 0.44] });
+    shB.addPart(legBone, gSphere(0.13, 6, 4), 'limbs', { bucket: 1, pos: [0, -0.64, 0.06], scale: [0.95, 0.72, 1.45], uvVRange: [0.04, 0.22] });
+  }
+  const shBuilt = shB.finalize(registry);
+  const shMat = createEnemyMat('shambler');
   const shambler: ZombieMeshParts = {
-    torso: mergeColorizedParts(
-      [
-        { geo: gLimbLathe(0.39, 0.34, 0.28, 0.96, 8), hex: 0x7e8c76, pos: [0, 0, 0], scale: [1.05, 1, 0.78] },
-        { geo: new THREE.BoxGeometry(0.34, 0.42, 0.14), hex: 0x8f3232, pos: [0, 0.08, 0.22] },
-        { geo: new THREE.BoxGeometry(0.22, 0.88, 0.44), hex: 0x566048, pos: [-0.25, -0.02, -0.04], rot: [0, 0, 0.08] },
-        { geo: new THREE.BoxGeometry(0.22, 0.88, 0.44), hex: 0x4d5640, pos: [0.25, -0.02, -0.04], rot: [0, 0, -0.08] },
-        { geo: new THREE.BoxGeometry(0.48, 0.84, 0.18), hex: 0x48503c, pos: [0, 0, -0.19] },
-      ],
-      registry
-    ),
-    head: mergeColorizedParts(
-      [
-        { geo: gLimbLathe(0.24, 0.33, 0.21, 0.56, 8), hex: 0x94a38b, scale: [0.95, 1, 1.05] },
-        { geo: new THREE.SphereGeometry(0.06, 6, 4), hex: 0x1e293b, pos: [-0.11, 0.06, 0.26] },
-        { geo: new THREE.SphereGeometry(0.06, 6, 4), hex: 0x1e293b, pos: [0.11, 0.06, 0.26] },
-        { geo: new THREE.BoxGeometry(0.34, 0.06, 0.14), hex: 0x82917a, pos: [0, 0.14, 0.22] },
-        { geo: new THREE.BoxGeometry(0.21, 0.15, 0.18), hex: 0x7c3636, pos: [0, -0.22, 0.15], rot: [0.28, 0, 0] },
-      ],
-      registry
-    ),
-    arm: mergeColorizedParts(
-      [
-        { geo: gLimbLathe(0.13, 0.115, 0.1, 0.42, 7), hex: 0x566048, pos: [0, -0.2, 0] },
-        { geo: gLimbLathe(0.105, 0.095, 0.078, 0.44, 7), hex: 0x9aa68f, pos: [0, -0.58, 0] },
-        { geo: new THREE.ConeGeometry(0.045, 0.19, 5), hex: 0x6b7263, pos: [-0.04, -0.84, 0.02], rot: [Math.PI, 0, 0.15] },
-        { geo: new THREE.ConeGeometry(0.045, 0.19, 5), hex: 0x6b7263, pos: [0.04, -0.84, 0.02], rot: [Math.PI, 0, -0.15] },
-      ],
-      registry
-    ),
-    leg: mergeColorizedParts(
-      [
-        { geo: gLimbLathe(0.15, 0.13, 0.105, 0.72, 7), hex: 0x455568 },
-        { geo: new THREE.BoxGeometry(0.17, 0.14, 0.17), hex: 0x8f3232, pos: [0, -0.1, 0.07] },
-      ],
-      registry
-    ),
-    boot: mergeColorizedParts(
-      [{ geo: new THREE.CapsuleGeometry(0.12, 0.18, 2, 6).rotateX(Math.PI / 2), hex: 0x7e8a75 }],
-      registry
-    ),
-    accent: mergeColorizedParts(
-      [{ geo: new THREE.TorusGeometry(0.29, 0.075, 5, 12), hex: 0x48503c, rot: [Math.PI / 2, 0, 0] }],
-      registry
-    ),
+    bodyGeo: shBuilt.bodyGeo,
+    material: shMat.material,
+    rigSpec: shamblerSpec,
+    boneInverses: shBuilt.boneInverses,
+    triangleCount: shBuilt.triangleCount,
+    textureKey: shMat.textureKey,
+    qualityTier,
   };
 
-  // 2. FERAL STALKER: Faceted agile dark runner with mane crest & sharp claws
+  // 2. STALKER (~970 tris single SkinnedMesh)
+  const stalkerSpec: ZombieRigSpec = {
+    legSpread: 0.21,
+    legTopY: 0.80,
+    torsoY: 1.24,
+    armY: 1.54,
+    armSpread: 0.48,
+    headY: 2.02,
+    headZ: 0.22,
+    hoverOffset: 0,
+    baseHipsY: 0.80,
+    restTorsoRotX: 0.28,
+    restArmRotX: -1.1,
+  };
+  const stB = new EnemySkinnedBuilder(stalkerSpec);
+  stB.addPart(5, gLimbLathe(0.35, 0.31, 0.24, 0.94, 12), 'torso', { bucket: 0, scale: [1, 1, 0.72] });
+  stB.addPart(5, gBox(0.46, 0.32, 0.34), 'torso', { bucket: 1, pos: [0, -0.42, 0], uvVRange: [0.06, 0.34] });
+  stB.addPart(5, gCone(0.08, 0.26, 5, 1), 'accent', { bucket: 2, pos: [0, 0.28, -0.25], rot: [-0.6, 0, 0] });
+  stB.addPart(5, gCone(0.07, 0.24, 5, 1), 'accent', { bucket: 2, pos: [0, 0.05, -0.25], rot: [-0.6, 0, 0] });
+  stB.addPart(10, gSphere(0.27, 12, 8), 'head', { bucket: 0, scale: [0.94, 1.06, 1.12], frontHead: true });
+  stB.addPart(10, gCone(0.14, 0.44, 5, 1), 'accent', { bucket: 2, pos: [0, 0.22, -0.12], rot: [-0.75, 0, 0] });
+  stB.addPart(10, gCone(0.11, 0.36, 5, 1), 'accent', { bucket: 2, pos: [-0.12, 0.18, -0.16], rot: [-0.85, 0, 0.25] });
+  stB.addPart(10, gCone(0.11, 0.36, 5, 1), 'accent', { bucket: 2, pos: [0.12, 0.18, -0.16], rot: [-0.85, 0, -0.25] });
+  for (const armBone of [7, 9] as const) {
+    stB.addPart(armBone, gLimbLathe(0.105, 0.09, 0.075, 0.84, 8), 'limbs', { bucket: 0, pos: [0, -0.38, 0], uvVRange: [0.46, 0.96] });
+    stB.addPart(armBone, gCone(0.045, 0.34, 4, 1), 'limbs', { bucket: 2, pos: [-0.06, -0.92, 0.04], rot: [Math.PI + 0.15, 0, 0.18], uvVRange: [0.02, 0.11] });
+    stB.addPart(armBone, gCone(0.045, 0.38, 4, 1), 'limbs', { bucket: 2, pos: [0, -0.95, 0.05], rot: [Math.PI + 0.15, 0, 0], uvVRange: [0.02, 0.11] });
+    stB.addPart(armBone, gCone(0.045, 0.34, 4, 1), 'limbs', { bucket: 2, pos: [0.06, -0.92, 0.04], rot: [Math.PI + 0.15, 0, -0.18], uvVRange: [0.02, 0.11] });
+  }
+  for (const legBone of [2, 4] as const) {
+    stB.addPart(legBone, gLimbLathe(0.13, 0.11, 0.088, 0.8, 8), 'limbs', { bucket: 1, pos: [0, -0.4, 0], uvVRange: [0.16, 0.45] });
+    stB.addPart(legBone, gSphere(0.11, 6, 4), 'limbs', { bucket: 1, pos: [0, -0.72, 0.06], scale: [0.92, 0.72, 1.5], uvVRange: [0.04, 0.2] });
+    stB.addPart(legBone, gCone(0.04, 0.18, 4, 1), 'limbs', { bucket: 2, pos: [0, -0.74, 0.24], rot: [Math.PI / 2, 0, 0], uvVRange: [0.02, 0.1] });
+  }
+  const stBuilt = stB.finalize(registry);
+  const stMat = createEnemyMat('stalker');
   const stalker: ZombieMeshParts = {
-    torso: mergeColorizedParts(
-      [
-        { geo: gLimbLathe(0.35, 0.31, 0.24, 0.94, 8), hex: 0x5c5148, scale: [1, 1, 0.72] },
-        { geo: new THREE.BoxGeometry(0.46, 0.34, 0.34), hex: 0x755c42, pos: [0, -0.42, 0] },
-        { geo: new THREE.ConeGeometry(0.16, 0.38, 6), hex: 0x634d37, pos: [-0.14, -0.56, 0.14], rot: [Math.PI, 0, 0.18] },
-        { geo: new THREE.ConeGeometry(0.16, 0.38, 6), hex: 0x634d37, pos: [0.14, -0.56, -0.14], rot: [Math.PI, 0, -0.18] },
-      ],
-      registry
-    ),
-    head: mergeColorizedParts(
-      [
-        { geo: gLimbLathe(0.22, 0.30, 0.19, 0.54, 8), hex: 0x695d53, scale: [0.95, 1, 1.06] },
-        { geo: new THREE.SphereGeometry(0.055, 6, 4), hex: 0xfbbf24, pos: [-0.1, 0.05, 0.26] },
-        { geo: new THREE.SphereGeometry(0.055, 6, 4), hex: 0xfbbf24, pos: [0.1, 0.05, 0.26] },
-        { geo: new THREE.ConeGeometry(0.14, 0.45, 5), hex: 0x362f2a, pos: [0, 0.22, -0.12], rot: [-0.75, 0, 0] },
-        { geo: new THREE.ConeGeometry(0.11, 0.38, 5), hex: 0x2b2623, pos: [-0.12, 0.18, -0.16], rot: [-0.85, 0, 0.25] },
-        { geo: new THREE.ConeGeometry(0.11, 0.38, 5), hex: 0x2b2623, pos: [0.12, 0.18, -0.16], rot: [-0.85, 0, -0.25] },
-      ],
-      registry
-    ),
-    arm: mergeColorizedParts(
-      [
-        { geo: gLimbLathe(0.105, 0.09, 0.075, 0.84, 7), hex: 0x5c5148, pos: [0, -0.38, 0] },
-        { geo: new THREE.ConeGeometry(0.048, 0.34, 5), hex: 0x292524, pos: [-0.06, -0.92, 0.04], rot: [Math.PI + 0.15, 0, 0.18] },
-        { geo: new THREE.ConeGeometry(0.048, 0.38, 5), hex: 0x292524, pos: [0, -0.95, 0.05], rot: [Math.PI + 0.15, 0, 0] },
-        { geo: new THREE.ConeGeometry(0.048, 0.34, 5), hex: 0x292524, pos: [0.06, -0.92, 0.04], rot: [Math.PI + 0.15, 0, -0.18] },
-      ],
-      registry
-    ),
-    leg: mergeColorizedParts(
-      [{ geo: gLimbLathe(0.13, 0.11, 0.088, 0.8, 7), hex: 0x524841 }],
-      registry
-    ),
-    boot: mergeColorizedParts(
-      [
-        { geo: new THREE.CapsuleGeometry(0.1, 0.18, 2, 6).rotateX(Math.PI / 2), hex: 0x453c36 },
-        { geo: new THREE.ConeGeometry(0.04, 0.18, 5), hex: 0x292524, pos: [0, -0.02, 0.22], rot: [Math.PI / 2, 0, 0] },
-      ],
-      registry
-    ),
-    accent: mergeColorizedParts(
-      [
-        { geo: new THREE.ConeGeometry(0.08, 0.26, 5), hex: 0x38322f, pos: [0, 0.18, -0.25], rot: [-0.6, 0, 0] },
-        { geo: new THREE.ConeGeometry(0.07, 0.24, 5), hex: 0x38322f, pos: [0, -0.05, -0.25], rot: [-0.6, 0, 0] },
-      ],
-      registry
-    ),
+    bodyGeo: stBuilt.bodyGeo,
+    material: stMat.material,
+    rigSpec: stalkerSpec,
+    boneInverses: stBuilt.boneInverses,
+    triangleCount: stBuilt.triangleCount,
+    textureKey: stMat.textureKey,
+    qualityTier,
   };
 
-  // 3. PUSTULE BLOAT: Faceted bog-monster + angular glowing lime spores
+  // 3. PUSTULE BLOAT (~1,120 body tris + pulsing acid pustule accent)
+  const bloatSpec: ZombieRigSpec = {
+    legSpread: 0.34,
+    legTopY: 0.72,
+    torsoY: 1.38,
+    armY: 1.66,
+    armSpread: 0.74,
+    headY: 2.26,
+    headZ: 0.16,
+    hoverOffset: 0,
+    baseHipsY: 0.72,
+    restTorsoRotX: 0,
+    restArmRotX: -1.35,
+  };
+  const blB = new EnemySkinnedBuilder(bloatSpec);
+  blB.addPart(5, gSphere(0.76, 14, 9), 'torso', { bucket: 0, pos: [0, 0.02, 0.06], scale: [1.08, 1.04, 1.12] });
+  blB.addPart(5, gSphere(0.56, 10, 7), 'torso', { bucket: 0, pos: [0, -0.22, 0.34], scale: [1.05, 0.92, 0.95] });
+  blB.addPart(5, gCyl(0.6, 0.68, 0.36, 10, 1), 'torso', { bucket: 1, pos: [0, -0.58, 0], uvVRange: [0.04, 0.28] });
+  blB.addPart(10, gSphere(0.36, 12, 8), 'head', { bucket: 0, frontHead: true });
+  for (const armBone of [7, 9] as const) {
+    blB.addPart(armBone, gLimbLathe(0.2, 0.17, 0.14, 0.96, 8), 'limbs', { bucket: 0, pos: [0, -0.44, 0], uvVRange: [0.46, 0.96] });
+    blB.addPart(armBone, gSphere(0.18, 8, 5), 'accent', { bucket: 0, pos: [0, -0.88, 0] });
+  }
+  for (const legBone of [2, 4] as const) {
+    blB.addPart(legBone, gLimbLathe(0.22, 0.19, 0.17, 0.72, 8), 'limbs', { bucket: 1, pos: [0, -0.36, 0], uvVRange: [0.16, 0.45] });
+    blB.addPart(legBone, gSphere(0.17, 6, 4), 'limbs', { bucket: 1, pos: [0, -0.64, 0.06], scale: [1.0, 0.75, 1.4], uvVRange: [0.04, 0.22] });
+  }
+  const blBuilt = blB.finalize(registry);
+  const blMat = createEnemyMat('bloat');
   const bloat: ZombieMeshParts & { ring: THREE.BufferGeometry } = {
-    torso: mergeColorizedParts(
-      [
-        { geo: new THREE.SphereGeometry(0.76, 10, 7), hex: 0x624e66, pos: [0, 0.02, 0.06], scale: [1.08, 1.04, 1.12] },
-        { geo: new THREE.SphereGeometry(0.56, 9, 6), hex: 0x577850, pos: [0, -0.22, 0.34], scale: [1.05, 0.92, 0.95] },
-        { geo: new THREE.CylinderGeometry(0.6, 0.68, 0.36, 9), hex: 0x524134, pos: [0, -0.58, 0] },
-      ],
-      registry
-    ),
-    head: mergeColorizedParts(
-      [
-        { geo: new THREE.SphereGeometry(0.36, 9, 6), hex: 0x67875b },
-        { geo: new THREE.SphereGeometry(0.08, 6, 4), hex: 0xa3e635, pos: [-0.12, 0.08, 0.28] },
-        { geo: new THREE.SphereGeometry(0.08, 6, 4), hex: 0xa3e635, pos: [0.12, 0.08, 0.28] },
-        { geo: new THREE.BoxGeometry(0.24, 0.14, 0.16), hex: 0x4a263a, pos: [0, -0.14, 0.26] },
-      ],
-      registry
-    ),
-    arm: mergeColorizedParts(
-      [
-        { geo: new THREE.CylinderGeometry(0.2, 0.14, 0.96, 7), hex: 0x68526e, pos: [0, -0.44, 0] },
-        { geo: new THREE.SphereGeometry(0.18, 7, 5), hex: 0x7ca12e, pos: [0, -0.88, 0] },
-      ],
-      registry
-    ),
-    leg: mergeColorizedParts(
-      [{ geo: new THREE.CylinderGeometry(0.22, 0.17, 0.72, 7), hex: 0x544656 }],
-      registry
-    ),
-    boot: mergeColorizedParts(
-      [{ geo: new THREE.CapsuleGeometry(0.16, 0.2, 2, 6).rotateX(Math.PI / 2), hex: 0x453d45 }],
-      registry
-    ),
+    bodyGeo: blBuilt.bodyGeo,
+    material: blMat.material,
+    rigSpec: bloatSpec,
+    boneInverses: blBuilt.boneInverses,
+    triangleCount: blBuilt.triangleCount,
+    textureKey: blMat.textureKey,
+    qualityTier,
     accent: mergeColorizedParts(
       [
-        { geo: new THREE.SphereGeometry(0.16, 7, 5), hex: 0x84cc16, pos: [-0.28, -0.1, 0.64] },
-        { geo: new THREE.SphereGeometry(0.2, 7, 5), hex: 0xa3e635, pos: [0.2, -0.22, 0.68] },
-        { geo: new THREE.SphereGeometry(0.14, 7, 5), hex: 0x84cc16, pos: [0.02, 0.18, 0.62] },
-        { geo: new THREE.SphereGeometry(0.19, 7, 5), hex: 0x84cc16, pos: [-0.62, 0.36, 0.12] },
-        { geo: new THREE.SphereGeometry(0.17, 7, 5), hex: 0xa3e635, pos: [0.62, 0.32, 0.08] },
-        { geo: new THREE.SphereGeometry(0.22, 7, 5), hex: 0x84cc16, pos: [-0.22, 0.28, -0.6] },
-        { geo: new THREE.SphereGeometry(0.18, 7, 5), hex: 0x84cc16, pos: [0.25, 0.1, -0.62] },
+        { geo: new THREE.SphereGeometry(0.16, 6, 4), hex: 0x84cc16, pos: [-0.28, -0.1, 0.64] },
+        { geo: new THREE.SphereGeometry(0.2, 6, 4), hex: 0xa3e635, pos: [0.2, -0.22, 0.68] },
+        { geo: new THREE.SphereGeometry(0.14, 6, 4), hex: 0x84cc16, pos: [0.02, 0.18, 0.62] },
+        { geo: new THREE.SphereGeometry(0.19, 6, 4), hex: 0x84cc16, pos: [-0.62, 0.36, 0.12] },
+        { geo: new THREE.SphereGeometry(0.17, 6, 4), hex: 0xa3e635, pos: [0.62, 0.32, 0.08] },
+        { geo: new THREE.SphereGeometry(0.21, 6, 4), hex: 0x84cc16, pos: [-0.22, 0.28, -0.6] },
       ],
       registry
     ),
     ring: bloatRing,
   };
 
-  // 4. IRONCLAD HUSK: Faceted bone-plate brute with angular pauldrons & horns
-  const huskTorsoParts = [
-    { geo: new THREE.CylinderGeometry(0.74, 0.52, 1.32, 9), hex: 0x5c4e44, pos: [0, 0, 0] as [number, number, number] },
-    { geo: new THREE.BoxGeometry(1.18, 0.72, 0.86), hex: 0xd1c29e, pos: [0, 0.22, 0.04] as [number, number, number] },
-    { geo: new THREE.BoxGeometry(0.82, 0.44, 0.78), hex: 0xc2b08c, pos: [0, -0.28, 0.02] as [number, number, number] },
-    { geo: new THREE.SphereGeometry(0.46, 8, 6), hex: 0xdccda7, pos: [-0.76, 0.48, 0] as [number, number, number], scale: [1.1, 0.95, 1.05] as [number, number, number] },
-    { geo: new THREE.SphereGeometry(0.46, 8, 6), hex: 0xdccda7, pos: [0.76, 0.48, 0] as [number, number, number], scale: [1.1, 0.95, 1.05] as [number, number, number] },
-    { geo: new THREE.ConeGeometry(0.18, 0.56, 6), hex: 0xe8dcc0, pos: [-0.84, 0.86, -0.04] as [number, number, number], rot: [0, 0, 0.38] as [number, number, number] },
-    { geo: new THREE.ConeGeometry(0.18, 0.56, 6), hex: 0xe8dcc0, pos: [0.84, 0.86, -0.04] as [number, number, number], rot: [0, 0, -0.38] as [number, number, number] },
-    { geo: new THREE.CylinderGeometry(0.56, 0.66, 0.42, 9), hex: 0x4d3b2e, pos: [0, -0.68, 0] as [number, number, number] },
-  ];
+  // 4. IRONCLAD HUSK & BOSS (~1,220 - 1,280 body tris + Boss crown halo)
+  const buildHuskBody = (isBossVariant: boolean): { built: ReturnType<EnemySkinnedBuilder['finalize']>; spec: ZombieRigSpec } => {
+    const spec: ZombieRigSpec = {
+      legSpread: 0.4,
+      legTopY: 0.88,
+      torsoY: 1.56,
+      armY: 1.92,
+      armSpread: 0.92,
+      headY: 2.55,
+      headZ: 0.08,
+      hoverOffset: 0,
+      baseHipsY: 0.88,
+      restTorsoRotX: 0,
+      restArmRotX: -1.35,
+    };
+    const hb = new EnemySkinnedBuilder(spec);
+    hb.addPart(5, gCyl(0.74, 0.52, 1.32, 10, 2), 'torso', { bucket: 0, pos: [0, 0, 0] });
+    hb.addPart(5, gBox(1.18, 0.72, 0.86), 'accent', { bucket: 2, pos: [0, 0.22, 0.04] });
+    hb.addPart(5, gBox(0.82, 0.44, 0.78), 'accent', { bucket: 2, pos: [0, -0.28, 0.02] });
+    hb.addPart(5, gSphere(0.46, 8, 6), 'accent', { bucket: 2, pos: [-0.76, 0.48, 0], scale: [1.1, 0.95, 1.05] });
+    hb.addPart(5, gSphere(0.46, 8, 6), 'accent', { bucket: 2, pos: [0.76, 0.48, 0], scale: [1.1, 0.95, 1.05] });
+    hb.addPart(5, gCone(0.18, 0.56, 6, 1), 'accent', { bucket: 2, pos: [-0.84, 0.86, -0.04], rot: [0, 0, 0.38] });
+    hb.addPart(5, gCone(0.18, 0.56, 6, 1), 'accent', { bucket: 2, pos: [0.84, 0.86, -0.04], rot: [0, 0, -0.38] });
+    hb.addPart(5, gCone(0.16, 0.45, 5, 1), 'accent', { bucket: 2, pos: [-0.36, 0.22, -0.35], rot: [-0.5, 0, 0.2] });
+    hb.addPart(5, gCone(0.16, 0.45, 5, 1), 'accent', { bucket: 2, pos: [0.36, 0.22, -0.35], rot: [-0.5, 0, -0.2] });
+    hb.addPart(5, gCyl(0.56, 0.66, 0.42, 10, 1), 'torso', { bucket: 1, pos: [0, -0.68, 0], uvVRange: [0.04, 0.28] });
+    if (isBossVariant) {
+      hb.addPart(5, gBox(0.62, 0.52, 0.94), 'torso', { bucket: 1, pos: [0, 0.26, 0.08], uvVRange: [0.3, 0.72] });
+      hb.addPart(5, gCone(0.2, 0.72, 6, 1), 'accent', { bucket: 2, pos: [-0.95, 0.95, 0], rot: [0, 0, 0.52] });
+      hb.addPart(5, gCone(0.2, 0.72, 6, 1), 'accent', { bucket: 2, pos: [0.95, 0.95, 0], rot: [0, 0, -0.52] });
+    }
+    hb.addPart(10, gSphere(0.44, 12, 8), 'head', { bucket: 0, frontHead: true });
+    hb.addPart(10, gBox(0.38, 0.2, 0.3), 'head', { bucket: 2, pos: [0, -0.22, 0.14], uvVRange: [0.12, 0.34] });
+    hb.addPart(10, gCone(0.12, 0.38, 6, 1), 'accent', { bucket: 2, pos: [-0.24, 0.38, 0], rot: [0, 0, 0.35] });
+    hb.addPart(10, gCone(0.12, 0.38, 6, 1), 'accent', { bucket: 2, pos: [0.24, 0.38, 0], rot: [0, 0, -0.35] });
+    if (isBossVariant) {
+      hb.addPart(10, gCone(0.16, 0.65, 6, 1), 'accent', { bucket: 2, pos: [-0.34, 0.52, 0], rot: [0, 0, 0.48] });
+      hb.addPart(10, gCone(0.16, 0.65, 6, 1), 'accent', { bucket: 2, pos: [0.34, 0.52, 0], rot: [0, 0, -0.48] });
+    }
+    for (const armBone of [7, 9] as const) {
+      hb.addPart(armBone, gLimbLathe(0.22, 0.2, 0.18, 0.54, 8), 'limbs', { bucket: 0, pos: [0, -0.22, 0], uvVRange: [0.5, 0.96] });
+      hb.addPart(armBone, gLimbLathe(0.24, 0.23, 0.21, 0.52, 8), 'limbs', { bucket: 1, pos: [0, -0.7, 0], uvVRange: [0.16, 0.46] });
+      hb.addPart(armBone, gSphere(0.26, 8, 5), 'accent', { bucket: 2, pos: [0, -1.04, 0] });
+    }
+    for (const legBone of [2, 4] as const) {
+      hb.addPart(legBone, gLimbLathe(0.24, 0.22, 0.2, 0.48, 8), 'limbs', { bucket: 1, pos: [0, -0.28, 0], uvVRange: [0.18, 0.45] });
+      hb.addPart(legBone, gBox(0.36, 0.48, 0.38), 'accent', { bucket: 2, pos: [0, -0.62, 0.04] });
+      hb.addPart(legBone, gSphere(0.19, 8, 5), 'limbs', { bucket: 1, pos: [0, -0.8, 0.06], scale: [1.0, 0.72, 1.4], uvVRange: [0.04, 0.22] });
+    }
+    return { built: hb.finalize(registry), spec };
+  };
 
-  const huskHeadParts = [
-    { geo: new THREE.SphereGeometry(0.44, 9, 6), hex: 0xd4c39e },
-    { geo: new THREE.BoxGeometry(0.38, 0.2, 0.3), hex: 0xe5d9ba, pos: [0, -0.22, 0.14] as [number, number, number] },
-    { geo: new THREE.SphereGeometry(0.068, 6, 4), hex: 0xf97316, pos: [-0.14, 0.06, 0.38] as [number, number, number] },
-    { geo: new THREE.SphereGeometry(0.068, 6, 4), hex: 0xf97316, pos: [0.14, 0.06, 0.38] as [number, number, number] },
-    { geo: new THREE.ConeGeometry(0.12, 0.38, 6), hex: 0xebdfc2, pos: [-0.24, 0.38, 0] as [number, number, number], rot: [0, 0, 0.35] as [number, number, number] },
-    { geo: new THREE.ConeGeometry(0.12, 0.38, 6), hex: 0xebdfc2, pos: [0.24, 0.38, 0] as [number, number, number], rot: [0, 0, -0.35] as [number, number, number] },
-  ];
-
-  const huskArmGeo = mergeColorizedParts(
-    [
-      { geo: gLimbLathe(0.22, 0.20, 0.18, 0.54, 7), hex: 0x6b5c50, pos: [0, -0.22, 0] },
-      { geo: gLimbLathe(0.24, 0.23, 0.21, 0.52, 7), hex: 0x5c6b7d, pos: [0, -0.7, 0] },
-      { geo: new THREE.SphereGeometry(0.26, 7, 5), hex: 0xc9b995, pos: [0, -1.04, 0] },
-    ],
-    registry
-  );
-
-  const huskLegGeo = mergeColorizedParts(
-    [
-      { geo: gLimbLathe(0.24, 0.22, 0.2, 0.48, 7), hex: 0x5c4e44, pos: [0, 0.16, 0] },
-      { geo: new THREE.BoxGeometry(0.36, 0.48, 0.38), hex: 0xd1c29e, pos: [0, -0.18, 0.04] },
-    ],
-    registry
-  );
-
-  const huskBootGeo = mergeColorizedParts(
-    [{ geo: new THREE.CapsuleGeometry(0.18, 0.24, 2, 6).rotateX(Math.PI / 2), hex: 0x455568 }],
-    registry
-  );
-
+  const huskBuilt = buildHuskBody(false);
+  const huskMat = createEnemyMat('husk');
   const husk: ZombieMeshParts & { ring: THREE.BufferGeometry } = {
-    torso: mergeColorizedParts(huskTorsoParts, registry),
-    head: mergeColorizedParts(huskHeadParts, registry),
-    arm: huskArmGeo,
-    leg: huskLegGeo,
-    boot: huskBootGeo,
-    accent: mergeColorizedParts(
-      [
-        { geo: new THREE.ConeGeometry(0.16, 0.45, 5), hex: 0xebdfc2, pos: [-0.36, 0.1, -0.35], rot: [-0.5, 0, 0.2] },
-        { geo: new THREE.ConeGeometry(0.16, 0.45, 5), hex: 0xebdfc2, pos: [0.36, 0.1, -0.35], rot: [-0.5, 0, -0.2] },
-      ],
-      registry
-    ),
+    bodyGeo: huskBuilt.built.bodyGeo,
+    material: huskMat.material,
+    rigSpec: huskBuilt.spec,
+    boneInverses: huskBuilt.built.boneInverses,
+    triangleCount: huskBuilt.built.triangleCount,
+    textureKey: huskMat.textureKey,
+    qualityTier,
     ring: huskRing,
   };
 
-  // BOSS: Elite Alpha Ironclad Husk (faceted golden-horned armored guardian)
+  const bossBuilt = buildHuskBody(true);
+  const bossMat = createEnemyMat('boss');
   const boss: ZombieMeshParts & { ring: THREE.BufferGeometry } = {
-    torso: mergeColorizedParts(
-      [
-        ...huskTorsoParts,
-        { geo: new THREE.BoxGeometry(0.62, 0.52, 0.94), hex: 0xb03a36, pos: [0, 0.26, 0.08] },
-        { geo: new THREE.ConeGeometry(0.2, 0.72, 6), hex: 0xf6c453, pos: [-0.95, 0.95, 0], rot: [0, 0, 0.52] },
-        { geo: new THREE.ConeGeometry(0.2, 0.72, 6), hex: 0xf6c453, pos: [0.95, 0.95, 0], rot: [0, 0, -0.52] },
-      ],
-      registry
-    ),
-    head: mergeColorizedParts(
-      [
-        ...huskHeadParts,
-        { geo: new THREE.ConeGeometry(0.16, 0.65, 6), hex: 0xf6c453, pos: [-0.34, 0.52, 0], rot: [0, 0, 0.48] },
-        { geo: new THREE.ConeGeometry(0.16, 0.65, 6), hex: 0xf6c453, pos: [0.34, 0.52, 0], rot: [0, 0, -0.48] },
-      ],
-      registry
-    ),
-    arm: huskArmGeo,
-    leg: huskLegGeo,
-    boot: huskBootGeo,
+    bodyGeo: bossBuilt.built.bodyGeo,
+    material: bossMat.material,
+    rigSpec: bossBuilt.spec,
+    boneInverses: bossBuilt.built.boneInverses,
+    triangleCount: bossBuilt.built.triangleCount,
+    textureKey: bossMat.textureKey,
+    qualityTier,
     accent: registry.trackGeo(new THREE.TorusGeometry(0.54, 0.09, 6, 14)),
     ring: bossRing,
   };
 
-  // 5. WRAITH SHRIEKER: Faceted hooded floating spirit with angular teal robes & wail halo
+  // 5. WRAITH SHRIEKER (~880 body tris + spinning wail halo accent)
+  const shriekerSpec: ZombieRigSpec = {
+    legSpread: 0.24,
+    legTopY: 0.88,
+    torsoY: 1.48,
+    armY: 1.82,
+    armSpread: 0.5,
+    headY: 2.38,
+    headZ: 0.08,
+    hoverOffset: 0.55,
+    baseHipsY: 1.43,
+    restTorsoRotX: 0,
+    restArmRotX: -0.95,
+  };
+  const srB = new EnemySkinnedBuilder(shriekerSpec);
+  srB.addPart(5, gCyl(0.32, 0.58, 1.15, 14, 4), 'torso', { bucket: 0, pos: [0, -0.05, 0] });
+  srB.addPart(5, gBox(0.84, 0.42, 0.44, 2, 2, 1), 'torso', { bucket: 1, pos: [0, 0.36, -0.04], uvVRange: [0.45, 0.88] });
+  srB.addPart(5, gCone(0.28, 0.75, 10, 3), 'torso', { bucket: 0, pos: [0, -0.42, -0.26], rot: [Math.PI - 0.3, 0, 0] });
+  srB.addPart(10, gCone(0.42, 0.78, 14, 3), 'torso', { bucket: 1, pos: [0, 0.16, -0.06], rot: [-0.28, 0, 0], uvVRange: [0.4, 0.9] });
+  srB.addPart(10, gSphere(0.25, 12, 8), 'head', { bucket: 0, pos: [0, 0.02, 0.12], frontHead: true });
+  for (const [armBone, s] of [[7, -1], [9, 1]] as const) {
+    srB.addPart(armBone, gCyl(0.14, 0.24, 0.48, 8, 2), 'torso', { bucket: 0, pos: [0, -0.2, 0], uvVRange: [0.3, 0.8] });
+    srB.addPart(armBone, gCyl(0.06, 0.05, 0.44, 8, 1), 'limbs', { bucket: 0, pos: [0, -0.58, 0], uvVRange: [0.48, 0.94] });
+    srB.addPart(armBone, gCone(0.04, 0.24, 5, 1), 'limbs', { bucket: 2, pos: [-0.04 * s, -0.84, 0.02], rot: [Math.PI, 0, 0.14 * s], uvVRange: [0.02, 0.11] });
+    srB.addPart(armBone, gCone(0.04, 0.24, 5, 1), 'limbs', { bucket: 2, pos: [0.04 * s, -0.84, 0.02], rot: [Math.PI, 0, -0.14 * s], uvVRange: [0.02, 0.11] });
+  }
+  for (const legBone of [2, 4] as const) {
+    srB.addPart(legBone, gCone(0.22, 0.85, 10, 3), 'torso', { bucket: 0, pos: [0, -0.44, 0], rot: [Math.PI, 0, 0], uvVRange: [0.08, 0.6] });
+    srB.addPart(legBone, gCone(0.14, 0.55, 6, 2), 'torso', { bucket: 0, pos: [0.08, -0.64, -0.1], rot: [Math.PI - 0.15, 0, 0], uvVRange: [0.04, 0.4] });
+    srB.addPart(legBone, gSphere(0.09, 6, 4), 'accent', { bucket: 2, pos: [0, -0.78, 0] });
+  }
+  const srBuilt = srB.finalize(registry);
+  const srMat = createEnemyMat('shrieker');
   const shrieker: ZombieMeshParts & { ring: THREE.BufferGeometry } = {
-    torso: mergeColorizedParts(
-      [
-        { geo: new THREE.CylinderGeometry(0.32, 0.58, 1.15, 9), hex: 0x456068, pos: [0, -0.05, 0] },
-        { geo: new THREE.BoxGeometry(0.84, 0.42, 0.44), hex: 0x354b52, pos: [0, 0.36, -0.04] },
-        { geo: new THREE.ConeGeometry(0.28, 0.75, 6), hex: 0x2e4147, pos: [0, -0.42, -0.26], rot: [Math.PI - 0.3, 0, 0] },
-      ],
-      registry
-    ),
-    head: mergeColorizedParts(
-      [
-        { geo: new THREE.ConeGeometry(0.42, 0.78, 9), hex: 0x32454c, pos: [0, 0.16, -0.06], rot: [-0.28, 0, 0] },
-        { geo: new THREE.SphereGeometry(0.24, 8, 6), hex: 0xdce4ed, pos: [0, 0.02, 0.12] },
-        { geo: new THREE.SphereGeometry(0.05, 6, 4), hex: 0xb06af7, pos: [-0.08, 0.05, 0.31] },
-        { geo: new THREE.SphereGeometry(0.05, 6, 4), hex: 0xb06af7, pos: [0.08, 0.05, 0.31] },
-      ],
-      registry
-    ),
-    arm: mergeColorizedParts(
-      [
-        { geo: new THREE.CylinderGeometry(0.14, 0.24, 0.48, 7), hex: 0x456068, pos: [0, -0.2, 0] },
-        { geo: new THREE.CylinderGeometry(0.06, 0.05, 0.44, 6), hex: 0xa8b6c7, pos: [0, -0.58, 0] },
-        { geo: new THREE.ConeGeometry(0.04, 0.24, 5), hex: 0xdce4ed, pos: [-0.04, -0.84, 0.02], rot: [Math.PI, 0, 0.14] },
-        { geo: new THREE.ConeGeometry(0.04, 0.24, 5), hex: 0xdce4ed, pos: [0.04, -0.84, 0.02], rot: [Math.PI, 0, -0.14] },
-      ],
-      registry
-    ),
-    leg: mergeColorizedParts(
-      [
-        { geo: new THREE.ConeGeometry(0.22, 0.85, 6), hex: 0x364a52, pos: [0, 0, 0], rot: [Math.PI, 0, 0] },
-        { geo: new THREE.ConeGeometry(0.14, 0.55, 6), hex: 0x2a3b42, pos: [0.08, -0.2, -0.1], rot: [Math.PI - 0.15, 0, 0] },
-      ],
-      registry
-    ),
-    boot: mergeColorizedParts(
-      [{ geo: new THREE.SphereGeometry(0.09, 6, 4), hex: 0x9b5de5, pos: [0, 0.35, 0] }],
-      registry
-    ),
+    bodyGeo: srBuilt.bodyGeo,
+    material: srMat.material,
+    rigSpec: shriekerSpec,
+    boneInverses: srBuilt.boneInverses,
+    triangleCount: srBuilt.triangleCount,
+    textureKey: srMat.textureKey,
+    qualityTier,
     accent: registry.trackGeo(new THREE.TorusGeometry(0.46, 0.065, 6, 14)),
     ring: wailRing,
   };
 
   return { shambler, stalker, bloat, husk, shrieker, boss };
+}
+
+export function updateZombieTemplatesQuality(
+  templates: ZombieTemplateSet,
+  registry: ResourceRegistry,
+  tier: QualityTier
+): void {
+  const texCache = getCharacterTextureCache(registry);
+  for (const kind of Object.keys(templates) as ZombieKind[]) {
+    const tpl = templates[kind];
+    if (tpl.qualityTier === tier) continue;
+    const nextTex = texCache.acquireEnemyAtlas(kind, tier);
+    if (tpl.textureKey === nextTex.key) {
+      texCache.release(nextTex.key);
+      tpl.qualityTier = tier;
+      continue;
+    }
+    const prevKey = tpl.textureKey;
+    tpl.material.map = nextTex.albedoMap;
+    tpl.material.normalMap = nextTex.normalMap;
+    tpl.material.roughnessMap = nextTex.ormMap;
+    tpl.material.metalnessMap = nextTex.ormMap;
+    if (tpl.material.userData.surfaceMaskUniform) {
+      tpl.material.userData.surfaceMaskUniform.value = nextTex.ormMap;
+    }
+    tpl.material.needsUpdate = true;
+    tpl.textureKey = nextTex.key;
+    tpl.qualityTier = tier;
+    texCache.release(prevKey);
+  }
 }
 
 export interface ZombieEntity {
@@ -771,19 +1225,21 @@ export interface ZombieEntity {
   bossSummonedHalf?: boolean;
   bossSkillToggle?: boolean;
   group: THREE.Group;
-  hips: THREE.Group;
+  bodyMesh: THREE.SkinnedMesh;
+  triangleCount: number;
+  hips: THREE.Object3D;
   baseHipsY: number;
-  hipL: THREE.Group;
-  hipR: THREE.Group;
-  shoulderL: THREE.Group;
-  shoulderR: THREE.Group;
-  leftLeg: THREE.Group;
-  rightLeg: THREE.Group;
-  leftArm: THREE.Mesh;
-  rightArm: THREE.Mesh;
-  torso: THREE.Mesh;
-  head: THREE.Mesh;
-  accent: THREE.Mesh;
+  hipL: THREE.Object3D;
+  hipR: THREE.Object3D;
+  shoulderL: THREE.Object3D;
+  shoulderR: THREE.Object3D;
+  leftLeg: THREE.Object3D;
+  rightLeg: THREE.Object3D;
+  leftArm: THREE.Object3D;
+  rightArm: THREE.Object3D;
+  torso: THREE.Object3D;
+  head: THREE.Object3D;
+  accent: THREE.Object3D;
   eliteCrown?: THREE.Group;
   eliteCrownGem?: THREE.Mesh;
   eliteLight?: THREE.PointLight;
@@ -1101,7 +1557,10 @@ export function createZombieEntity(
 
   const tierMod = ENEMY_TIER_MODS[tier];
   const baseScale = tierMod.scale;
-  const hoverOffset = isShrieker ? 0.55 : 0;
+  const spec = tpl.rigSpec;
+  const hoverOffset = spec.hoverOffset;
+  const headY = spec.headY;
+  const baseHipsY = spec.baseHipsY;
 
   const shadow = new THREE.Mesh(palette.shadowGeo, palette.contactShadow);
   shadow.position.y = 0.03;
@@ -1110,85 +1569,42 @@ export function createZombieEntity(
   else if (isShrieker) shadow.scale.setScalar(0.95);
   group.add(shadow);
 
-  const legSpread = isHusk ? 0.4 : isBloat ? 0.34 : isShrieker ? 0.24 : 0.21;
-  const legTopY = isHusk ? 0.88 : isBloat ? 0.72 : isShrieker ? 0.88 : isStalker ? 0.8 : 0.72;
-  const torsoY = (isHusk ? 1.56 : isBloat ? 1.38 : isShrieker ? 1.48 : 1.24) + hoverOffset;
-  const armY = (isHusk ? 1.92 : isBloat ? 1.66 : isShrieker ? 1.82 : 1.54) + hoverOffset;
-  const armSpread = isHusk ? 0.92 : isBloat ? 0.74 : isShrieker ? 0.5 : 0.48;
-  const headY = (isHusk ? 2.55 : isBloat ? 2.26 : isShrieker ? 2.38 : 2.02) + hoverOffset;
+  // Build lightweight 11-bone hierarchy in neutral bind pose, bind single SkinnedMesh, then apply initial pose
+  const nodes = buildZombieSkeletonNodes(spec);
+  const skeleton = new THREE.Skeleton(nodes.bones, tpl.boneInverses);
+  const bodyMesh = new THREE.SkinnedMesh(tpl.bodyGeo, tpl.material);
+  bodyMesh.castShadow = true;
+  bodyMesh.receiveShadow = true;
+  bodyMesh.frustumCulled = false;
 
-  const baseHipsY = legTopY + hoverOffset;
-  const hips = new THREE.Group();
-  hips.position.set(0, baseHipsY, 0);
+  group.add(nodes.hips, bodyMesh);
+  bodyMesh.bind(skeleton, new THREE.Matrix4());
 
-  const makeZLeg = (ox: number) => {
-    const hip = new THREE.Group();
-    hip.position.set(ox, 0, 0);
-    const lg = new THREE.Group();
-    const lMesh = new THREE.Mesh(tpl.leg, palette.zombieCloth);
-    lMesh.position.y = -legTopY * 0.5;
-    lMesh.castShadow = !isShrieker;
-    const bMesh = new THREE.Mesh(tpl.boot, isShrieker ? cache.wailEmissiveMat : palette.zombieFlesh);
-    bMesh.position.set(0, -legTopY + 0.08, isShrieker ? 0 : 0.06);
-    bMesh.castShadow = !isShrieker;
-    lg.add(lMesh, bMesh);
-    hip.add(lg);
-    hips.add(hip);
-    return { hip, lg, lMesh };
-  };
+  nodes.torso.rotation.x = spec.restTorsoRotX;
+  nodes.leftArm.rotation.x = spec.restArmRotX;
+  nodes.rightArm.rotation.x = spec.restArmRotX;
 
-  const { hip: hipL, lg: leftLeg, lMesh: lLegMesh } = makeZLeg(-legSpread);
-  const { hip: hipR, lg: rightLeg, lMesh: rLegMesh } = makeZLeg(legSpread);
-
-  const torso = new THREE.Mesh(tpl.torso, isHusk ? palette.zombieBone : palette.zombieCloth);
-  torso.position.set(0, torsoY - baseHipsY, 0);
-  if (isStalker) torso.rotation.x = 0.28;
-  else if (kind === 'shambler') torso.rotation.x = 0.16;
-  torso.castShadow = true;
-  hips.add(torso);
-
-  const shoulderL = new THREE.Group();
-  shoulderL.position.set(-armSpread, armY - torsoY, 0.1);
-  const leftArm = new THREE.Mesh(tpl.arm, isHusk ? palette.zombieBone : palette.zombieFlesh);
-  leftArm.rotation.x = isStalker ? -1.1 : isShrieker ? -0.95 : -1.35;
-  leftArm.castShadow = true;
-  shoulderL.add(leftArm);
-
-  const shoulderR = new THREE.Group();
-  shoulderR.position.set(armSpread, armY - torsoY, 0.1);
-  const rightArm = new THREE.Mesh(tpl.arm, isHusk ? palette.zombieBone : palette.zombieFlesh);
-  rightArm.rotation.x = isStalker ? -1.1 : isShrieker ? -0.95 : -1.35;
-  rightArm.castShadow = true;
-  shoulderR.add(rightArm);
-
-  const head = new THREE.Mesh(tpl.head, isHusk ? palette.zombieBone : isShrieker ? palette.zombieCloth : palette.zombieFlesh);
-  head.position.set(0, headY - torsoY, isStalker ? 0.22 : isBloat ? 0.16 : 0.08);
-  head.castShadow = true;
-
-  const accentMat = isBloat
-    ? cache.acidEmissiveMat
-    : isShrieker
-    ? cache.wailEmissiveMat
-    : isBoss
-    ? cache.goldCrownMat
-    : isHusk
-    ? palette.zombieBone
-    : palette.zombieCloth;
-  const accent = new THREE.Mesh(tpl.accent, accentMat);
-  if (isBloat) {
-    accent.position.set(0, 0, 0);
-  } else if (isShrieker) {
-    accent.position.set(0, armY - 0.12 - torsoY, 0.85);
-  } else if (isBoss) {
-    accent.rotation.x = Math.PI / 2;
-    accent.position.set(0, headY + 0.45 - torsoY, 0);
-  } else if (kind === 'shambler') {
-    accent.position.set(0, 0.44, 0.04);
+  let accent: THREE.Object3D;
+  if (tpl.accent && (isBloat || isShrieker || isBoss)) {
+    const accentMat = isBloat
+      ? cache.acidEmissiveMat
+      : isShrieker
+      ? cache.wailEmissiveMat
+      : cache.goldCrownMat;
+    const accentMesh = new THREE.Mesh(tpl.accent, accentMat);
+    if (isShrieker) {
+      accentMesh.position.set(0, spec.armY - 0.12 - spec.torsoY, 0.85);
+    } else if (isBoss) {
+      accentMesh.rotation.x = Math.PI / 2;
+      accentMesh.position.set(0, headY + 0.45 - spec.torsoY, 0);
+    }
+    accentMesh.castShadow = false;
+    nodes.torso.add(accentMesh);
+    accent = accentMesh;
   } else {
-    accent.position.set(0, 0.12, 0);
+    accent = new THREE.Object3D();
+    nodes.torso.add(accent);
   }
-  accent.castShadow = !isBloat && !isShrieker;
-  torso.add(shoulderL, shoulderR, head, accent);
 
   let telegraphRing: THREE.Mesh | null = null;
   if (isHusk || isBloat || isShrieker || isStalker) {
@@ -1237,7 +1653,6 @@ export function createZombieEntity(
     setHierarchyLayer(eliteCrown, RENDER_LAYERS.ATTACK_FX);
     group.add(eliteCrown);
 
-    // Dynamic real PointLight on elite and boss enemies casting elemental light on surroundings
     eliteLight = new THREE.PointLight(elementHex, isBoss ? 32 : 18, isBoss ? 15 : 9, 2.0);
     eliteLight.position.set(0, headY + 0.25, 0.2);
     eliteLight.castShadow = false;
@@ -1270,13 +1685,12 @@ export function createZombieEntity(
     group.add(overheadBars);
   }
 
-  setHierarchyLayer(hips, RENDER_LAYERS.CHARACTERS);
+  setHierarchyLayer(bodyMesh, RENDER_LAYERS.CHARACTERS);
+  setHierarchyLayer(nodes.hips, RENDER_LAYERS.CHARACTERS);
   setHierarchyLayer(staggerHalo, RENDER_LAYERS.ATTACK_FX);
 
-  group.add(hips);
   group.scale.setScalar(baseScale);
 
-  // Calibrated baseline stats per archetype (grounded tactical pace)
   const baseStats = isStalker
     ? { hp: 28, stagger: 28, speed: 7.6, damage: 11, radius: 0.68, scoreValue: 150, role: 'flanker' as const }
     : isBloat
@@ -1313,18 +1727,20 @@ export function createZombieEntity(
     bossSummonedHalf: false,
     bossSkillToggle: false,
     group,
-    hips,
+    bodyMesh,
+    triangleCount: tpl.triangleCount + countObjectTriangles(accent),
+    hips: nodes.hips,
     baseHipsY,
-    hipL,
-    hipR,
-    shoulderL,
-    shoulderR,
-    leftLeg,
-    rightLeg,
-    leftArm,
-    rightArm,
-    torso,
-    head,
+    hipL: nodes.hipL,
+    hipR: nodes.hipR,
+    shoulderL: nodes.shoulderL,
+    shoulderR: nodes.shoulderR,
+    leftLeg: nodes.leftLeg,
+    rightLeg: nodes.rightLeg,
+    leftArm: nodes.leftArm,
+    rightArm: nodes.rightArm,
+    torso: nodes.torso,
+    head: nodes.head,
     accent,
     eliteCrown,
     eliteCrownGem,
@@ -1337,14 +1753,7 @@ export function createZombieEntity(
     overheadPoiseFill,
     overheadPoiseFillMat,
     overheadBarWidth,
-    flashMeshes: [
-      { mesh: torso, defaultMat: isHusk ? palette.zombieBone : palette.zombieCloth },
-      { mesh: head, defaultMat: isHusk ? palette.zombieBone : isShrieker ? palette.zombieCloth : palette.zombieFlesh },
-      { mesh: leftArm, defaultMat: isHusk ? palette.zombieBone : palette.zombieFlesh },
-      { mesh: rightArm, defaultMat: isHusk ? palette.zombieBone : palette.zombieFlesh },
-      { mesh: lLegMesh, defaultMat: palette.zombieCloth },
-      { mesh: rLegMesh, defaultMat: palette.zombieCloth },
-    ],
+    flashMeshes: [{ mesh: bodyMesh, defaultMat: tpl.material }],
     hp: maxHp,
     maxHp,
     stagger: 0,
@@ -1445,6 +1854,10 @@ export function reconfigureZombieEntity(
   z.torso.rotation.set(isStalker ? 0.28 : kind === 'shambler' ? 0.16 : 0, 0, 0);
   z.accent.scale.setScalar(1);
   z.head.rotation.set(0, 0, 0);
+  z.shoulderL.rotation.set(0, 0, 0);
+  z.shoulderR.rotation.set(0, 0, 0);
+  z.leftLeg.rotation.set(0, 0, 0);
+  z.rightLeg.rotation.set(0, 0, 0);
   z.leftArm.rotation.set(isStalker ? -1.1 : isShrieker ? -0.95 : -1.35, 0, 0);
   z.rightArm.rotation.set(isStalker ? -1.1 : isShrieker ? -0.95 : -1.35, 0, 0);
 

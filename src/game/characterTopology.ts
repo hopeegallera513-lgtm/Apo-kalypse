@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import { applyRigRestPose, CharacterRig, HumanoidBoneName } from './characterRig';
+import { AtlasRect, CHAR_UV_ATLAS } from './characterTextures';
 import { MaterialPalette, ResourceRegistry } from './materials';
 
 export type CharacterMatBucket = 'skin' | 'hair' | 'cloth' | 'leather' | 'armor' | 'trim';
+
+export type LimbUvBand = 'upper' | 'fore' | 'hand' | 'thigh' | 'shin' | 'boot' | 'sole';
 
 export interface BoneWeightEntry {
   bone: HumanoidBoneName;
@@ -18,6 +21,8 @@ export interface SkinnedRingSpec {
   /** Optional custom ring basis axes (defaults to world X, Z) */
   axisX?: [number, number, number];
   axisZ?: [number, number, number];
+  /** Optional normalized ring V coordinate inside the target UV atlas region */
+  uvV?: number;
   /** Optional per-angle radius multipliers for anatomical sculpting */
   profileFn?: (theta: number) => number;
   /**
@@ -33,16 +38,31 @@ export interface SkinnedRingSpec {
   weights: BoneWeightEntry[];
 }
 
-interface SkinnedBucketBuffer {
+interface UnifiedTriBuffer {
   positions: number[];
-  colors: number[];
+  uvs: number[];
+  bucketIds: number[];
   skinIndices: number[];
   skinWeights: number[];
   triCount: number;
 }
 
-const _tmpColor = new THREE.Color();
-const _tmpHsl = { h: 0, s: 0, l: 0 };
+const BUCKET_TO_ID: Record<Exclude<CharacterMatBucket, 'trim'>, number> = {
+  skin: 0,
+  hair: 1,
+  cloth: 2,
+  leather: 3,
+  armor: 4,
+};
+
+const CREASE_COS_BY_BUCKET_ID = [
+  -0.65, // 0: skin (ultra-smooth faces & limbs so painted eyes/lips never facet)
+  -0.25, // 1: hair
+  -0.30, // 2: cloth
+  0.15,  // 3: leather
+  0.30,  // 4: armor
+];
+
 const _vA = new THREE.Vector3();
 const _vB = new THREE.Vector3();
 const _vC = new THREE.Vector3();
@@ -52,21 +72,55 @@ const _e2 = new THREE.Vector3();
 const _triN = new THREE.Vector3();
 const _outwardHint = new THREE.Vector3();
 
+function mapRectUV(rect: AtlasRect, uNorm: number, vNorm: number): [number, number] {
+  const u = THREE.MathUtils.lerp(rect.u0, rect.u1, THREE.MathUtils.clamp(uNorm, 0.01, 0.99));
+  const v = THREE.MathUtils.lerp(rect.v0, rect.v1, THREE.MathUtils.clamp(vNorm, 0.01, 0.99));
+  return [u, v];
+}
+
+function limbBandToVRange(band: LimbUvBand): [number, number] {
+  // Matches painted vertical bands in CHAR_UV_ATLAS.limbs (v = 1 is top, v = 0 is bottom)
+  switch (band) {
+    case 'upper':
+    case 'thigh':
+      return [0.82, 0.98];
+    case 'fore':
+      return [0.62, 0.78];
+    case 'hand':
+      return [0.48, 0.58];
+    case 'shin':
+      return [0.26, 0.44];
+    case 'boot':
+      return [0.12, 0.22];
+    case 'sole':
+      return [0.02, 0.08];
+  }
+}
+
 /**
- * Low-Poly Anatomical Character Mesh Accumulator.
- * Builds watertight quad-loop topologies with 3-loop joint compression, converts cleanly to
- * faceted non-indexed geometry with hardened normals, and binds to a CharacterRig's Skeleton.
+ * Low-Poly Indexed Character Mesh Builder:
+ * - Emits a single unified indexed SkinnedMesh body (skin+hair+cloth+leather+armor) + optional emissive trim mesh.
+ * - Keeps vertices smooth within skin/cloth/hair and splits hard edges ONLY across bucket seams (clothing/armor vs skin).
+ * - Maps clean non-overlapping UV1 islands matching CHAR_UV_ATLAS for crisp painted faces, belts, and armor trim.
  */
 export class CharacterTopologyBuilder {
   private readonly rig: CharacterRig;
   private readonly boneIndexMap = new Map<HumanoidBoneName, number>();
-  private readonly buckets: Record<CharacterMatBucket, SkinnedBucketBuffer> = {
-    skin: { positions: [], colors: [], skinIndices: [], skinWeights: [], triCount: 0 },
-    hair: { positions: [], colors: [], skinIndices: [], skinWeights: [], triCount: 0 },
-    cloth: { positions: [], colors: [], skinIndices: [], skinWeights: [], triCount: 0 },
-    leather: { positions: [], colors: [], skinIndices: [], skinWeights: [], triCount: 0 },
-    armor: { positions: [], colors: [], skinIndices: [], skinWeights: [], triCount: 0 },
-    trim: { positions: [], colors: [], skinIndices: [], skinWeights: [], triCount: 0 },
+  private readonly bodyBuf: UnifiedTriBuffer = {
+    positions: [],
+    uvs: [],
+    bucketIds: [],
+    skinIndices: [],
+    skinWeights: [],
+    triCount: 0,
+  };
+  private readonly trimBuf: UnifiedTriBuffer = {
+    positions: [],
+    uvs: [],
+    bucketIds: [],
+    skinIndices: [],
+    skinWeights: [],
+    triCount: 0,
   };
 
   constructor(rig: CharacterRig) {
@@ -112,47 +166,36 @@ export class CharacterTopologyBuilder {
     return { idx, w };
   }
 
-  private facetColor(hex: number, _jitter: number): [number, number, number] {
-    _tmpColor.setHex(hex);
-    _tmpColor.getHSL(_tmpHsl);
-    const sat = THREE.MathUtils.clamp(_tmpHsl.s * 1.04 + 0.01, 0, 1);
-    const lit = THREE.MathUtils.clamp(_tmpHsl.l, 0.06, 0.96);
-    _tmpColor.setHSL(_tmpHsl.h, sat, lit);
-    return [_tmpColor.r, _tmpColor.g, _tmpColor.b];
-  }
-
-  private pushTri(
+  private pushTriUV(
     bucket: CharacterMatBucket,
     p0: [number, number, number],
+    uv0: [number, number],
     w0: { idx: [number, number, number, number]; w: [number, number, number, number] },
     p1: [number, number, number],
+    uv1: [number, number],
     w1: { idx: [number, number, number, number]; w: [number, number, number, number] },
     p2: [number, number, number],
-    w2: { idx: [number, number, number, number]; w: [number, number, number, number] },
-    hex: number,
-    jitter = 0.03
+    uv2: [number, number],
+    w2: { idx: [number, number, number, number]; w: [number, number, number, number] }
   ): void {
-    const buf = this.buckets[bucket];
-    const [r, g, b] = this.facetColor(hex, jitter);
-
+    const buf = bucket === 'trim' ? this.trimBuf : this.bodyBuf;
+    const bId = bucket === 'trim' ? 5 : BUCKET_TO_ID[bucket];
     buf.positions.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2]);
-    buf.colors.push(r, g, b, r, g, b, r, g, b);
+    buf.uvs.push(uv0[0], uv0[1], uv1[0], uv1[1], uv2[0], uv2[1]);
+    buf.bucketIds.push(bId, bId, bId);
     buf.skinIndices.push(...w0.idx, ...w1.idx, ...w2.idx);
     buf.skinWeights.push(...w0.w, ...w1.w, ...w2.w);
     buf.triCount++;
   }
 
-  private emitQuadOutward(
+  private emitQuadOutwardUV(
     bucket: CharacterMatBucket,
-    a: { pos: [number, number, number]; skin: { idx: [number, number, number, number]; w: [number, number, number, number] } },
-    b: { pos: [number, number, number]; skin: { idx: [number, number, number, number]; w: [number, number, number, number] } },
-    c: { pos: [number, number, number]; skin: { idx: [number, number, number, number]; w: [number, number, number, number] } },
-    d: { pos: [number, number, number]; skin: { idx: [number, number, number, number]; w: [number, number, number, number] } },
-    outwardOrigin: [number, number, number],
-    hex: number,
-    jitter = 0.03
+    a: { pos: [number, number, number]; uv: [number, number]; skin: { idx: [number, number, number, number]; w: [number, number, number, number] } },
+    b: { pos: [number, number, number]; uv: [number, number]; skin: { idx: [number, number, number, number]; w: [number, number, number, number] } },
+    c: { pos: [number, number, number]; uv: [number, number]; skin: { idx: [number, number, number, number]; w: [number, number, number, number] } },
+    d: { pos: [number, number, number]; uv: [number, number]; skin: { idx: [number, number, number, number]; w: [number, number, number, number] } },
+    outwardOrigin: [number, number, number]
   ): void {
-    // Check winding using quad center vs outwardOrigin so faces NEVER invert regardless of ring order
     _vA.set(a.pos[0], a.pos[1], a.pos[2]);
     _vB.set(b.pos[0], b.pos[1], b.pos[2]);
     _vC.set(c.pos[0], c.pos[1], c.pos[2]);
@@ -160,41 +203,65 @@ export class CharacterTopologyBuilder {
     _e1.subVectors(_vD, _vA);
     _e2.subVectors(_vB, _vA);
     _triN.crossVectors(_e1, _e2);
-    _outwardHint
-      .set(
-        (a.pos[0] + b.pos[0] + c.pos[0] + d.pos[0]) * 0.25 - outwardOrigin[0],
-        (a.pos[1] + b.pos[1] + c.pos[1] + d.pos[1]) * 0.25 - outwardOrigin[1],
-        (a.pos[2] + b.pos[2] + c.pos[2] + d.pos[2]) * 0.25 - outwardOrigin[2]
-      );
+    _outwardHint.set(
+      (a.pos[0] + b.pos[0] + c.pos[0] + d.pos[0]) * 0.25 - outwardOrigin[0],
+      (a.pos[1] + b.pos[1] + c.pos[1] + d.pos[1]) * 0.25 - outwardOrigin[1],
+      (a.pos[2] + b.pos[2] + c.pos[2] + d.pos[2]) * 0.25 - outwardOrigin[2]
+    );
 
     if (_triN.dot(_outwardHint) >= 0) {
-      this.pushTri(bucket, a.pos, a.skin, d.pos, d.skin, c.pos, c.skin, hex, jitter);
-      this.pushTri(bucket, a.pos, a.skin, c.pos, c.skin, b.pos, b.skin, hex, jitter);
+      this.pushTriUV(bucket, a.pos, a.uv, a.skin, d.pos, d.uv, d.skin, c.pos, c.uv, c.skin);
+      this.pushTriUV(bucket, a.pos, a.uv, a.skin, c.pos, c.uv, c.skin, b.pos, b.uv, b.skin);
     } else {
-      this.pushTri(bucket, a.pos, a.skin, b.pos, b.skin, c.pos, c.skin, hex, jitter);
-      this.pushTri(bucket, a.pos, a.skin, c.pos, c.skin, d.pos, d.skin, hex, jitter);
+      this.pushTriUV(bucket, a.pos, a.uv, a.skin, b.pos, b.uv, b.skin, c.pos, c.uv, c.skin);
+      this.pushTriUV(bucket, a.pos, a.uv, a.skin, c.pos, c.uv, c.skin, d.pos, d.uv, d.skin);
     }
   }
 
   /**
-   * Builds a clean watertight multi-loop tube with quad-based edge loops and optional end caps.
-   * Supports 6-to-8-sided anatomical cross-sections and 3-loop joint inner-bend compression.
+   * Builds a clean watertight multi-loop tube with explicit UV region mapping.
+   * Starts ring angle at -PI/2 (-Z back) so frontal UV wraps cleanly around +Z with zero seam smear.
    */
   public addSkinnedLoft(opts: {
     bucket: CharacterMatBucket;
     rings: SkinnedRingSpec[];
     radialSegs: number;
-    hex: number | ((ringIdx: number, radialIdx: number) => number);
-    jitter?: number;
+    uvRegion?: keyof typeof CHAR_UV_ATLAS;
+    uvVRange?: [number, number];
+    frontFocusedU?: boolean;
     capStart?: boolean;
     capEnd?: boolean;
   }): void {
-    const { bucket, rings, radialSegs, hex, jitter = 0.03, capStart = true, capEnd = true } = opts;
+    const {
+      bucket,
+      rings,
+      radialSegs,
+      uvRegion = bucket === 'hair' ? 'hair' : bucket === 'skin' ? 'face' : 'torso',
+      uvVRange = [0.05, 0.95],
+      frontFocusedU = false,
+      capStart = true,
+      capEnd = true,
+    } = opts;
     if (rings.length < 2) return;
+
+    const rect = CHAR_UV_ATLAS[uvRegion];
+    const mapUFromIndex = (idxNorm: number): number => {
+      if (!frontFocusedU) return idxNorm;
+      // Allocate 76% of horizontal UV width to the front hemisphere (-90deg..+90deg around +Z)
+      const s = idxNorm - 0.5;
+      if (Math.abs(s) <= 0.25) {
+        return 0.5 + (s / 0.25) * 0.38;
+      }
+      return s < 0
+        ? 0.12 * ((s + 0.5) / 0.25)
+        : 0.88 + 0.12 * ((s - 0.25) / 0.25);
+    };
 
     const ringVerts: Array<
       Array<{
         pos: [number, number, number];
+        uvStart: [number, number];
+        uvEnd: [number, number];
         skin: { idx: [number, number, number, number]; w: [number, number, number, number] };
       }>
     > = [];
@@ -204,13 +271,19 @@ export class CharacterTopologyBuilder {
       const skin = this.resolveSkinTuple(spec.weights);
       const axX = spec.axisX ?? [1, 0, 0];
       const axZ = spec.axisZ ?? [0, 0, 1];
+      const vNorm =
+        spec.uvV ??
+        THREE.MathUtils.lerp(uvVRange[0], uvVRange[1], r / Math.max(1, rings.length - 1));
       const verts: Array<{
         pos: [number, number, number];
+        uvStart: [number, number];
+        uvEnd: [number, number];
         skin: typeof skin;
       }> = [];
 
       for (let i = 0; i < radialSegs; i++) {
-        const theta = (i / radialSegs) * Math.PI * 2;
+        // Start at -PI/2 (-Z back) so +Z face center sits at i = radialSegs / 2
+        const theta = -Math.PI * 0.5 + (i / radialSegs) * Math.PI * 2;
         const mult = spec.profileFn ? spec.profileFn(theta) : 1.0;
         const lx = Math.cos(theta) * spec.rx * mult;
         const lz = Math.sin(theta) * spec.rz * mult;
@@ -236,7 +309,10 @@ export class CharacterTopologyBuilder {
           pz += bAx[2] * shift;
         }
 
-        verts.push({ pos: [px, py, pz], skin });
+        const u0 = mapUFromIndex(i / radialSegs);
+        const uvStart = mapRectUV(rect, u0, vNorm);
+        const uvEnd = i === 0 ? mapRectUV(rect, 1.0, vNorm) : uvStart;
+        verts.push({ pos: [px, py, pz], uvStart, uvEnd, skin });
       }
       ringVerts.push(verts);
     }
@@ -251,8 +327,20 @@ export class CharacterTopologyBuilder {
       ];
       for (let i = 0; i < radialSegs; i++) {
         const next = (i + 1) % radialSegs;
-        const col = typeof hex === 'function' ? hex(r, i) : hex;
-        this.emitQuadOutward(bucket, r0[i], r0[next], r1[next], r1[i], midOrigin, col, jitter);
+        const a0 = r0[i];
+        const b0 = r0[next];
+        const c1 = r1[next];
+        const d1 = r1[i];
+        const uvB = next === 0 ? b0.uvEnd : b0.uvStart;
+        const uvC = next === 0 ? c1.uvEnd : c1.uvStart;
+        this.emitQuadOutwardUV(
+          bucket,
+          { pos: a0.pos, uv: a0.uvStart, skin: a0.skin },
+          { pos: b0.pos, uv: uvB, skin: b0.skin },
+          { pos: c1.pos, uv: uvC, skin: c1.skin },
+          { pos: d1.pos, uv: d1.uvStart, skin: d1.skin },
+          midOrigin
+        );
       }
     }
 
@@ -261,17 +349,19 @@ export class CharacterTopologyBuilder {
       const c0 = rings[0].center;
       const skin0 = this.resolveSkinTuple(rings[0].weights);
       const nextCenter = rings[1].center;
-      const col = typeof hex === 'function' ? hex(0, 0) : hex;
+      const v0 = rings[0].uvV ?? uvVRange[0];
+      const uvC = mapRectUV(rect, 0.5, v0);
       for (let i = 0; i < radialSegs; i++) {
         const next = (i + 1) % radialSegs;
+        const uvNext = next === 0 ? r0[next].uvEnd : r0[next].uvStart;
         _vA.set(r0[i].pos[0] - c0[0], r0[i].pos[1] - c0[1], r0[i].pos[2] - c0[2]);
         _vB.set(r0[next].pos[0] - c0[0], r0[next].pos[1] - c0[1], r0[next].pos[2] - c0[2]);
         _triN.crossVectors(_vA, _vB);
         _outwardHint.set(c0[0] - nextCenter[0], c0[1] - nextCenter[1], c0[2] - nextCenter[2]);
         if (_triN.dot(_outwardHint) >= 0) {
-          this.pushTri(bucket, c0, skin0, r0[i].pos, r0[i].skin, r0[next].pos, r0[next].skin, col, jitter);
+          this.pushTriUV(bucket, c0, uvC, skin0, r0[i].pos, r0[i].uvStart, r0[i].skin, r0[next].pos, uvNext, r0[next].skin);
         } else {
-          this.pushTri(bucket, c0, skin0, r0[next].pos, r0[next].skin, r0[i].pos, r0[i].skin, col, jitter);
+          this.pushTriUV(bucket, c0, uvC, skin0, r0[next].pos, uvNext, r0[next].skin, r0[i].pos, r0[i].uvStart, r0[i].skin);
         }
       }
     }
@@ -282,51 +372,75 @@ export class CharacterTopologyBuilder {
       const cL = rings[last].center;
       const skinL = this.resolveSkinTuple(rings[last].weights);
       const prevCenter = rings[last - 1].center;
-      const col = typeof hex === 'function' ? hex(last, 0) : hex;
+      const vL = rings[last].uvV ?? uvVRange[1];
+      const uvC = mapRectUV(rect, 0.5, vL);
       for (let i = 0; i < radialSegs; i++) {
         const next = (i + 1) % radialSegs;
+        const uvNext = next === 0 ? rL[next].uvEnd : rL[next].uvStart;
         _vA.set(rL[i].pos[0] - cL[0], rL[i].pos[1] - cL[1], rL[i].pos[2] - cL[2]);
         _vB.set(rL[next].pos[0] - cL[0], rL[next].pos[1] - cL[1], rL[next].pos[2] - cL[2]);
         _triN.crossVectors(_vA, _vB);
         _outwardHint.set(cL[0] - prevCenter[0], cL[1] - prevCenter[1], cL[2] - prevCenter[2]);
         if (_triN.dot(_outwardHint) >= 0) {
-          this.pushTri(bucket, cL, skinL, rL[i].pos, rL[i].skin, rL[next].pos, rL[next].skin, col, jitter);
+          this.pushTriUV(bucket, cL, uvC, skinL, rL[i].pos, rL[i].uvStart, rL[i].skin, rL[next].pos, uvNext, rL[next].skin);
         } else {
-          this.pushTri(bucket, cL, skinL, rL[next].pos, rL[next].skin, rL[i].pos, rL[i].skin, col, jitter);
+          this.pushTriUV(bucket, cL, uvC, skinL, rL[next].pos, uvNext, rL[next].skin, rL[i].pos, rL[i].uvStart, rL[i].skin);
         }
       }
     }
   }
 
   /**
-   * Adds a static BufferGeometry (already in world/rig space or bone space) bound strictly to a set of weights.
-   * Useful for crisp faceted hair locks, armor plates, pouches, buckles, and sculpted head/face accessories.
+   * Adds a BufferGeometry bound to a set of weights and mapped cleanly into an atlas patch.
    */
   public addBoundGeometry(
     bucket: CharacterMatBucket,
     geo: THREE.BufferGeometry,
-    hex: number,
     weights: BoneWeightEntry[],
     boneSpace?: HumanoidBoneName,
-    jitter = 0.03
+    uvOpts?: {
+      region?: keyof typeof CHAR_UV_ATLAS;
+      uRange?: [number, number];
+      vRange?: [number, number];
+      solidCenter?: boolean;
+    }
   ): void {
     const nonIdx = geo.index ? geo.toNonIndexed() : geo;
     if (boneSpace && this.rig.bones[boneSpace]) {
       nonIdx.applyMatrix4(this.rig.bones[boneSpace].matrixWorld);
     }
     const pos = nonIdx.attributes.position;
+    const uvAttr = nonIdx.attributes.uv;
     const skin = this.resolveSkinTuple(weights);
+    const region = uvOpts?.region ?? (bucket === 'hair' ? 'hair' : bucket === 'skin' ? 'face' : 'torso');
+    const rect = CHAR_UV_ATLAS[region];
+    const uR = uvOpts?.uRange ?? [0.15, 0.85];
+    const vR = uvOpts?.vRange ?? [0.15, 0.85];
+
+    const resolveVertUv = (idx: number): [number, number] => {
+      if (uvOpts?.solidCenter) {
+        return mapRectUV(rect, (uR[0] + uR[1]) * 0.5, (vR[0] + vR[1]) * 0.5);
+      }
+      if (uvAttr) {
+        const uN = THREE.MathUtils.lerp(uR[0], uR[1], THREE.MathUtils.clamp(uvAttr.getX(idx), 0, 1));
+        const vN = THREE.MathUtils.lerp(vR[0], vR[1], THREE.MathUtils.clamp(uvAttr.getY(idx), 0, 1));
+        return mapRectUV(rect, uN, vN);
+      }
+      return mapRectUV(rect, (uR[0] + uR[1]) * 0.5, (vR[0] + vR[1]) * 0.5);
+    };
+
     for (let i = 0; i < pos.count; i += 3) {
-      this.pushTri(
+      this.pushTriUV(
         bucket,
         [pos.getX(i), pos.getY(i), pos.getZ(i)],
+        resolveVertUv(i),
         skin,
         [pos.getX(i + 1), pos.getY(i + 1), pos.getZ(i + 1)],
+        resolveVertUv(i + 1),
         skin,
         [pos.getX(i + 2), pos.getY(i + 2), pos.getZ(i + 2)],
-        skin,
-        hex,
-        jitter
+        resolveVertUv(i + 2),
+        skin
       );
     }
     if (nonIdx !== geo) nonIdx.dispose();
@@ -334,18 +448,15 @@ export class CharacterTopologyBuilder {
   }
 
   /**
-   * Creates a faceted tapered prism strand (5-sided low-poly hair clump / ribbon / cloak fold)
-   * along a 3D spine path, bound smoothly to weights.
+   * Creates a sleek low-poly tapered hair clump / ribbon strand along a 3D spine path.
    */
   public addFacetedRibbonChain(opts: {
     bucket: CharacterMatBucket;
     points: Array<{ pos: [number, number, number]; rx: number; rz: number; weights: BoneWeightEntry[] }>;
     sides?: number;
-    hex: number;
     boneSpace?: HumanoidBoneName;
-    jitter?: number;
   }): void {
-    const { bucket, points, sides = 5, hex, boneSpace, jitter = 0.032 } = opts;
+    const { bucket, points, sides = 4, boneSpace } = opts;
     if (points.length < 2) return;
     const matWorld = boneSpace && this.rig.bones[boneSpace] ? this.rig.bones[boneSpace].matrixWorld : null;
     const rings: SkinnedRingSpec[] = [];
@@ -374,6 +485,7 @@ export class CharacterTopologyBuilder {
         rz: p.rz,
         axisX: [axX.x, axX.y, axX.z],
         axisZ: [axZ.x, axZ.y, axZ.z],
+        uvV: 1 - i / Math.max(1, points.length - 1),
         weights: p.weights,
       });
     }
@@ -382,167 +494,150 @@ export class CharacterTopologyBuilder {
       bucket,
       rings,
       radialSegs: sides,
-      hex,
-      jitter,
+      uvRegion: bucket === 'hair' ? 'hair' : 'torso',
       capStart: true,
       capEnd: true,
     });
   }
 
   /**
-   * Builds continuous low-poly head cage (jawline, cheekbones, nose, brow ridge, recessed eye sockets, ears, stylized eyes)
-   * allocating ~25-30% of geometric silhouette detail to Head/Face/Hair.
+   * Builds smooth low-poly sculpted cranium + jawline + nose + ear shells (~136 tris).
+   * Facial features (eyes, brows, lashes, lips) are cleanly projected onto CHAR_UV_ATLAS.face
+   * instead of heavy 3D boxes, saving ~300+ tris per hero while staying razor sharp.
    */
-  public addSculptedHeadAndFace(opts: {
-    h: number;
-    skinHex: number;
-    irisHex: number;
-    browHex: number;
-    lipHex?: number;
-    narrowEyes?: boolean;
-    sternBrow?: boolean;
-  }): void {
-    const { h, skinHex, irisHex, browHex, lipHex = 0xc28372, narrowEyes = false, sternBrow = false } = opts;
-
-    // 1. Sculpted Low-Poly Faceted Cranium + Chiseled Jawline (10-sided anatomical profile rings)
-    // Rings built from chin/neck join up to crown in Head bone space
+  public addSculptedHeadAndFace(opts: { h: number }): void {
+    const { h } = opts;
     const headBase = this.getBoneWorldPos('Head', [0, 0, 0]);
-    const neckPos = this.getBoneWorldPos('Neck', [0, 0, 0]);
-    const headProfile = (yLocal: number, rxBase: number, rzBase: number) => ({
-      rx: rxBase,
-      rz: rzBase,
-      y: yLocal,
-    });
 
     const headRingsData = [
-      // Chin/jaw base (narrow tapered forward)
-      { y: -0.025 * h, rx: 0.072 * h, rz: 0.088 * h, zOff: 0.028 * h, w: [{ bone: 'Neck' as const, weight: 0.35 }, { bone: 'Head' as const, weight: 0.65 }],
-        prof: (th: number) => (Math.sin(th) > 0 ? 1.08 : 0.84) },
-      // Jawline / Lower Cheek
-      { y: 0.025 * h, rx: 0.114 * h, rz: 0.122 * h, zOff: 0.018 * h, w: [{ bone: 'Head' as const, weight: 1 }],
-        prof: (th: number) => (Math.sin(th) > 0.3 ? 1.05 : 0.94) },
-      // Cheekbone / Eye-socket ridge (slightly pinched in front for eye recess)
-      { y: 0.078 * h, rx: 0.132 * h, rz: 0.136 * h, zOff: 0.01 * h, w: [{ bone: 'Head' as const, weight: 1 }],
-        prof: (th: number) => {
-          const s = Math.sin(th);
-          const c = Math.abs(Math.cos(th));
-          if (s > 0.65 && c > 0.18 && c < 0.68) return 0.90; // subtle eye socket recess
-          if (s > 0.85) return 0.98; // nose bridge root
-          return 1.02;
-        } },
-      // Brow ridge (distinct low-poly forward overhang!)
-      { y: 0.122 * h, rx: 0.138 * h, rz: 0.146 * h, zOff: 0.008 * h, w: [{ bone: 'Head' as const, weight: 1 }],
-        prof: (th: number) => (Math.sin(th) > 0.45 ? 1.08 : 0.98) },
-      // Upper forehead / Temple
-      { y: 0.172 * h, rx: 0.132 * h, rz: 0.138 * h, zOff: -0.002 * h, w: [{ bone: 'Head' as const, weight: 1 }],
-        prof: () => 1.0 },
-      // Cranium Crown cap
-      { y: 0.218 * h, rx: 0.088 * h, rz: 0.095 * h, zOff: -0.01 * h, w: [{ bone: 'Head' as const, weight: 1 }],
-        prof: () => 1.0 },
+      // Chin/jaw base (vNorm = 0.08 -> bottom of face atlas)
+      {
+        y: -0.025 * h,
+        rx: 0.072 * h,
+        rz: 0.086 * h,
+        zOff: 0.026 * h,
+        uvV: 0.08,
+        w: [{ bone: 'Neck' as const, weight: 0.35 }, { bone: 'Head' as const, weight: 0.65 }],
+        prof: (th: number) => (Math.sin(th) > 0 ? 1.07 : 0.86),
+      },
+      // Jawline / mouth band (uvV = 0.25 -> canvasY = 0.75)
+      {
+        y: 0.026 * h,
+        rx: 0.114 * h,
+        rz: 0.122 * h,
+        zOff: 0.018 * h,
+        uvV: 0.25,
+        w: [{ bone: 'Head' as const, weight: 1 }],
+        prof: (th: number) => (Math.sin(th) > 0.3 ? 1.04 : 0.94),
+      },
+      // Cheekbone / lower eye socket (uvV = 0.42 -> canvasY = 0.58)
+      {
+        y: 0.078 * h,
+        rx: 0.132 * h,
+        rz: 0.136 * h,
+        zOff: 0.01 * h,
+        uvV: 0.42,
+        w: [{ bone: 'Head' as const, weight: 1 }],
+        prof: (th: number) => (Math.sin(th) > 0.8 ? 1.01 : 1.0),
+      },
+      // Brow ridge (uvV = 0.58 -> canvasY = 0.42)
+      {
+        y: 0.124 * h,
+        rx: 0.136 * h,
+        rz: 0.142 * h,
+        zOff: 0.008 * h,
+        uvV: 0.58,
+        w: [{ bone: 'Head' as const, weight: 1 }],
+        prof: (th: number) => (Math.sin(th) > 0.45 ? 1.05 : 0.98),
+      },
+      // Forehead (uvV = 0.76)
+      {
+        y: 0.174 * h,
+        rx: 0.13 * h,
+        rz: 0.136 * h,
+        zOff: -0.002 * h,
+        uvV: 0.76,
+        w: [{ bone: 'Head' as const, weight: 1 }],
+        prof: () => 1.0,
+      },
+      // Cranium crown (uvV = 0.94)
+      {
+        y: 0.218 * h,
+        rx: 0.086 * h,
+        rz: 0.094 * h,
+        zOff: -0.01 * h,
+        uvV: 0.94,
+        w: [{ bone: 'Head' as const, weight: 1 }],
+        prof: () => 1.0,
+      },
     ];
 
-    void headProfile;
     this.addSkinnedLoft({
       bucket: 'skin',
-      radialSegs: 16,
-      hex: skinHex,
-      jitter: 0.01,
+      radialSegs: 12,
+      uvRegion: 'face',
+      frontFocusedU: true,
+      capStart: true,
+      capEnd: true,
       rings: headRingsData.map((r) => ({
         center: [headBase.x, headBase.y + r.y, headBase.z + r.zOff],
         rx: r.rx,
         rz: r.rz,
+        uvV: r.uvV,
         profileFn: r.prof,
         weights: r.w,
       })),
     });
-    void neckPos;
 
-    // 2. Soft Sculpted Nose Bridge & Rounded Ears
-    const nose = new THREE.ConeGeometry(0.021 * h, 0.056 * h, 8, 1);
-    nose.rotateX(0.45);
-    nose.translate(0, 0.072 * h, 0.141 * h);
-    this.addBoundGeometry('skin', nose, skinHex, [{ bone: 'Head', weight: 1 }], 'Head', 0.0);
+    // Subtle sculpted low-poly nose bridge (6-sided cone = 12 tris, mapped cleanly to skin center)
+    const nose = new THREE.ConeGeometry(0.018 * h, 0.05 * h, 5, 1);
+    nose.rotateX(0.42);
+    nose.translate(0, 0.072 * h, 0.136 * h);
+    this.addBoundGeometry('skin', nose, [{ bone: 'Head', weight: 1 }], 'Head', {
+      region: 'face',
+      uRange: [0.48, 0.52],
+      vRange: [0.34, 0.42],
+      solidCenter: true,
+    });
 
+    // Low-poly ear wedges (6x4 spheres = ~36 tris total -> sleek silhouette)
     for (const s of [1, -1] as const) {
-      const ear = new THREE.SphereGeometry(0.028 * h, 10, 8);
-      ear.scale(0.55, 1.05, 0.8);
+      const ear = new THREE.SphereGeometry(0.025 * h, 6, 4);
+      ear.scale(0.5, 1.05, 0.78);
       ear.rotateZ(0.16 * s);
-      ear.translate(0.135 * h * s, 0.075 * h, -0.006 * h);
-      this.addBoundGeometry('skin', ear, skinHex, [{ bone: 'Head', weight: 1 }], 'Head', 0.0);
+      ear.translate(0.132 * h * s, 0.075 * h, -0.006 * h);
+      this.addBoundGeometry('skin', ear, [{ bone: 'Head', weight: 1 }], 'Head', {
+        region: 'face',
+        uRange: [s > 0 ? 0.14 : 0.84, s > 0 ? 0.18 : 0.88],
+        vRange: [0.38, 0.48],
+        solidCenter: true,
+      });
     }
-
-    // 3. Stylized Angular Low-Poly Eyes, Eyelids & Expressive Brows
-    for (const s of [1, -1] as const) {
-      if (narrowEyes) {
-        const sclera = new THREE.BoxGeometry(0.046 * h, 0.016 * h, 0.02 * h);
-        sclera.rotateY(0.16 * s);
-        sclera.rotateZ(-0.08 * s);
-        sclera.translate(0.048 * h * s, 0.092 * h, 0.126 * h);
-        this.addBoundGeometry('cloth', sclera, 0xe2e8f0, [{ bone: 'Head', weight: 1 }], 'Head', 0.008);
-
-        const iris = new THREE.BoxGeometry(0.019 * h, 0.015 * h, 0.023 * h);
-        iris.rotateY(0.14 * s);
-        iris.translate(0.047 * h * s, 0.092 * h, 0.129 * h);
-        this.addBoundGeometry('hair', iris, irisHex, [{ bone: 'Head', weight: 1 }], 'Head', 0.008);
-      } else {
-        const sclera = new THREE.BoxGeometry(0.044 * h, 0.026 * h, 0.02 * h);
-        sclera.rotateY(0.16 * s);
-        sclera.translate(0.048 * h * s, 0.09 * h, 0.126 * h);
-        this.addBoundGeometry('cloth', sclera, 0xf8fafc, [{ bone: 'Head', weight: 1 }], 'Head', 0.006);
-
-        const iris = new THREE.BoxGeometry(0.022 * h, 0.024 * h, 0.023 * h);
-        iris.rotateY(0.14 * s);
-        iris.translate(0.047 * h * s, 0.09 * h, 0.128 * h);
-        this.addBoundGeometry('hair', iris, irisHex, [{ bone: 'Head', weight: 1 }], 'Head', 0.008);
-
-        const lash = new THREE.BoxGeometry(0.052 * h, 0.009 * h, 0.024 * h);
-        lash.rotateY(0.16 * s);
-        lash.rotateZ(-0.06 * s);
-        lash.translate(0.048 * h * s, 0.105 * h, 0.128 * h);
-        this.addBoundGeometry('hair', lash, 0x1e293b, [{ bone: 'Head', weight: 1 }], 'Head', 0.008);
-
-        const brow = new THREE.BoxGeometry(0.054 * h, 0.012 * h, 0.024 * h);
-        brow.rotateY(0.14 * s);
-        brow.rotateZ((sternBrow ? -0.22 : 0.06) * s);
-        brow.translate(0.05 * h * s, 0.124 * h, 0.132 * h);
-        this.addBoundGeometry('hair', brow, browHex, [{ bone: 'Head', weight: 1 }], 'Head', 0.012);
-      }
-    }
-
-    // Subtle mouth/lip plane
-    const mouth = new THREE.BoxGeometry(0.038 * h, 0.008 * h, 0.016 * h);
-    mouth.translate(0, 0.026 * h, 0.126 * h);
-    this.addBoundGeometry('skin', mouth, lipHex, [{ bone: 'Head', weight: 1 }], 'Head', 0.008);
   }
 
   /**
-   * Builds continuous anatomical torso + 3 horizontal waist loops + radiating shoulder sockets + neck.
+   * Builds continuous anatomical torso + 3-loop waist + shoulder sockets + neck.
+   * UV-mapped across Torso bands: skirt/hips -> belt -> chest -> collar.
    */
   public addContouredTorsoAndNeck(opts: {
     h: number;
     w: number;
     lr: number;
-    skinHex: number;
-    hipsHex: number;
     hipsBucket: CharacterMatBucket;
-    chestHex: number;
     chestBucket: CharacterMatBucket;
-    collarHex?: number;
     collarBucket?: CharacterMatBucket;
-    bareChest?: boolean;
+    includeCollar?: boolean;
   }): void {
-    const { h, w, lr, skinHex, hipsHex, hipsBucket, chestHex, chestBucket, collarHex, collarBucket } = opts;
+    const { h, w, lr, hipsBucket, chestBucket, collarBucket, includeCollar = false } = opts;
     const hipsPos = this.getBoneWorldPos('Hips', [0, 0, 0]);
     const spinePos = this.getBoneWorldPos('Spine', [0, 0, 0]);
     const chestPos = this.getBoneWorldPos('Chest', [0, 0, 0]);
     const neckPos = this.getBoneWorldPos('Neck', [0, 0, 0]);
     const headPos = this.getBoneWorldPos('Head', [0, 0, 0]);
 
-    // Continuous Pelvis + 3-Loop Waist + Ribcage + Chest (10-sided oval cross-section)
     const torsoShape = (th: number) => {
       const s = Math.sin(th);
       const c = Math.abs(Math.cos(th));
-      // Subtle pectoral/back definition and squared shoulder profile
       return s > 0 ? 1.0 + 0.06 * c : 0.94;
     };
 
@@ -554,36 +649,36 @@ export class CharacterTopologyBuilder {
     const chestHighY = chestPos.y + 0.14 * h;
     const shoulderTopY = neckPos.y - 0.01 * h;
 
-    // Lower Pelvis -> Mid Waist (hipsBucket)
+    // Lower pelvis -> belt band
     this.addSkinnedLoft({
       bucket: hipsBucket,
-      radialSegs: 12,
-      hex: hipsHex,
-      jitter: 0.015,
+      radialSegs: 10,
+      uvRegion: 'torso',
+      frontFocusedU: true,
       rings: [
-        { center: [0, pelvisY, 0], rx: 0.165 * w, rz: 0.132 * w, weights: [{ bone: 'Hips', weight: 1 }] },
-        { center: [0, hipsPos.y + 0.02 * h, 0], rx: 0.172 * w, rz: 0.136 * w, weights: [{ bone: 'Hips', weight: 0.88 }, { bone: 'Spine', weight: 0.12 }] },
-        { center: [0, waistLowY, 0], rx: 0.146 * w, rz: 0.114 * w, weights: [{ bone: 'Hips', weight: 0.62 }, { bone: 'Spine', weight: 0.38 }] },
+        { center: [0, pelvisY, 0], rx: 0.165 * w, rz: 0.132 * w, uvV: 0.24, weights: [{ bone: 'Hips', weight: 1 }] },
+        { center: [0, hipsPos.y + 0.02 * h, 0], rx: 0.172 * w, rz: 0.136 * w, uvV: 0.34, weights: [{ bone: 'Hips', weight: 0.88 }, { bone: 'Spine', weight: 0.12 }] },
+        { center: [0, waistLowY, 0], rx: 0.146 * w, rz: 0.114 * w, uvV: 0.42, weights: [{ bone: 'Hips', weight: 0.62 }, { bone: 'Spine', weight: 0.38 }] },
       ],
     });
 
-    // 3-loop Waist + Ribcage + Chest (chestBucket)
+    // Belt -> chest -> collar band
     this.addSkinnedLoft({
       bucket: chestBucket,
-      radialSegs: 16,
-      hex: chestHex,
-      jitter: 0.015,
+      radialSegs: 10,
+      uvRegion: 'torso',
+      frontFocusedU: true,
       rings: [
-        { center: [0, waistLowY, 0], rx: 0.148 * w, rz: 0.115 * w, weights: [{ bone: 'Hips', weight: 0.62 }, { bone: 'Spine', weight: 0.38 }] },
-        { center: [0, waistMidY, 0], rx: 0.154 * w, rz: 0.118 * w, weights: [{ bone: 'Spine', weight: 0.85 }, { bone: 'Chest', weight: 0.15 }] },
-        { center: [0, waistHighY, 0], rx: 0.178 * w, rz: 0.132 * w, profileFn: torsoShape, weights: [{ bone: 'Spine', weight: 0.35 }, { bone: 'Chest', weight: 0.65 }] },
-        { center: [0, chestLowY, 0], rx: 0.198 * w, rz: 0.146 * w, profileFn: torsoShape, weights: [{ bone: 'Chest', weight: 0.92 }, { bone: 'Spine', weight: 0.08 }] },
-        { center: [0, chestHighY, 0], rx: 0.214 * w, rz: 0.144 * w, profileFn: torsoShape, weights: [{ bone: 'Chest', weight: 1 }] },
-        { center: [0, shoulderTopY, 0], rx: 0.118 * w, rz: 0.095 * w, weights: [{ bone: 'Chest', weight: 0.72 }, { bone: 'Neck', weight: 0.28 }] },
+        { center: [0, waistLowY, 0], rx: 0.148 * w, rz: 0.115 * w, uvV: 0.40, weights: [{ bone: 'Hips', weight: 0.62 }, { bone: 'Spine', weight: 0.38 }] },
+        { center: [0, waistMidY, 0], rx: 0.154 * w, rz: 0.118 * w, uvV: 0.48, weights: [{ bone: 'Spine', weight: 0.85 }, { bone: 'Chest', weight: 0.15 }] },
+        { center: [0, waistHighY, 0], rx: 0.178 * w, rz: 0.132 * w, uvV: 0.58, profileFn: torsoShape, weights: [{ bone: 'Spine', weight: 0.35 }, { bone: 'Chest', weight: 0.65 }] },
+        { center: [0, chestLowY, 0], rx: 0.198 * w, rz: 0.146 * w, uvV: 0.70, profileFn: torsoShape, weights: [{ bone: 'Chest', weight: 0.92 }, { bone: 'Spine', weight: 0.08 }] },
+        { center: [0, chestHighY, 0], rx: 0.214 * w, rz: 0.144 * w, uvV: 0.84, profileFn: torsoShape, weights: [{ bone: 'Chest', weight: 1 }] },
+        { center: [0, shoulderTopY, 0], rx: 0.118 * w, rz: 0.095 * w, uvV: 0.95, weights: [{ bone: 'Chest', weight: 0.72 }, { bone: 'Neck', weight: 0.28 }] },
       ],
     });
 
-    // Radiating Clavicle / Shoulder Socket Collars (prevents armpit pinching on overhead swings)
+    // Clavicle / shoulder socket transition collars (8 segs)
     for (const side of ['L', 'R'] as const) {
       const s = side === 'L' ? 1 : -1;
       const cBone = side === 'L' ? 'Clavicle_L' : 'Clavicle_R';
@@ -597,66 +692,67 @@ export class CharacterTopologyBuilder {
 
       this.addSkinnedLoft({
         bucket: chestBucket,
-        radialSegs: 12,
-        hex: chestHex,
-        jitter: 0.0,
+        radialSegs: 8,
+        uvRegion: 'torso',
         rings: [
-          { center: [cPos.x, cPos.y, cPos.z], rx: 0.086 * lr, rz: 0.094 * lr, axisX: axX, axisZ: axZ, weights: [{ bone: 'Chest', weight: 0.55 }, { bone: cBone, weight: 0.45 }] },
-          { center: [uPos.x, uPos.y, uPos.z], rx: 0.074 * lr, rz: 0.082 * lr, axisX: axX, axisZ: axZ, weights: [{ bone: 'Chest', weight: 0.15 }, { bone: cBone, weight: 0.45 }, { bone: uBone, weight: 0.40 }] },
-          { center: [sockEnd.x, sockEnd.y, sockEnd.z], rx: 0.064 * lr, rz: 0.066 * lr, axisX: axX, axisZ: axZ, weights: [{ bone: uBone, weight: 0.82 }, { bone: cBone, weight: 0.18 }] },
+          { center: [cPos.x, cPos.y, cPos.z], rx: 0.086 * lr, rz: 0.094 * lr, axisX: axX, axisZ: axZ, uvV: 0.82, weights: [{ bone: 'Chest', weight: 0.55 }, { bone: cBone, weight: 0.45 }] },
+          { center: [uPos.x, uPos.y, uPos.z], rx: 0.074 * lr, rz: 0.082 * lr, axisX: axX, axisZ: axZ, uvV: 0.80, weights: [{ bone: 'Chest', weight: 0.15 }, { bone: cBone, weight: 0.45 }, { bone: uBone, weight: 0.40 }] },
+          { center: [sockEnd.x, sockEnd.y, sockEnd.z], rx: 0.064 * lr, rz: 0.066 * lr, axisX: axX, axisZ: axZ, uvV: 0.78, weights: [{ bone: uBone, weight: 0.82 }, { bone: cBone, weight: 0.18 }] },
         ],
       });
     }
 
-    // 3-Loop Smooth Neck Cylinder (10-sided anatomical cross-section)
+    // Neck cylinder (8 segs)
     const neckMid = neckPos.clone().lerp(headPos, 0.5);
     this.addSkinnedLoft({
       bucket: 'skin',
-      radialSegs: 10,
-      hex: skinHex,
-      jitter: 0.0,
+      radialSegs: 8,
+      uvRegion: 'face',
       rings: [
-        { center: [neckPos.x, neckPos.y - 0.015 * h, neckPos.z], rx: 0.068 * lr, rz: 0.068 * lr, weights: [{ bone: 'Chest', weight: 0.45 }, { bone: 'Neck', weight: 0.55 }] },
-        { center: [neckMid.x, neckMid.y, neckMid.z], rx: 0.056 * lr, rz: 0.058 * lr, weights: [{ bone: 'Neck', weight: 0.8 }, { bone: 'Head', weight: 0.2 }] },
-        { center: [headPos.x, headPos.y + 0.012 * h, headPos.z + 0.01 * h], rx: 0.054 * lr, rz: 0.058 * lr, weights: [{ bone: 'Neck', weight: 0.25 }, { bone: 'Head', weight: 0.75 }] },
+        { center: [neckPos.x, neckPos.y - 0.015 * h, neckPos.z], rx: 0.068 * lr, rz: 0.068 * lr, uvV: 0.04, weights: [{ bone: 'Chest', weight: 0.45 }, { bone: 'Neck', weight: 0.55 }] },
+        { center: [neckMid.x, neckMid.y, neckMid.z], rx: 0.056 * lr, rz: 0.058 * lr, uvV: 0.06, weights: [{ bone: 'Neck', weight: 0.8 }, { bone: 'Head', weight: 0.2 }] },
+        { center: [headPos.x, headPos.y + 0.012 * h, headPos.z + 0.01 * h], rx: 0.054 * lr, rz: 0.058 * lr, uvV: 0.08, weights: [{ bone: 'Neck', weight: 0.25 }, { bone: 'Head', weight: 0.75 }] },
       ],
     });
 
-    if (collarHex !== undefined) {
-      const colGeo = new THREE.TorusGeometry(0.102 * w, 0.026 * h, 8, 16);
+    if (includeCollar) {
+      const colGeo = new THREE.TorusGeometry(0.102 * w, 0.025 * h, 6, 12);
       colGeo.rotateX(Math.PI / 2);
       colGeo.translate(0, 0.215 * h, 0.01);
-      this.addBoundGeometry(collarBucket ?? chestBucket, colGeo, collarHex, [{ bone: 'Chest', weight: 0.85 }, { bone: 'Neck', weight: 0.15 }], 'Chest', 0.0);
+      this.addBoundGeometry(collarBucket ?? chestBucket, colGeo, [{ bone: 'Chest', weight: 0.85 }, { bone: 'Neck', weight: 0.15 }], 'Chest', {
+        region: 'torso',
+        uRange: [0.15, 0.85],
+        vRange: [0.88, 0.98],
+      });
     }
   }
 
   /**
-   * Builds continuous Arm + 3-Loop Elbow + Forearm + 3-Loop Wrist + Simplified 3-Block Mitten Hand
-   * and continuous Thigh + 3-Loop Knee + Calf + 3-Loop Ankle + Boot Cuff + Faceted Boot.
-   * Follows exact 6–8 sided cross-sections and inner-bend vertex spacing from the guide.
+   * Builds streamlined 8-sided articulated limbs with 3-loop elbow/knee hinge weighting,
+   * 2-block mitten hands, and sculpted low-poly boots mapped cleanly onto CHAR_UV_ATLAS.limbs.
    */
   public addAnatomicalLimbs(opts: {
     h: number;
     lr: number;
-    upperHex: number;
     upperBucket: CharacterMatBucket;
-    foreHex: number;
     foreBucket: CharacterMatBucket;
-    handHex: number;
     handBucket?: CharacterMatBucket;
-    thighHex: number;
     thighBucket: CharacterMatBucket;
-    shinHex: number;
     shinBucket: CharacterMatBucket;
-    footHex: number;
     footBucket: CharacterMatBucket;
-    soleHex?: number;
     bellSleeves?: boolean;
-    bootCuffHex?: number;
+    hasBootCuff?: boolean;
     bootCuffBucket?: CharacterMatBucket;
   }): void {
     const { h, lr } = opts;
     const hBucket = opts.handBucket ?? 'skin';
+    const [uV0, uV1] = limbBandToVRange('upper');
+    const [fV0, fV1] = limbBandToVRange('fore');
+    const [hV0, hV1] = limbBandToVRange('hand');
+    const [tV0, tV1] = limbBandToVRange('thigh');
+    const [sV0, sV1] = limbBandToVRange('shin');
+    const [bV0, bV1] = limbBandToVRange('boot');
+    const [slV0, slV1] = limbBandToVRange('sole');
 
     for (const side of ['L', 'R'] as const) {
       const s = side === 'L' ? 1 : -1;
@@ -668,12 +764,10 @@ export class CharacterTopologyBuilder {
       const uAxis = this.getBoneWorldDir(uBone, [0, -1, 0]);
       const uFwd = this.getBoneWorldDir(uBone, [0, 0, 1]);
       const uRight = this.getBoneWorldDir(uBone, [1, 0, 0]);
-
       const fAxis = this.getBoneWorldDir(fBone, [0, -1, 0]);
       const fFwd = this.getBoneWorldDir(fBone, [0, 0, 1]);
       const fRight = this.getBoneWorldDir(fBone, [1, 0, 0]);
 
-      // Bisecting hinge basis at the elbow
       const midRight = uRight.clone().add(fRight).normalize();
       const midFwd = uFwd.clone().add(fFwd).normalize();
       const elbowAxis = uAxis.clone().add(fAxis).normalize();
@@ -682,17 +776,15 @@ export class CharacterTopologyBuilder {
       const pBicep = this.getBoneWorldPos(uBone, [0, -0.115 * h, 0]);
       const pAboveElbow = this.getBoneWorldPos(uBone, [0, -0.215 * h, 0]);
       const pElbow = this.getBoneWorldPos(fBone, [0, 0, 0]);
-      const pBelowElbow = this.getBoneWorldPos(fBone, [0, -0.045 * h, 0]);
-      const pForearm = this.getBoneWorldPos(fBone, [0, -0.135 * h, 0]);
-      const pAboveWrist = this.getBoneWorldPos(fBone, [0, -0.205 * h, 0]);
+      const pForearm = this.getBoneWorldPos(fBone, [0, -0.125 * h, 0]);
       const pWrist = this.getBoneWorldPos(handBone, [0, 0, 0]);
 
-      // Upper Arm + 3-Loop Elbow (smooth 10-sided cross-section)
+      // Upper Arm (8 radial segs)
       this.addSkinnedLoft({
         bucket: opts.upperBucket,
-        radialSegs: 10,
-        hex: opts.upperHex,
-        jitter: 0.0,
+        radialSegs: 8,
+        uvRegion: 'limbs',
+        uvVRange: [uV1, uV0],
         rings: [
           {
             center: [pShoulder.x, pShoulder.y, pShoulder.z],
@@ -726,7 +818,7 @@ export class CharacterTopologyBuilder {
           },
           {
             center: [pElbow.x, pElbow.y, pElbow.z],
-            rx: 0.050 * lr,
+            rx: 0.05 * lr,
             rz: 0.054 * lr,
             axisX: [midRight.x, midRight.y, midRight.z],
             axisZ: [midFwd.x, midFwd.y, midFwd.z],
@@ -741,51 +833,23 @@ export class CharacterTopologyBuilder {
         ],
       });
 
-      // Below-Elbow -> Forearm -> 3-Loop Wrist (6-sided cylindrical cross-section)
+      // Forearm (8 radial segs, 10 if bellSleeves)
       const foreRings: SkinnedRingSpec[] = [
         {
           center: [pElbow.x, pElbow.y, pElbow.z],
-          rx: 0.050 * lr,
+          rx: 0.05 * lr,
           rz: 0.054 * lr,
           axisX: [midRight.x, midRight.y, midRight.z],
           axisZ: [midFwd.x, midFwd.y, midFwd.z],
-          bendShift: {
-            axis: [elbowAxis.x, elbowAxis.y, elbowAxis.z],
-            bendNormal: [midFwd.x, midFwd.y, midFwd.z],
-            innerOffset: 0.004 * h,
-            outerOffset: -0.01 * h,
-          },
           weights: [{ bone: uBone, weight: 0.5 }, { bone: fBone, weight: 0.5 }],
         },
         {
-          center: [pBelowElbow.x, pBelowElbow.y, pBelowElbow.z],
-          rx: 0.056 * lr,
-          rz: 0.058 * lr,
-          axisX: [fRight.x, fRight.y, fRight.z],
-          axisZ: [fFwd.x, fFwd.y, fFwd.z],
-          bendShift: {
-            axis: [fAxis.x, fAxis.y, fAxis.z],
-            bendNormal: [fFwd.x, fFwd.y, fFwd.z],
-            innerOffset: -0.012 * h,
-            outerOffset: 0.008 * h,
-          },
-          weights: [{ bone: uBone, weight: 0.15 }, { bone: fBone, weight: 0.85 }],
-        },
-        {
           center: [pForearm.x, pForearm.y, pForearm.z],
-          rx: (opts.bellSleeves ? 0.095 : 0.056) * lr,
-          rz: (opts.bellSleeves ? 0.095 : 0.058) * lr,
+          rx: (opts.bellSleeves ? 0.098 : 0.056) * lr,
+          rz: (opts.bellSleeves ? 0.098 : 0.058) * lr,
           axisX: [fRight.x, fRight.y, fRight.z],
           axisZ: [fFwd.x, fFwd.y, fFwd.z],
           weights: [{ bone: fBone, weight: 1 }],
-        },
-        {
-          center: [pAboveWrist.x, pAboveWrist.y, pAboveWrist.z],
-          rx: (opts.bellSleeves ? 0.128 : 0.044) * lr,
-          rz: (opts.bellSleeves ? 0.128 : 0.046) * lr,
-          axisX: [fRight.x, fRight.y, fRight.z],
-          axisZ: [fFwd.x, fFwd.y, fFwd.z],
-          weights: [{ bone: fBone, weight: 0.85 }, { bone: handBone, weight: 0.15 }],
         },
         {
           center: [pWrist.x, pWrist.y, pWrist.z],
@@ -798,29 +862,32 @@ export class CharacterTopologyBuilder {
       ];
       this.addSkinnedLoft({
         bucket: opts.foreBucket,
-        radialSegs: opts.bellSleeves ? 12 : 10,
-        hex: opts.foreHex,
-        jitter: 0.0,
+        radialSegs: opts.bellSleeves ? 10 : 8,
+        uvRegion: 'limbs',
+        uvVRange: [fV1, fV0],
         rings: foreRings,
       });
 
-      // Simplified 3-Block Hand (Wrist cuff -> Palm wedge + Mitten finger block + Angled Thumb block)
-      const palm = new THREE.BoxGeometry(0.062 * lr, 0.064 * h, 0.056 * lr);
-      palm.translate(0, -0.028 * h, 0.006 * lr);
-      this.addBoundGeometry(hBucket, palm, opts.handHex, [{ bone: handBone, weight: 0.88 }, { bone: fBone, weight: 0.12 }], handBone, 0.018);
+      // Streamlined 2-block sculpted hand (24 tris/hand)
+      const palm = new THREE.BoxGeometry(0.064 * lr, 0.088 * h, 0.054 * lr);
+      palm.translate(0, -0.042 * h, 0.01 * lr);
+      this.addBoundGeometry(hBucket, palm, [{ bone: handBone, weight: 0.9 }, { bone: fBone, weight: 0.1 }], handBone, {
+        region: 'limbs',
+        vRange: [hV0, hV1],
+        solidCenter: true,
+      });
 
-      const mitten = new THREE.BoxGeometry(0.058 * lr, 0.044 * h, 0.048 * lr);
-      mitten.rotateX(0.28);
-      mitten.translate(0, -0.072 * h, 0.018 * lr);
-      this.addBoundGeometry(hBucket, mitten, opts.handHex, [{ bone: handBone, weight: 1 }], handBone, 0.018);
-
-      const thumb = new THREE.BoxGeometry(0.024 * lr, 0.046 * h, 0.026 * lr);
+      const thumb = new THREE.BoxGeometry(0.024 * lr, 0.044 * h, 0.025 * lr);
       thumb.rotateX(0.35);
-      thumb.rotateZ(-0.42 * s);
-      thumb.translate(-0.036 * lr * s, -0.032 * h, 0.028 * lr);
-      this.addBoundGeometry(hBucket, thumb, opts.handHex, [{ bone: handBone, weight: 1 }], handBone, 0.016);
+      thumb.rotateZ(-0.4 * s);
+      thumb.translate(-0.036 * lr * s, -0.032 * h, 0.026 * lr);
+      this.addBoundGeometry(hBucket, thumb, [{ bone: handBone, weight: 1 }], handBone, {
+        region: 'limbs',
+        vRange: [hV0, hV1],
+        solidCenter: true,
+      });
 
-      // --- LEGS: Thigh -> 3-Loop Knee -> Calf -> Boot Cuff -> 3-Loop Ankle -> Faceted Boot ---
+      // Legs -> 3-loop knee -> Calf -> Sculpted Boot
       const thBone: HumanoidBoneName = side === 'L' ? 'Thigh_L' : 'Thigh_R';
       const shBone: HumanoidBoneName = side === 'L' ? 'Shin_L' : 'Shin_R';
       const ftBone: HumanoidBoneName = side === 'L' ? 'Foot_L' : 'Foot_R';
@@ -830,134 +897,109 @@ export class CharacterTopologyBuilder {
       const pMidThigh = this.getBoneWorldPos(thBone, [0, -0.19 * h, 0]);
       const pAboveKnee = this.getBoneWorldPos(thBone, [0, -0.345 * h, 0]);
       const pKnee = this.getBoneWorldPos(shBone, [0, 0, 0]);
-      const pBelowKnee = this.getBoneWorldPos(shBone, [0, -0.055 * h, 0]);
       const pCalf = this.getBoneWorldPos(shBone, [0, -0.16 * h, -0.012 * h]);
-      const pBootTop = this.getBoneWorldPos(shBone, [0, -0.255 * h, 0]);
-      const pAboveAnkle = this.getBoneWorldPos(shBone, [0, -0.35 * h, 0]);
       const pAnkle = this.getBoneWorldPos(ftBone, [0, 0, 0]);
 
-      // Thigh -> 3-Loop Knee (smooth 10-sided cross-section)
       this.addSkinnedLoft({
         bucket: opts.thighBucket,
-        radialSegs: 10,
-        hex: opts.thighHex,
-        jitter: 0.0,
+        radialSegs: 8,
+        uvRegion: 'limbs',
+        uvVRange: [tV1, tV0],
         rings: [
-          { center: [pHipJoint.x, pHipJoint.y, pHipJoint.z], rx: 0.094 * lr, rz: 0.096 * lr, weights: [{ bone: 'Hips', weight: 0.50 }, { bone: thBone, weight: 0.50 }] },
+          { center: [pHipJoint.x, pHipJoint.y, pHipJoint.z], rx: 0.094 * lr, rz: 0.096 * lr, weights: [{ bone: 'Hips', weight: 0.5 }, { bone: thBone, weight: 0.5 }] },
           { center: [pMidThigh.x, pMidThigh.y, pMidThigh.z], rx: 0.084 * lr, rz: 0.088 * lr, weights: [{ bone: thBone, weight: 1 }] },
           {
             center: [pAboveKnee.x, pAboveKnee.y, pAboveKnee.z],
             rx: 0.068 * lr,
             rz: 0.070 * lr,
-            bendShift: {
-              axis: [0, 1, 0],
-              bendNormal: [0, 0, -1], // back of knee compresses closer together vertically
-              innerOffset: -0.012 * h,
-              outerOffset: 0.01 * h,
-            },
+            bendShift: { axis: [0, 1, 0], bendNormal: [0, 0, -1], innerOffset: -0.012 * h, outerOffset: 0.01 * h },
             weights: [{ bone: thBone, weight: 0.85 }, { bone: shBone, weight: 0.15 }],
           },
           {
             center: [pKnee.x, pKnee.y, pKnee.z],
             rx: 0.064 * lr,
             rz: 0.068 * lr,
-            bendShift: {
-              axis: [0, 1, 0],
-              bendNormal: [0, 0, -1],
-              innerOffset: 0.0,
-              outerOffset: 0.008 * h,
-            },
             weights: [{ bone: thBone, weight: 0.5 }, { bone: shBone, weight: 0.5 }],
           },
         ],
       });
 
-      // Below-Knee -> Sculpted Calf -> 3-Loop Ankle (smooth 10-sided cross-section)
       this.addSkinnedLoft({
         bucket: opts.shinBucket,
-        radialSegs: 10,
-        hex: opts.shinHex,
-        jitter: 0.0,
+        radialSegs: 8,
+        uvRegion: 'limbs',
+        uvVRange: [sV1, sV0],
         rings: [
-          {
-            center: [pKnee.x, pKnee.y, pKnee.z],
-            rx: 0.064 * lr,
-            rz: 0.068 * lr,
-            bendShift: {
-              axis: [0, 1, 0],
-              bendNormal: [0, 0, -1],
-              innerOffset: 0.0,
-              outerOffset: 0.008 * h,
-            },
-            weights: [{ bone: thBone, weight: 0.5 }, { bone: shBone, weight: 0.5 }],
-          },
-          {
-            center: [pBelowKnee.x, pBelowKnee.y, pBelowKnee.z],
-            rx: 0.068 * lr,
-            rz: 0.072 * lr,
-            bendShift: {
-              axis: [0, 1, 0],
-              bendNormal: [0, 0, -1],
-              innerOffset: 0.012 * h,
-              outerOffset: -0.008 * h,
-            },
-            weights: [{ bone: thBone, weight: 0.15 }, { bone: shBone, weight: 0.85 }],
-          },
+          { center: [pKnee.x, pKnee.y, pKnee.z], rx: 0.064 * lr, rz: 0.068 * lr, weights: [{ bone: thBone, weight: 0.5 }, { bone: shBone, weight: 0.5 }] },
           { center: [pCalf.x, pCalf.y, pCalf.z], rx: 0.072 * lr, rz: 0.078 * lr, weights: [{ bone: shBone, weight: 1 }] },
-          { center: [pBootTop.x, pBootTop.y, pBootTop.z], rx: 0.062 * lr, rz: 0.065 * lr, weights: [{ bone: shBone, weight: 1 }] },
-          { center: [pAboveAnkle.x, pAboveAnkle.y, pAboveAnkle.z], rx: 0.056 * lr, rz: 0.058 * lr, weights: [{ bone: shBone, weight: 0.85 }, { bone: ftBone, weight: 0.15 }] },
-          { center: [pAnkle.x, pAnkle.y, pAnkle.z], rx: 0.058 * lr, rz: 0.062 * lr, weights: [{ bone: shBone, weight: 0.5 }, { bone: ftBone, weight: 0.5 }] },
+          { center: [pAnkle.x, pAnkle.y, pAnkle.z], rx: 0.056 * lr, rz: 0.06 * lr, weights: [{ bone: shBone, weight: 0.5 }, { bone: ftBone, weight: 0.5 }] },
         ],
       });
 
-      // Silhouette Boot Cuff Collar
-      if (opts.bootCuffHex !== undefined) {
-        const cuffGeo = new THREE.CylinderGeometry(0.088 * lr, 0.074 * lr, 0.085 * h, 10, 1);
+      if (opts.hasBootCuff) {
+        const cuffGeo = new THREE.CylinderGeometry(0.088 * lr, 0.074 * lr, 0.085 * h, 8, 1);
         cuffGeo.translate(0, -0.225 * h, 0);
-        this.addBoundGeometry(opts.bootCuffBucket ?? opts.footBucket, cuffGeo, opts.bootCuffHex, [{ bone: shBone, weight: 1 }], shBone, 0.0);
+        this.addBoundGeometry(opts.bootCuffBucket ?? opts.footBucket, cuffGeo, [{ bone: shBone, weight: 1 }], shBone, {
+          region: 'limbs',
+          vRange: [bV0, bV1],
+        });
       }
 
-      // Smooth Sculpted Storybook Boot (Heel/Instep -> Foot/Toe hinge -> Rounded Toe Cap + Sole)
       const heel = new THREE.BoxGeometry(0.112 * lr, 0.074 * h, 0.142 * h);
       heel.translate(0, -0.036 * h, 0.01 * h);
-      this.addBoundGeometry(opts.footBucket, heel, opts.footHex, [{ bone: ftBone, weight: 0.9 }, { bone: shBone, weight: 0.1 }], ftBone, 0.0);
+      this.addBoundGeometry(opts.footBucket, heel, [{ bone: ftBone, weight: 0.9 }, { bone: shBone, weight: 0.1 }], ftBone, {
+        region: 'limbs',
+        vRange: [bV0, bV1],
+        solidCenter: true,
+      });
 
       const soleHeel = new THREE.BoxGeometry(0.122 * lr, 0.024 * h, 0.154 * h);
       soleHeel.translate(0, -0.076 * h, 0.01 * h);
-      this.addBoundGeometry('leather', soleHeel, opts.soleHex ?? 0x453226, [{ bone: ftBone, weight: 1 }], ftBone, 0.0);
+      this.addBoundGeometry('leather', soleHeel, [{ bone: ftBone, weight: 1 }], ftBone, {
+        region: 'limbs',
+        vRange: [slV0, slV1],
+        solidCenter: true,
+      });
 
-      const toeCap = new THREE.SphereGeometry(0.062 * lr, 10, 8);
+      const toeCap = new THREE.SphereGeometry(0.062 * lr, 6, 4);
       toeCap.scale(1.0, 0.68, 1.35);
       toeCap.translate(0, 0.008 * h, 0.018 * h);
-      this.addBoundGeometry(opts.footBucket, toeCap, opts.footHex, [{ bone: ftBone, weight: 0.35 }, { bone: toeBone, weight: 0.65 }], toeBone, 0.0);
+      this.addBoundGeometry(opts.footBucket, toeCap, [{ bone: ftBone, weight: 0.35 }, { bone: toeBone, weight: 0.65 }], toeBone, {
+        region: 'limbs',
+        vRange: [bV0, bV1],
+        solidCenter: true,
+      });
 
       const soleToe = new THREE.BoxGeometry(0.116 * lr, 0.022 * h, 0.108 * h);
       soleToe.translate(0, -0.018 * h, 0.005 * h);
-      this.addBoundGeometry('leather', soleToe, opts.soleHex ?? 0x1e293b, [{ bone: toeBone, weight: 0.8 }, { bone: ftBone, weight: 0.2 }], toeBone, 0.018);
+      this.addBoundGeometry('leather', soleToe, [{ bone: toeBone, weight: 0.8 }, { bone: ftBone, weight: 0.2 }], toeBone, {
+        region: 'limbs',
+        vRange: [slV0, slV1],
+        solidCenter: true,
+      });
     }
   }
 
   /**
-   * Builds continuous draped multi-tier skinned cloak weighted across Chest -> Cloak_* -> Cloak_*_2 -> Cloak_*_3.
+   * Builds streamlined draped cloak (4x5 double-faced = 80 tris) weighted to Cloak_* bones.
    */
   public addSkinnedCloak(opts: {
     h: number;
     w: number;
-    hex: number;
-    trimHex?: number;
     lengthScale?: number;
     splitCenter?: boolean;
     widthScale?: number;
   }): void {
-    const { h, w, hex, trimHex, lengthScale = 1.0, splitCenter = false, widthScale = 1.0 } = opts;
+    const { h, w, lengthScale = 1.0, splitCenter = false, widthScale = 1.0 } = opts;
     const chestPos = this.getBoneWorldPos('Chest', [0, 0.14 * h, -0.11 * w]);
     const len = 0.92 * h * lengthScale;
-    const rows = 6;
-    const cols = 8;
+    const rows = 4;
+    const cols = 5;
 
     const grid: Array<
       Array<{
         pos: [number, number, number];
+        uv: [number, number];
         skin: { idx: [number, number, number, number]; w: [number, number, number, number] };
       }>
     > = [];
@@ -969,16 +1011,17 @@ export class CharacterTopologyBuilder {
       const zFlare = -0.025 * w - t * 0.16 * w;
       const rowVerts: Array<{
         pos: [number, number, number];
+        uv: [number, number];
         skin: { idx: [number, number, number, number]; w: [number, number, number, number] };
       }> = [];
 
       for (let c = 0; c <= cols; c++) {
-        const u = c / cols; // 0 (right) -> 1 (left)
+        const u = c / cols;
         const ang = (u - 0.5) * Math.PI * 0.88;
         let x = Math.sin(ang) * 0.24 * w * flare;
         if (splitCenter && t > 0.35) {
           const centerDist = Math.abs(u - 0.5);
-          if (centerDist < 0.14) {
+          if (centerDist < 0.16) {
             x += (u >= 0.5 ? 1 : -1) * (t - 0.35) * 0.08 * w;
           }
         }
@@ -1017,36 +1060,33 @@ export class CharacterTopologyBuilder {
           if (backW > 0.04) weights.push({ bone: 'Cloak_B', weight: backW * (f1 + f2) });
         }
 
-        rowVerts.push({ pos: [x, y, z], skin: this.resolveSkinTuple(weights) });
+        const uv = mapRectUV(CHAR_UV_ATLAS.torso, 0.08 + u * 0.84, 0.30 - t * 0.28);
+        rowVerts.push({ pos: [x, y, z], uv, skin: this.resolveSkinTuple(weights) });
       }
       grid.push(rowVerts);
     }
 
     for (let r = 0; r < rows; r++) {
-      const col = trimHex !== undefined && r === rows - 1 ? trimHex : hex;
       for (let c = 0; c < cols; c++) {
-        if (splitCenter && r >= rows - 2 && c === Math.floor(cols / 2)) continue;
+        if (splitCenter && r >= rows - 1 && c === Math.floor(cols / 2)) continue;
         const a = grid[r + 1][c];
         const b = grid[r + 1][c + 1];
         const cc = grid[r][c + 1];
         const d = grid[r][c];
-        this.pushTri('cloth', a.pos, a.skin, b.pos, b.skin, cc.pos, cc.skin, col, 0.032);
-        this.pushTri('cloth', a.pos, a.skin, cc.pos, cc.skin, d.pos, d.skin, col, 0.032);
-        this.pushTri('cloth', a.pos, a.skin, cc.pos, cc.skin, b.pos, b.skin, col, 0.032);
-        this.pushTri('cloth', a.pos, a.skin, d.pos, d.skin, cc.pos, cc.skin, col, 0.032);
+        this.pushTriUV('cloth', a.pos, a.uv, a.skin, b.pos, b.uv, b.skin, cc.pos, cc.uv, cc.skin);
+        this.pushTriUV('cloth', a.pos, a.uv, a.skin, cc.pos, cc.uv, cc.skin, d.pos, d.uv, d.skin);
+        this.pushTriUV('cloth', a.pos, a.uv, a.skin, cc.pos, cc.uv, cc.skin, b.pos, b.uv, b.skin);
+        this.pushTriUV('cloth', a.pos, a.uv, a.skin, d.pos, d.uv, d.skin, cc.pos, cc.uv, cc.skin);
       }
     }
   }
 
   /**
-   * Builds continuous multi-tier pleated battle skirt, open mage robe, or front-slit trench skirt
-   * weighted across Hips -> Skirt_* -> Skirt_*_2.
+   * Builds streamlined articulated pleated battle skirt weighted across Hips -> Skirt_* -> Skirt_*_2.
    */
   public addSkinnedBattleSkirt(opts: {
     h: number;
     w: number;
-    hex: number;
-    hemHex?: number;
     lengthScale?: number;
     flareScale?: number;
     sides?: number;
@@ -1056,21 +1096,21 @@ export class CharacterTopologyBuilder {
     const {
       h,
       w,
-      hex,
-      hemHex,
       lengthScale = 1.0,
       flareScale = 1.0,
-      sides = 16,
+      sides = 10,
       frontSlit = false,
       bucket = 'cloth',
     } = opts;
     const hipsPos = this.getBoneWorldPos('Hips', [0, -0.02 * h, 0]);
     const len = 0.6 * h * lengthScale;
-    const rows = 4;
+    const rows = 3;
 
     const ringVerts: Array<
       Array<{
         pos: [number, number, number];
+        uvStart: [number, number];
+        uvEnd: [number, number];
         skin: { idx: [number, number, number, number]; w: [number, number, number, number] };
       }>
     > = [];
@@ -1082,11 +1122,13 @@ export class CharacterTopologyBuilder {
       const rz = (0.145 + t * 0.185 * flareScale) * w;
       const row: Array<{
         pos: [number, number, number];
+        uvStart: [number, number];
+        uvEnd: [number, number];
         skin: { idx: [number, number, number, number]; w: [number, number, number, number] };
       }> = [];
 
       for (let i = 0; i < sides; i++) {
-        const theta = (i / sides) * Math.PI * 2;
+        const theta = -Math.PI * 0.5 + (i / sides) * Math.PI * 2;
         const pleat = i % 2 === 0 ? 1.045 : 0.96;
         const x = Math.cos(theta) * rx * pleat;
         const z = Math.sin(theta) * rz * pleat;
@@ -1115,28 +1157,31 @@ export class CharacterTopologyBuilder {
           if (f2 > 0.02) weights.push({ bone: b2, weight: wSk * f2 });
         }
 
-        row.push({ pos: [x, y, z], skin: this.resolveSkinTuple(weights) });
+        const vSkirt = 0.32 - t * 0.30; // Skirt top -> hem trim band at bottom of torso atlas
+        const uvStart = mapRectUV(CHAR_UV_ATLAS.torso, 0.08 + (i / sides) * 0.84, vSkirt);
+        const uvEnd = i === 0 ? mapRectUV(CHAR_UV_ATLAS.torso, 0.92, vSkirt) : uvStart;
+        row.push({ pos: [x, y, z], uvStart, uvEnd, skin: this.resolveSkinTuple(weights) });
       }
       ringVerts.push(row);
     }
 
     for (let r = 0; r < rows; r++) {
-      const col = hemHex !== undefined && r === rows - 1 ? hemHex : hex;
       for (let i = 0; i < sides; i++) {
         const next = (i + 1) % sides;
         if (frontSlit && r >= 1) {
-          const midTheta = ((i + 0.5) / sides) * Math.PI * 2;
-          // Front center (+Z) corresponds to sin(theta) > 0.85
+          const midTheta = -Math.PI * 0.5 + ((i + 0.5) / sides) * Math.PI * 2;
           if (Math.sin(midTheta) > 0.84) continue;
         }
         const a = ringVerts[r + 1][i];
         const b = ringVerts[r + 1][next];
         const c = ringVerts[r][next];
         const d = ringVerts[r][i];
-        this.pushTri(bucket, a.pos, a.skin, c.pos, c.skin, b.pos, b.skin, col, 0.025);
-        this.pushTri(bucket, a.pos, a.skin, d.pos, d.skin, c.pos, c.skin, col, 0.025);
-        this.pushTri(bucket, a.pos, a.skin, b.pos, b.skin, c.pos, c.skin, col, 0.025);
-        this.pushTri(bucket, a.pos, a.skin, c.pos, c.skin, d.pos, d.skin, col, 0.025);
+        const uvB = next === 0 ? b.uvEnd : b.uvStart;
+        const uvC = next === 0 ? c.uvEnd : c.uvStart;
+        this.pushTriUV(bucket, a.pos, a.uvStart, a.skin, c.pos, uvC, c.skin, b.pos, uvB, b.skin);
+        this.pushTriUV(bucket, a.pos, a.uvStart, a.skin, d.pos, d.uvStart, d.skin, c.pos, uvC, c.skin);
+        this.pushTriUV(bucket, a.pos, a.uvStart, a.skin, b.pos, uvB, b.skin, c.pos, uvC, c.skin);
+        this.pushTriUV(bucket, a.pos, a.uvStart, a.skin, c.pos, uvC, c.skin, d.pos, d.uvStart, d.skin);
       }
     }
   }
@@ -1147,18 +1192,17 @@ export class CharacterTopologyBuilder {
   public addSkinnedBackHairChain(opts: {
     h: number;
     w: number;
-    hex: number;
     lengthScale?: number;
     widthScale?: number;
     strands?: number;
     bucket?: CharacterMatBucket;
   }): void {
-    const { h, w, hex, lengthScale = 1.0, widthScale = 1.0, strands = 5, bucket = 'hair' } = opts;
+    const { h, w, lengthScale = 1.0, widthScale = 1.0, strands = 4, bucket = 'hair' } = opts;
     const headBase = this.getBoneWorldPos('Head', [0, 0.09 * h, -0.095 * w]);
     const totalLen = 0.44 * h * lengthScale;
 
     for (let s = 0; s < strands; s++) {
-      const u = strands === 1 ? 0 : (s / (strands - 1) - 0.5) * 2; // -1..1
+      const u = strands === 1 ? 0 : (s / (strands - 1) - 0.5) * 2;
       const spreadX = u * 0.095 * w * widthScale;
       const strandLen = totalLen * (1 - Math.abs(u) * 0.18);
       const r0: [number, number, number] = [headBase.x + spreadX * 0.72, headBase.y + 0.02 * h, headBase.z + Math.abs(u) * 0.02 * w];
@@ -1168,197 +1212,212 @@ export class CharacterTopologyBuilder {
 
       this.addSkinnedLoft({
         bucket,
-        radialSegs: 5,
-        hex,
-        jitter: 0.02,
+        radialSegs: 4,
+        uvRegion: bucket === 'hair' ? 'hair' : 'torso',
+        uvVRange: [0.92, 0.06],
         capStart: true,
         capEnd: true,
         rings: [
-          { center: r0, rx: 0.042 * w * widthScale, rz: 0.034 * w, weights: [{ bone: 'Head', weight: 0.85 }, { bone: 'Hair_B_1', weight: 0.15 }] },
-          { center: r1, rx: 0.046 * w * widthScale, rz: 0.03 * w, weights: [{ bone: 'Head', weight: 0.25 }, { bone: 'Hair_B_1', weight: 0.75 }] },
-          { center: r2, rx: 0.036 * w * widthScale, rz: 0.022 * w, weights: [{ bone: 'Hair_B_1', weight: 0.35 }, { bone: 'Hair_B_2', weight: 0.65 }] },
+          { center: r0, rx: 0.044 * w * widthScale, rz: 0.034 * w, weights: [{ bone: 'Head', weight: 0.85 }, { bone: 'Hair_B_1', weight: 0.15 }] },
+          { center: r1, rx: 0.048 * w * widthScale, rz: 0.03 * w, weights: [{ bone: 'Head', weight: 0.25 }, { bone: 'Hair_B_1', weight: 0.75 }] },
+          { center: r2, rx: 0.038 * w * widthScale, rz: 0.022 * w, weights: [{ bone: 'Hair_B_1', weight: 0.35 }, { bone: 'Hair_B_2', weight: 0.65 }] },
           { center: r3, rx: 0.012 * w, rz: 0.01 * w, weights: [{ bone: 'Hair_B_2', weight: 1 }] },
         ],
       });
     }
   }
 
-  private applyCreaseAwareSmoothNormals(
-    geo: THREE.BufferGeometry,
-    positions: number[],
-    creaseCos = 0.28
-  ): void {
-  const vertCount = positions.length / 3;
-  const triCount = Math.floor(vertCount / 3);
-  const faceNormals = new Float32Array(triCount * 3);
-  const posToTris = new Map<string, number[]>();
+  /**
+   * Computes crease-aware normals that smooth continuously within the same bucket
+   * while splitting crisp hard edges across bucket boundaries (e.g. clothing/armor vs skin),
+   * then welds vertices into an indexed BufferGeometry with tangents.
+   */
+  private buildIndexedGeometry(buf: UnifiedTriBuffer, computeTangents: boolean): THREE.BufferGeometry {
+    const vertCount = buf.positions.length / 3;
+    const triCount = Math.floor(vertCount / 3);
+    const faceNormals = new Float32Array(triCount * 3);
+    const posToTris = new Map<string, number[]>();
 
-  for (let t = 0; t < triCount; t++) {
-    const i0 = t * 9;
-    const ax = positions[i0];
-    const ay = positions[i0 + 1];
-    const az = positions[i0 + 2];
-    const bx = positions[i0 + 3];
-    const by = positions[i0 + 4];
-    const bz = positions[i0 + 5];
-    const cx = positions[i0 + 6];
-    const cy = positions[i0 + 7];
-    const cz = positions[i0 + 8];
+    for (let t = 0; t < triCount; t++) {
+      const i0 = t * 9;
+      const ax = buf.positions[i0];
+      const ay = buf.positions[i0 + 1];
+      const az = buf.positions[i0 + 2];
+      const bx = buf.positions[i0 + 3];
+      const by = buf.positions[i0 + 4];
+      const bz = buf.positions[i0 + 5];
+      const cx = buf.positions[i0 + 6];
+      const cy = buf.positions[i0 + 7];
+      const cz = buf.positions[i0 + 8];
 
-    const abx = bx - ax;
-    const aby = by - ay;
-    const abz = bz - az;
-    const acx = cx - ax;
-    const acy = cy - ay;
-    const acz = cz - az;
+      const abx = bx - ax;
+      const aby = by - ay;
+      const abz = bz - az;
+      const acx = cx - ax;
+      const acy = cy - ay;
+      const acz = cz - az;
 
-    // Area-weighted unnormalized cross product
-    const nx = aby * acz - abz * acy;
-    const ny = abz * acx - abx * acz;
-    const nz = abx * acy - aby * acx;
-    const nOff = t * 3;
-    faceNormals[nOff] = nx;
-    faceNormals[nOff + 1] = ny;
-    faceNormals[nOff + 2] = nz;
+      const nx = aby * acz - abz * acy;
+      const ny = abz * acx - abx * acz;
+      const nz = abx * acy - aby * acx;
+      const nOff = t * 3;
+      faceNormals[nOff] = nx;
+      faceNormals[nOff + 1] = ny;
+      faceNormals[nOff + 2] = nz;
 
-    for (let k = 0; k < 3; k++) {
-      const vOff = i0 + k * 3;
-      const key = `${Math.round(positions[vOff] * 5000)}_${Math.round(positions[vOff + 1] * 5000)}_${Math.round(positions[vOff + 2] * 5000)}`;
-      let list = posToTris.get(key);
-      if (!list) {
-        list = [];
-        posToTris.set(key, list);
+      for (let k = 0; k < 3; k++) {
+        const vOff = i0 + k * 3;
+        const key = `${Math.round(buf.positions[vOff] * 4000)}_${Math.round(buf.positions[vOff + 1] * 4000)}_${Math.round(buf.positions[vOff + 2] * 4000)}`;
+        let list = posToTris.get(key);
+        if (!list) {
+          list = [];
+          posToTris.set(key, list);
+        }
+        list.push(t);
       }
-      list.push(t);
     }
-  }
 
-  const outNormals = new Float32Array(positions.length);
-  for (let t = 0; t < triCount; t++) {
-    const nOff = t * 3;
-    const fnx = faceNormals[nOff];
-    const fny = faceNormals[nOff + 1];
-    const fnz = faceNormals[nOff + 2];
-    const fLen = Math.hypot(fnx, fny, fnz) || 1;
-    const ux = fnx / fLen;
-    const uy = fny / fLen;
-    const uz = fnz / fLen;
+    const weldedPos: number[] = [];
+    const weldedNorm: number[] = [];
+    const weldedUv: number[] = [];
+    const weldedSkinIdx: number[] = [];
+    const weldedSkinW: number[] = [];
+    const indices: number[] = [];
+    const weldMap = new Map<string, number>();
 
-    for (let k = 0; k < 3; k++) {
-      const vIdx = t * 3 + k;
-      const vOff = vIdx * 3;
-      const key = `${Math.round(positions[vOff] * 5000)}_${Math.round(positions[vOff + 1] * 5000)}_${Math.round(positions[vOff + 2] * 5000)}`;
-      const neighbors = posToTris.get(key);
-      let sx = 0;
-      let sy = 0;
-      let sz = 0;
-      if (neighbors) {
-        for (let i = 0; i < neighbors.length; i++) {
-          const nt = neighbors[i];
-          const no = nt * 3;
-          const nnx = faceNormals[no];
-          const nny = faceNormals[no + 1];
-          const nnz = faceNormals[no + 2];
-          const nLen = Math.hypot(nnx, nny, nnz) || 1;
-          const dot = (ux * nnx + uy * nny + uz * nnz) / nLen;
-          if (dot >= creaseCos) {
-            sx += nnx;
-            sy += nny;
-            sz += nnz;
+    for (let t = 0; t < triCount; t++) {
+      const nOff = t * 3;
+      const fnx = faceNormals[nOff];
+      const fny = faceNormals[nOff + 1];
+      const fnz = faceNormals[nOff + 2];
+      const fLen = Math.hypot(fnx, fny, fnz) || 1;
+      const ux = fnx / fLen;
+      const uy = fny / fLen;
+      const uz = fnz / fLen;
+
+      for (let k = 0; k < 3; k++) {
+        const vIdx = t * 3 + k;
+        const vOff = vIdx * 3;
+        const uvOff = vIdx * 2;
+        const sOff = vIdx * 4;
+        const bucketId = buf.bucketIds[vIdx];
+        const creaseCos = bucketId < CREASE_COS_BY_BUCKET_ID.length ? CREASE_COS_BY_BUCKET_ID[bucketId] : 0.1;
+
+        const pKey = `${Math.round(buf.positions[vOff] * 4000)}_${Math.round(buf.positions[vOff + 1] * 4000)}_${Math.round(buf.positions[vOff + 2] * 4000)}`;
+        const neighbors = posToTris.get(pKey);
+        let sx = 0;
+        let sy = 0;
+        let sz = 0;
+        if (neighbors) {
+          for (let i = 0; i < neighbors.length; i++) {
+            const nt = neighbors[i];
+            const nBucket = buf.bucketIds[nt * 3];
+            // Hard edge whenever clothing/armor meets skin or different material group
+            if (nBucket !== bucketId) continue;
+            const no = nt * 3;
+            const nnx = faceNormals[no];
+            const nny = faceNormals[no + 1];
+            const nnz = faceNormals[no + 2];
+            const nLen = Math.hypot(nnx, nny, nnz) || 1;
+            const dot = (ux * nnx + uy * nny + uz * nnz) / nLen;
+            if (dot >= creaseCos) {
+              sx += nnx;
+              sy += nny;
+              sz += nnz;
+            }
           }
         }
-      }
-      const sLen = Math.hypot(sx, sy, sz);
-      if (sLen > 1e-8) {
-        outNormals[vOff] = sx / sLen;
-        outNormals[vOff + 1] = sy / sLen;
-        outNormals[vOff + 2] = sz / sLen;
-      } else {
-        outNormals[vOff] = ux;
-        outNormals[vOff + 1] = uy;
-        outNormals[vOff + 2] = uz;
+        const sLen = Math.hypot(sx, sy, sz);
+        const nx = sLen > 1e-8 ? sx / sLen : ux;
+        const ny = sLen > 1e-8 ? sy / sLen : uy;
+        const nz = sLen > 1e-8 ? sz / sLen : uz;
+
+        const u = buf.uvs[uvOff];
+        const v = buf.uvs[uvOff + 1];
+        const wKey =
+          `${pKey}|${bucketId}|${Math.round(nx * 500)}_${Math.round(ny * 500)}_${Math.round(nz * 500)}|` +
+          `${Math.round(u * 2000)}_${Math.round(v * 2000)}|` +
+          `${buf.skinIndices[sOff]}_${buf.skinIndices[sOff + 1]}_${Math.round(buf.skinWeights[sOff] * 100)}`;
+
+        let outIdx = weldMap.get(wKey);
+        if (outIdx === undefined) {
+          outIdx = weldedPos.length / 3;
+          weldMap.set(wKey, outIdx);
+          weldedPos.push(buf.positions[vOff], buf.positions[vOff + 1], buf.positions[vOff + 2]);
+          weldedNorm.push(nx, ny, nz);
+          weldedUv.push(u, v);
+          weldedSkinIdx.push(
+            buf.skinIndices[sOff],
+            buf.skinIndices[sOff + 1],
+            buf.skinIndices[sOff + 2],
+            buf.skinIndices[sOff + 3]
+          );
+          weldedSkinW.push(
+            buf.skinWeights[sOff],
+            buf.skinWeights[sOff + 1],
+            buf.skinWeights[sOff + 2],
+            buf.skinWeights[sOff + 3]
+          );
+        }
+        indices.push(outIdx);
       }
     }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(weldedPos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(weldedNorm, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(weldedUv, 2));
+    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(weldedSkinIdx, 4));
+    geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weldedSkinW, 4));
+    geo.setIndex(indices);
+    if (computeTangents) {
+      geo.computeTangents();
+    }
+    geo.computeBoundingSphere();
+    return geo;
   }
-  geo.setAttribute('normal', new THREE.BufferAttribute(outNormals, 3));
-}
 
   /**
-   * Emits SkinnedMeshes attached directly to rig.root and bound to rig.skeleton.
-   * Returns list of body meshes (for hit-flash compatibility) and total triangle count audit.
+   * Emits ONE unified indexed SkinnedMesh body + optional emissive trim SkinnedMesh
+   * attached directly to rig.root and bound to rig.skeleton.
    */
   public finalizeToRig(
-    palette: MaterialPalette,
+    _palette: MaterialPalette,
     registry: ResourceRegistry,
     elementalTrimMat: THREE.Material,
-    armorMatOverride?: THREE.Material
+    unifiedBodyMat: THREE.Material
   ): {
+    bodyMesh: THREE.SkinnedMesh;
+    bodyMat: THREE.Material;
     parts: Array<{ mesh: THREE.Mesh; defaultMat: THREE.Material }>;
     totalTriangles: number;
   } {
-    const matMap: Record<CharacterMatBucket, THREE.Material> = {
-      skin: palette.charSkin,
-      hair: palette.charHair,
-      cloth: palette.charCloth,
-      leather: palette.charLeather,
-      armor: armorMatOverride ?? palette.charArmor,
-      trim: elementalTrimMat,
-    };
-
     const parts: Array<{ mesh: THREE.Mesh; defaultMat: THREE.Material }> = [];
     let totalTriangles = 0;
 
-    for (const key of Object.keys(this.buckets) as CharacterMatBucket[]) {
-      const buf = this.buckets[key];
-      if (buf.triCount === 0) continue;
-      totalTriangles += buf.triCount;
+    const bodyGeo = registry.trackGeo(this.buildIndexedGeometry(this.bodyBuf, true));
+    totalTriangles += this.bodyBuf.triCount;
+    const bodyMesh = new THREE.SkinnedMesh(bodyGeo, unifiedBodyMat);
+    bodyMesh.castShadow = true;
+    bodyMesh.receiveShadow = true;
+    bodyMesh.frustumCulled = false;
+    this.rig.root.add(bodyMesh);
+    bodyMesh.bind(this.rig.skeleton, new THREE.Matrix4());
+    parts.push({ mesh: bodyMesh, defaultMat: unifiedBodyMat });
 
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(buf.positions, 3));
-      const vertCount = buf.positions.length / 3;
-      const uvs = new Float32Array(vertCount * 2);
-      for (let v = 0; v < vertCount; v++) {
-        const px = buf.positions[v * 3];
-        const py = buf.positions[v * 3 + 1];
-        const pz = buf.positions[v * 3 + 2];
-        uvs[v * 2] = (px + pz) * 1.4;
-        uvs[v * 2 + 1] = py * 1.4;
-      }
-      geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-      if (key !== 'trim') {
-        geo.setAttribute('color', new THREE.Float32BufferAttribute(buf.colors, 3));
-      }
-      geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(buf.skinIndices, 4));
-      geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(buf.skinWeights, 4));
-      const creaseCosByBucket: Record<CharacterMatBucket, number> = {
-        skin: -0.35,
-        cloth: -0.15,
-        hair: -0.05,
-        leather: 0.12,
-        armor: 0.25,
-        trim: 0.1,
-      };
-      this.applyCreaseAwareSmoothNormals(geo, buf.positions, creaseCosByBucket[key]);
-      geo.computeBoundingSphere();
-      registry.trackGeo(geo);
-
-      const mat = matMap[key];
-      const mesh = new THREE.SkinnedMesh(geo, mat);
-      mesh.castShadow = key !== 'trim';
-      mesh.receiveShadow = key !== 'trim';
-      mesh.frustumCulled = false;
-
-      // rig.root is at identity before WORLD_RIG_SCALE is applied
-      this.rig.root.add(mesh);
-      mesh.bind(this.rig.skeleton, new THREE.Matrix4());
-
-      if (key !== 'trim') {
-        parts.push({ mesh, defaultMat: mat });
-      }
+    if (this.trimBuf.triCount > 0) {
+      const trimGeo = registry.trackGeo(this.buildIndexedGeometry(this.trimBuf, false));
+      totalTriangles += this.trimBuf.triCount;
+      const trimMesh = new THREE.SkinnedMesh(trimGeo, elementalTrimMat);
+      trimMesh.castShadow = false;
+      trimMesh.receiveShadow = false;
+      trimMesh.frustumCulled = false;
+      this.rig.root.add(trimMesh);
+      trimMesh.bind(this.rig.skeleton, new THREE.Matrix4());
     }
 
     applyRigRestPose(this.rig);
-    return { parts, totalTriangles };
+    return { bodyMesh, bodyMat: unifiedBodyMat, parts, totalTriangles };
   }
 }
 

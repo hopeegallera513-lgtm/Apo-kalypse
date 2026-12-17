@@ -71,6 +71,7 @@ import {
   WaveEnemySpec,
   WORLD_BOUNDS,
 } from './constants';
+import { CharacterSkinId } from './characterTextures';
 import {
   applyEntityPoiseHit,
   BilePoolHazard,
@@ -90,6 +91,7 @@ import {
   tickEntityPoiseDecay,
   updateZombieAnimation,
   updateZombieOverheadBars,
+  updateZombieTemplatesQuality,
   ZombieEntity,
   ZombieTemplateSet,
   ZombieThreatIndicators,
@@ -1106,7 +1108,18 @@ export class KidapawanGameEngine {
 
       // Post-Processing EffectComposer with decoupled LayerBloomPass (Characters vs Attack FX) and OutputPass
       const composerDpr = Math.min(window.devicePixelRatio || 1, this.getMaxDpr());
-      this.composer = new EffectComposer(this.renderer);
+      const rtW = Math.max(16, Math.round(width * composerDpr));
+      const rtH = Math.max(16, Math.round(height * composerDpr));
+      const depthTex = new THREE.DepthTexture(rtW, rtH);
+      depthTex.format = THREE.DepthFormat;
+      depthTex.type = THREE.UnsignedIntType;
+      const composerTarget = new THREE.WebGLRenderTarget(rtW, rtH, {
+        type: THREE.HalfFloatType,
+        depthBuffer: true,
+        depthTexture: depthTex,
+      });
+      composerTarget.texture.name = 'EffectComposer.rt1';
+      this.composer = new EffectComposer(this.renderer, composerTarget);
       this.composer.setPixelRatio(composerDpr);
       this.composer.setSize(width, height);
 
@@ -1149,8 +1162,20 @@ export class KidapawanGameEngine {
       );
       this.composer.addPass(this.fxBloomPass);
 
-      // Rolling mist cloud ring masking unloaded areas outside the 0.7x streamed window
-      this.mistOverlayPass = new ShaderPass(createRollingMistOverlayShader());
+      // Rolling mist cloud ring masking unloaded areas outside the 0.7x streamed window (depth-tested in 3D mode)
+      const mistPass = new ShaderPass(createRollingMistOverlayShader());
+      const baseMistRender = mistPass.render.bind(mistPass);
+      mistPass.render = (renderer, writeBuffer, readBuffer, deltaTime, maskActive) => {
+        const depth = readBuffer.depthTexture ?? null;
+        if (mistPass.uniforms.tDepth) {
+          mistPass.uniforms.tDepth.value = depth;
+        }
+        if (mistPass.uniforms.uHasDepth) {
+          mistPass.uniforms.uHasDepth.value = depth ? 1.0 : 0.0;
+        }
+        baseMistRender(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
+      };
+      this.mistOverlayPass = mistPass;
       this.composer.addPass(this.mistOverlayPass);
 
       // Lightweight diorama tilt-shift & depth framing pass
@@ -1221,7 +1246,7 @@ export class KidapawanGameEngine {
       this.updateWorldFn = world.updateWorld;
 
       const spawnGroundY = getGroundElevation(PLAZA_SPAWN_X, PLAZA_SPAWN_Z);
-      this.playerRig = createPlayerRig(this.palette, this.registry);
+      this.playerRig = createPlayerRig(this.palette, this.registry, this.qualityTier);
       this.playerRig.group.position.set(PLAZA_SPAWN_X, spawnGroundY + 0.24, PLAZA_SPAWN_Z);
       this.playerRig.group.rotation.y = -Math.PI * 0.25;
 
@@ -1252,7 +1277,7 @@ export class KidapawanGameEngine {
       this.playerRig.group.add(playerLantern);
 
       this.scene.add(this.playerRig.group);
-      this.remotePlayers = new RemotePlayerManager(this.scene, this.palette, this.registry);
+      this.remotePlayers = new RemotePlayerManager(this.scene, this.palette, this.registry, this.qualityTier);
 
       this.summonStageGroup = new THREE.Group();
       this.summonStageGroup.position.set(PLAZA_SPAWN_X, spawnGroundY, PLAZA_SPAWN_Z);
@@ -1345,7 +1370,7 @@ export class KidapawanGameEngine {
       this.staminaCurveMesh.visible = false;
       this.scene.add(this.staminaCurveMesh);
 
-      this.zombieTemplates = createZombieTemplates(this.registry);
+      this.zombieTemplates = createZombieTemplates(this.registry, this.palette, this.qualityTier);
       this.particles = new ParticlePool(this.scene, this.registry);
       this.sparkStreaks = new SparkStreakPool(this.scene, this.registry);
       this.afterimages = new DashAfterimagePool(this.scene, this.registry);
@@ -1961,6 +1986,11 @@ export class KidapawanGameEngine {
     this.applyLoadout();
   }
 
+  /** Swaps the active hero's 2D outfit skin atlas without duplicating mesh geometry or affecting computeStats. */
+  public setOutfitSkin(skinId: CharacterSkinId): void {
+    this.playerRig?.setOutfitSkin(skinId);
+  }
+
   public bufferInput(action: BufferedActionType): void {
     this.sound.unlock();
     if (this.phase === 'playing') {
@@ -2105,8 +2135,8 @@ export class KidapawanGameEngine {
     }
     const baseNear = THREE.MathUtils.lerp(260, 34, m);
     const baseFar = THREE.MathUtils.lerp(420, 132, m);
-    this.sceneFog.near = THREE.MathUtils.lerp(baseNear, 44, perspWeight);
-    this.sceneFog.far = THREE.MathUtils.lerp(baseFar, 108, perspWeight);
+    this.sceneFog.near = THREE.MathUtils.lerp(baseNear, 115, perspWeight);
+    this.sceneFog.far = THREE.MathUtils.lerp(baseFar, 250, perspWeight);
 
     if (this.mistOverlayPass) {
       const mu = this.mistOverlayPass.uniforms;
@@ -7788,7 +7818,7 @@ export class KidapawanGameEngine {
         : this.activeZone === 'pvp_arena'
         ? 0.55
         : isPerspCam
-        ? 0.62
+        ? 0.85
         : 1.0;
       this.currentMistStrength = THREE.MathUtils.damp(
         this.currentMistStrength,
@@ -7806,10 +7836,13 @@ export class KidapawanGameEngine {
         mu.uZoom.value = this.camera.zoom;
         mu.uOrthoSize.value = ORTHO_SIZE;
         mu.uPlazaMode.value = this.activeZone === 'park_lobby' ? 1.0 : 0.0;
-        mu.uPerspTanHalfFov.value =
-          activeCam instanceof THREE.PerspectiveCamera
-            ? Math.tan(THREE.MathUtils.degToRad(activeCam.fov) * 0.5)
-            : 0.0;
+        if (activeCam instanceof THREE.PerspectiveCamera) {
+          mu.uPerspTanHalfFov.value = Math.tan(THREE.MathUtils.degToRad(activeCam.fov) * 0.5);
+          mu.uCamNear.value = activeCam.near;
+          mu.uCamFar.value = activeCam.far;
+        } else {
+          mu.uPerspTanHalfFov.value = 0.0;
+        }
         mu.uMistStrength.value = this.currentMistStrength;
         (mu.uCamRight.value as THREE.Vector3).set(ce[0], ce[1], ce[2]);
         (mu.uCamUp.value as THREE.Vector3).set(ce[4], ce[5], ce[6]);
@@ -7894,6 +7927,11 @@ export class KidapawanGameEngine {
 
   private applyQualityTier(tier: QualityTier): void {
     this.qualityTier = tier;
+    this.playerRig?.setQualityTier(tier);
+    this.remotePlayers?.setQualityTier(tier);
+    if (this.zombieTemplates) {
+      updateZombieTemplatesQuality(this.zombieTemplates, this.registry, tier);
+    }
     this.fxPool?.setLodLevel(tier);
     this.particles?.setLodLevel(tier);
     this.sparkStreaks?.setLodLevel(tier);
@@ -7961,6 +7999,8 @@ export class KidapawanGameEngine {
       this.tiltShiftPass = null;
       this.bloomSharedTarget?.dispose();
       this.outputPass?.dispose();
+      this.composer.renderTarget1.depthTexture?.dispose();
+      this.composer.renderTarget2.depthTexture?.dispose();
       this.composer.dispose();
       this.composer = null;
     }

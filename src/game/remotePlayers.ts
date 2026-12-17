@@ -5,8 +5,9 @@ import {
   CharacterRig,
   CharacterRigAnimator,
 } from './characterRig';
+import { CharacterSkinId, getCharacterTextureCache } from './characterTextures';
 import { getGroundElevation, PlayZone, RENDER_LAYERS } from './constants';
-import { setHierarchyLayer } from './layerBloomPass';
+import { QualityTier, setHierarchyLayer } from './layerBloomPass';
 import { ELEMENTS, ElementType, ServantClass } from './loadout';
 import { MaterialPalette, ResourceRegistry } from './materials';
 import { EMOTE_LABELS, EmoteId, RemotePlayerState } from '../multiplayer/protocol';
@@ -16,6 +17,9 @@ interface RemoteAvatar {
   group: THREE.Group;
   charLight: THREE.PointLight;
   trimMat: THREE.MeshStandardMaterial;
+  bodyMat: THREE.MeshStandardMaterial;
+  textureKey: string;
+  skinId: CharacterSkinId;
   glowEnabled: boolean;
   rig: CharacterRig;
   animator: CharacterRigAnimator;
@@ -57,11 +61,36 @@ export class RemotePlayerManager {
   constructor(
     private readonly scene: THREE.Scene,
     private readonly palette: MaterialPalette,
-    private readonly registry: ResourceRegistry
+    private readonly registry: ResourceRegistry,
+    private qualityTier: QualityTier = 'high'
   ) {
     this.registry.trackGeo(this.sharedHitboxGeo);
     this.registry.trackMat(this.sharedHitboxMat);
     this.scene.add(this.root);
+  }
+
+  public setQualityTier(tier: QualityTier): void {
+    if (this.qualityTier === tier) return;
+    this.qualityTier = tier;
+    for (const av of this.avatars.values()) {
+      av.animator.setSecondaryBonesEnabled(tier !== 'low');
+      const texCache = getCharacterTextureCache(av.localRegistry);
+      const nextTex = texCache.acquireHeroSkin(av.servantClass, av.skinId, tier);
+      if (av.textureKey === nextTex.key) {
+        texCache.release(nextTex.key);
+        continue;
+      }
+      const prevKey = av.textureKey;
+      av.bodyMat.map = nextTex.albedoMap;
+      av.bodyMat.normalMap = nextTex.normalMap;
+      av.bodyMat.roughnessMap = nextTex.ormMap;
+      av.bodyMat.metalnessMap = nextTex.ormMap;
+      if (av.bodyMat.userData.surfaceMaskUniform) {
+        av.bodyMat.userData.surfaceMaskUniform.value = nextTex.ormMap;
+      }
+      av.textureKey = nextTex.key;
+      texCache.release(prevKey);
+    }
   }
 
   public syncPlazaPlayers(
@@ -331,7 +360,15 @@ export class RemotePlayerManager {
       })
     );
 
-    buildServantClassMesh(p.servantClass, rig, this.palette, localRegistry, trimMat);
+    const built = buildServantClassMesh(
+      p.servantClass,
+      rig,
+      this.palette,
+      localRegistry,
+      trimMat,
+      'default',
+      this.qualityTier
+    );
     setHierarchyLayer(rig.root, RENDER_LAYERS.CHARACTERS);
     group.add(rig.root);
 
@@ -370,12 +407,16 @@ export class RemotePlayerManager {
     group.add(charLight);
 
     const animator = new CharacterRigAnimator(rig);
+    animator.setSecondaryBonesEnabled(this.qualityTier !== 'low');
 
     const avatar: RemoteAvatar = {
       uid: p.uid,
       group,
       charLight,
       trimMat,
+      bodyMat: built.bodyMat,
+      textureKey: built.textureKey,
+      skinId: built.skinId,
       glowEnabled,
       rig,
       animator,

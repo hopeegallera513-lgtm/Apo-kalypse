@@ -1541,6 +1541,8 @@ export function createRollingMistOverlayShader() {
     name: 'RollingMistOverlayShader',
     uniforms: {
       tDiffuse: { value: null as THREE.Texture | null },
+      tDepth: { value: null as THREE.Texture | null },
+      uHasDepth: { value: 0.0 },
       uTime: { value: 0 },
       uAspect: { value: 16 / 9 },
       uZoom: { value: 0.7 },
@@ -1550,8 +1552,11 @@ export function createRollingMistOverlayShader() {
       uCamRight: { value: new THREE.Vector3(Math.SQRT1_2, 0, Math.SQRT1_2) },
       uCamUp: { value: new THREE.Vector3(1 / Math.sqrt(6), 2 / Math.sqrt(6), -1 / Math.sqrt(6)) },
       uCamFwd: { value: new THREE.Vector3(1 / Math.sqrt(3), -1 / Math.sqrt(3), -1 / Math.sqrt(3)) },
+      uCamNear: { value: 0.15 },
+      uCamFar: { value: 460.0 },
       uPlazaMode: { value: 1.0 },
       uPlazaBounds: { value: new THREE.Vector4(-52.4, 57.8, -51.2, 50.2) },
+      uMapEdgeBounds: { value: new THREE.Vector4(-71.0, 71.0, -71.0, 71.0) },
       uPerspTanHalfFov: { value: 0.0 },
       uMistStrength: { value: 1.0 },
       uMistColor: { value: new THREE.Color(0xdcf0f4) },
@@ -1567,6 +1572,8 @@ export function createRollingMistOverlayShader() {
     `,
     fragmentShader: /* glsl */ `
       uniform sampler2D tDiffuse;
+      uniform sampler2D tDepth;
+      uniform float uHasDepth;
       uniform float uTime;
       uniform float uAspect;
       uniform float uZoom;
@@ -1576,8 +1583,11 @@ export function createRollingMistOverlayShader() {
       uniform vec3 uCamRight;
       uniform vec3 uCamUp;
       uniform vec3 uCamFwd;
+      uniform float uCamNear;
+      uniform float uCamFar;
       uniform float uPlazaMode;
       uniform vec4 uPlazaBounds;
+      uniform vec4 uMapEdgeBounds;
       uniform float uPerspTanHalfFov;
       uniform float uMistStrength;
       uniform vec3 uMistColor;
@@ -1634,78 +1644,103 @@ export function createRollingMistOverlayShader() {
         float nB = 0.5;
 
         if (uPlazaMode > 0.5) {
-          vec2 worldXZ = vec2(0.0);
-          float horizonFade = 1.0;
-          float gateStart = 0.0;
-          float gateEnd = 2.4;
-          float densityStart = 0.2;
-          float densityEnd = 12.5;
-          float sealStart = 10.5;
-          float sealEnd = 13.8;
           bool isPersp = uPerspTanHalfFov > 0.001;
-          float perspDist = 0.0;
 
           if (isPersp) {
-            // Perspective 3rd-person ray-to-ground intersection so outside-gate mist wraps Plaza smoothly
+            // 3D perspective mode: real depth-buffer occlusion + faint distant haze only beyond map edges
             vec2 ndc = (vUv - 0.5) * 2.0;
-            vec3 rayDir = normalize(
+            vec3 viewRayUnnorm =
               uCamFwd +
               uCamRight * (ndc.x * uAspect * uPerspTanHalfFov) +
-              uCamUp * (ndc.y * uPerspTanHalfFov)
-            );
-            if (rayDir.y >= -0.002) {
-              gl_FragColor = base;
-              return;
+              uCamUp * (ndc.y * uPerspTanHalfFov);
+            vec3 rayDir = normalize(viewRayUnnorm);
+
+            float rawDepth = uHasDepth > 0.5 ? texture2D(tDepth, vUv).r : 1.0;
+            vec2 worldXZ = vec2(0.0);
+            float perspDist = 0.0;
+            float horizonFade = 1.0;
+            float edgeOutside = 0.0;
+
+            if (uHasDepth > 0.5 && rawDepth < 0.9998) {
+              // Pixel hit 3D scene geometry: reconstruct world coordinates from linearized depth
+              float zNdc = 2.0 * rawDepth - 1.0;
+              float denom = max(0.0001, uCamFar + uCamNear - zNdc * (uCamFar - uCamNear));
+              float viewZ = (2.0 * uCamNear * uCamFar) / denom;
+              vec3 sceneWorldPos = uCamPos + viewRayUnnorm * viewZ;
+
+              float edx = max(uMapEdgeBounds.x - sceneWorldPos.x, sceneWorldPos.x - uMapEdgeBounds.y);
+              float edz = max(uMapEdgeBounds.z - sceneWorldPos.z, sceneWorldPos.z - uMapEdgeBounds.w);
+              edgeOutside = length(max(vec2(edx, edz), 0.0));
+
+              // Keep all trees, canopies, fences, buildings, and raised props completely clear of mist
+              float heightClear = 1.0 - smoothstep(0.65, 1.35, sceneWorldPos.y);
+              if (edgeOutside <= 0.001 || heightClear <= 0.001) {
+                gl_FragColor = base;
+                return;
+              }
+              worldXZ = sceneWorldPos.xz;
+              perspDist = length(sceneWorldPos - uCamPos);
+              horizonFade = heightClear;
+            } else {
+              // Background sky / void beyond loaded map terrain (occluded cleanly behind all 3D trees)
+              if (rayDir.y >= 0.024) {
+                gl_FragColor = base;
+                return;
+              }
+              perspDist = rayDir.y < -0.004
+                ? clamp((0.5 - uCamPos.y) / rayDir.y, 0.0, 220.0)
+                : 185.0;
+              worldXZ = (uCamPos + rayDir * perspDist).xz;
+
+              float edx = max(uMapEdgeBounds.x - worldXZ.x, worldXZ.x - uMapEdgeBounds.y);
+              float edz = max(uMapEdgeBounds.z - worldXZ.y, worldXZ.y - uMapEdgeBounds.w);
+              edgeOutside = length(max(vec2(edx, edz), 0.0));
+              if (edgeOutside <= 0.001) {
+                gl_FragColor = base;
+                return;
+              }
+              horizonFade = smoothstep(0.024, -0.032, rayDir.y);
             }
-            perspDist = clamp((0.5 - uCamPos.y) / rayDir.y, 0.0, 118.0);
-            worldXZ = (uCamPos + rayDir * perspDist).xz;
-            horizonFade = smoothstep(-0.002, -0.048, rayDir.y);
-            gateStart = 4.5;
-            gateEnd = 17.0;
-            densityStart = 5.5;
-            densityEnd = 22.0;
-            sealStart = 16.0;
-            sealEnd = 24.0;
+
+            float distSoften = 1.0 - smoothstep(48.0, 140.0, perspDist);
+            vec2 mistUv = worldXZ * 0.038;
+            float nA = fbm2(mistUv + vec2(uTime * 0.028, -uTime * 0.018));
+            billow = mix(0.50, clamp(nA, 0.0, 1.0), distSoften);
+            nB = mix(0.48, clamp(nA * 1.10 - 0.04, 0.0, 1.0), distSoften);
+
+            float edgeRamp = smoothstep(0.0, 26.0, edgeOutside + (billow - 0.5) * 4.5);
+            float farHaze = smoothstep(6.0, 48.0, edgeOutside);
+            mistAlpha = clamp(
+              max(edgeRamp * 0.24, farHaze * 0.30) * (0.86 + 0.14 * nB) * horizonFade * uMistStrength,
+              0.0,
+              0.30
+            );
           } else {
             // Exact orthographic pixel-to-plaza-ground intersection so fog stays strictly outside plaza gates
             vec2 orthoOffset = (vUv - 0.5) * vec2(uAspect, 1.0) * (2.0 * uOrthoSize / safeZoom);
             vec3 rayOrigin = uCamPos + uCamRight * orthoOffset.x + uCamUp * orthoOffset.y;
             float fwdY = abs(uCamFwd.y) > 0.05 ? uCamFwd.y : -0.57735;
             float tGround = (0.5 - rayOrigin.y) / fwdY;
-            worldXZ = (rayOrigin + uCamFwd * tGround).xz;
-          }
+            vec2 worldXZ = (rayOrigin + uCamFwd * tGround).xz;
 
-          float dxOut = max(uPlazaBounds.x - worldXZ.x, worldXZ.x - uPlazaBounds.y);
-          float dzOut = max(uPlazaBounds.z - worldXZ.y, worldXZ.y - uPlazaBounds.w);
-          float boxOutside = length(max(vec2(dxOut, dzOut), 0.0));
+            float dxOut = max(uPlazaBounds.x - worldXZ.x, worldXZ.x - uPlazaBounds.y);
+            float dzOut = max(uPlazaBounds.z - worldXZ.y, worldXZ.y - uPlazaBounds.w);
+            float boxOutside = length(max(vec2(dxOut, dzOut), 0.0));
 
-          if (boxOutside <= 0.001) {
-            gl_FragColor = base;
-            return;
-          }
+            if (boxOutside <= 0.001) {
+              gl_FragColor = base;
+              return;
+            }
 
-          if (isPersp) {
-            // Ultra-fast low-aliasing 2-octave mist that damps noise shimmer cleanly into 3D sceneFog
-            float distSoften = 1.0 - smoothstep(38.0, 96.0, perspDist);
-            vec2 mistUv = worldXZ * 0.052;
-            float nA = fbm2(mistUv + vec2(uTime * 0.036, -uTime * 0.025));
-            billow = mix(0.52, clamp(nA, 0.0, 1.0), distSoften);
-            nB = mix(0.50, clamp(nA * 1.15 - 0.05, 0.0, 1.0), distSoften);
-
-            float gateRamp = smoothstep(gateStart, gateEnd, boxOutside);
-            float densityRamp = smoothstep(densityStart, densityEnd, boxOutside + (billow - 0.5) * 3.2);
-            float borderSeal = smoothstep(sealStart, sealEnd, boxOutside);
-            mistAlpha = clamp(max(gateRamp * densityRamp * (0.90 + 0.10 * nB), borderSeal) * horizonFade * uMistStrength, 0.0, 0.88);
-          } else {
             vec2 mistUv = worldXZ * 0.072;
             float nA = fbm4(mistUv + vec2(uTime * 0.045, -uTime * 0.032));
             nB = fbm4(mistUv * 1.65 - vec2(uTime * 0.062, uTime * 0.038) + nA * 0.65);
             billow = clamp(nA * 0.56 + nB * 0.44, 0.0, 1.0);
 
-            float gateRamp = smoothstep(gateStart, gateEnd, boxOutside);
-            float densityRamp = smoothstep(densityStart, densityEnd, boxOutside + (billow - 0.45) * 4.0);
-            float borderSeal = smoothstep(sealStart, sealEnd, boxOutside);
-            mistAlpha = clamp(max(gateRamp * densityRamp * (0.88 + 0.12 * nB), borderSeal) * horizonFade * uMistStrength, 0.0, 1.0);
+            float gateRamp = smoothstep(0.0, 2.4, boxOutside);
+            float densityRamp = smoothstep(0.2, 12.5, boxOutside + (billow - 0.45) * 4.0);
+            float borderSeal = smoothstep(10.5, 13.8, boxOutside);
+            mistAlpha = clamp(max(gateRamp * densityRamp * (0.88 + 0.12 * nB), borderSeal) * uMistStrength, 0.0, 1.0);
           }
         } else {
           // Combat & PvP zones: world-anchored rolling mist cloud ring around the 0.7x view edge

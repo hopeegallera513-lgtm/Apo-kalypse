@@ -1817,6 +1817,7 @@ export class CharacterRigAnimator {
   private readonly springRoll = new Float32Array(SPRING_NODE_COUNT);
   private readonly springRollVel = new Float32Array(SPRING_NODE_COUNT);
   private readonly activeSecondarySet: Set<HumanoidBoneName>;
+  private secondaryBonesEnabled = true;
 
   constructor(rig: CharacterRig) {
     this.rig = rig;
@@ -1824,6 +1825,24 @@ export class CharacterRigAnimator {
     this.mixer = new THREE.AnimationMixer(rig.root);
     this.prevHipsY = rig.bones.Hips ? rig.bones.Hips.position.y : 0;
     this.play('Idle', 0.1, true);
+  }
+
+  public setSecondaryBonesEnabled(enabled: boolean): void {
+    if (this.secondaryBonesEnabled === enabled) return;
+    this.secondaryBonesEnabled = enabled;
+    if (!enabled) {
+      for (const boneName of this.activeSecondarySet) {
+        const bone = this.rig.bones[boneName];
+        const q = this.rig.restQuaternions[boneName];
+        const p = this.rig.restPositions[boneName];
+        if (bone && q) bone.quaternion.copy(q);
+        if (bone && p) bone.position.copy(p);
+      }
+      this.springPitch.fill(0);
+      this.springPitchVel.fill(0);
+      this.springRoll.fill(0);
+      this.springRollVel.fill(0);
+    }
   }
 
   public play(clipName: string, fadeDuration = 0.12, loop = true, timeScale = 1): void {
@@ -2037,7 +2056,7 @@ export class CharacterRigAnimator {
   }
 
   private updateSecondaryBones(dt: number, speedNorm: number, isDashing: boolean, turnRate: number): void {
-    if (this.activeSecondarySet.size === 0) return;
+    if (!this.secondaryBonesEnabled || this.activeSecondarySet.size === 0) return;
     const burstSnap = this.combatPulse * 0.34;
     const freq = 3.2 + speedNorm * 5.2 + this.combatPulse * 4.5;
     const gust = Math.sin(this.elapsed * freq) * (0.045 + speedNorm * 0.105 + this.combatPulse * 0.09);
