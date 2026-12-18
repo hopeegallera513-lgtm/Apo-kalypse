@@ -136,16 +136,19 @@ export interface ActiveWorldEventState {
 export const ENEMY_DIFFICULTY_MULT = 1.4;
 
 export function getWaveDifficultyProfile(wave: number): WaveDifficultyProfile {
-  wasmKernels.generateWaveRoster(Math.max(1, Math.floor(wave)));
+  const w = Math.max(1, Math.floor(wave));
+  wasmKernels.generateWaveRoster(w);
   const meta = wasmKernels.wgWaveMeta;
   const mult = wasmKernels.wgWaveMult;
+  // Wave 1 base stats doubled (2x), +20% harder per wave, +100% after waves 9, 19, 29, etc.
+  const waveScale = 2 * Math.pow(1.2, w - 1) * Math.pow(2, Math.floor(w / 10));
   return {
     wave: meta[0],
     tierLabel: WAVE_TIER_LABELS[meta[5]] ?? 'Outbreak Patrol',
-    hpMult: mult[0],
-    damageMult: mult[1],
+    hpMult: mult[0] * waveScale,
+    damageMult: mult[1] * waveScale,
     speedMult: mult[2],
-    poiseMult: mult[3],
+    poiseMult: mult[3] * waveScale,
     hasEliteAbilities: meta[4] !== 0,
     isBossWave: meta[3] !== 0,
   };

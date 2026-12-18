@@ -3832,8 +3832,11 @@ export class KidapawanGameEngine {
     this.stamina = Math.max(0, this.stamina - amount);
 
     const triggerThreshold = maxStam * 0.30;
-    if (ps.overdriveTimer > 0 && this.overdriveStaminaReplenishesLeft > 0 && this.stamina < triggerThreshold) {
-      this.overdriveStaminaReplenishesLeft--;
+    const isRiderUnlimited = this.loadout.servantClass === 'rider';
+    if (ps.overdriveTimer > 0 && (isRiderUnlimited || this.overdriveStaminaReplenishesLeft > 0) && this.stamina < triggerThreshold) {
+      if (!isRiderUnlimited) {
+        this.overdriveStaminaReplenishesLeft--;
+      }
       this.stamina = maxStam;
       this.isExhausted = false;
 
@@ -3852,7 +3855,9 @@ export class KidapawanGameEngine {
         pp.x,
         4.3,
         pp.z,
-        `BLOOD SURGE · -${hpPaid} HP (${this.overdriveStaminaReplenishesLeft} LEFT)`,
+        isRiderUnlimited
+          ? `BLOOD SURGE · -${hpPaid} HP (UNLIMITED)`
+          : `BLOOD SURGE · -${hpPaid} HP (${this.overdriveStaminaReplenishesLeft} LEFT)`,
         '#ef4444',
         1.22
       );
