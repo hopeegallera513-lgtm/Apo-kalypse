@@ -52,24 +52,25 @@ pub fn compute_class_damage_mult_impl(
     } else if class_id == CLASS_ARCHER {
         let mut range_bonus = 0.0_f32;
         if dist > 7.0 {
-            range_bonus = (dist - 7.0) * 0.05;
-            if range_bonus > 0.35 {
-                range_bonus = 0.35;
+            range_bonus = (dist - 7.0) * 0.04;
+            if range_bonus > 0.25 {
+                range_bonus = 0.25;
             }
         }
-        (1.0 + range_bonus + ratio * 0.25, if stacks >= max_stacks { 1 } else { 0 })
+        (1.0 + range_bonus + ratio * 0.22, if stacks >= max_stacks { 1 } else { 0 })
     } else if class_id == CLASS_LANCER {
         let move_bonus = if is_moving != 0 { 0.06 } else { 0.0 };
-        (1.0 + ratio * 0.32 + move_bonus, if stacks >= 5.0 { 1 } else { 0 })
+        (1.0 + ratio * 0.28 + move_bonus, if stacks >= 5.0 { 1 } else { 0 })
     } else if class_id == CLASS_RIDER {
-        (1.0 + ratio * 0.30, if stacks >= max_stacks { 1 } else { 0 })
+        let move_bonus = if is_moving != 0 { 0.08 } else { 0.0 };
+        (1.0 + ratio * 0.28 + move_bonus, if stacks >= max_stacks { 1 } else { 0 })
     } else if class_id == CLASS_CASTER {
-        (1.0 + ratio * 0.35, if stacks >= max_stacks { 1 } else { 0 })
+        (1.0 + ratio * 0.30, if stacks >= max_stacks { 1 } else { 0 })
     } else if class_id == CLASS_ASSASSIN {
-        if target_hp_ratio <= 0.35 {
-            (1.5, 1)
+        if target_hp_ratio <= 0.30 {
+            (1.35, 1)
         } else {
-            (1.0 + ratio * 0.20, 0)
+            (1.0 + ratio * 0.18, 0)
         }
     } else {
         // CLASS_BERSERKER
@@ -77,7 +78,7 @@ pub fn compute_class_damage_mult_impl(
         if missing_hp < 0.0 {
             missing_hp = 0.0;
         }
-        (1.0 + missing_hp * 0.45, if missing_hp >= 0.5 { 1 } else { 0 })
+        (1.0 + missing_hp * 0.65, if missing_hp >= 0.5 { 1 } else { 0 })
     };
 
     arena.c_scratch_f[0] = mult;

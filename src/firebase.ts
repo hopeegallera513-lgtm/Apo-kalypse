@@ -93,15 +93,197 @@ async function testConnection() {
     }
   }
 }
-void testConnection();
-
-export function subscribeAuth(cb: (user: User | null) => void): () => void {
-  return onAuthStateChanged(auth, cb);
+if (typeof window !== 'undefined') {
+  void testConnection();
 }
 
+export interface AuthErrorSummary {
+  code: string;
+  message: string;
+  isCancellation: boolean;
+  isNetwork: boolean;
+}
+
+export function classifyAuthError(error: unknown): AuthErrorSummary {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code ?? '')
+      : '';
+  const rawMessage = error instanceof Error ? error.message : String(error ?? '');
+
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return {
+      code: code || 'auth/cancelled-popup-request',
+      message: 'Google Sign-In was cancelled before completion.',
+      isCancellation: true,
+      isNetwork: false,
+    };
+  }
+
+  if (code === 'auth/popup-blocked') {
+    return {
+      code,
+      message: 'Sign-in popup was blocked by your browser. Please allow popups for this site and try again.',
+      isCancellation: false,
+      isNetwork: false,
+    };
+  }
+
+  if (code === 'auth/unauthorized-domain') {
+    return {
+      code,
+      message: 'This host domain is not authorized for Google Sign-In in Firebase Authentication.',
+      isCancellation: false,
+      isNetwork: false,
+    };
+  }
+
+  if (
+    code === 'auth/network-request-failed' ||
+    rawMessage.includes('auth/network-request-failed') ||
+    rawMessage.toLowerCase().includes('offline')
+  ) {
+    return {
+      code: code || 'auth/network-request-failed',
+      message:
+        typeof navigator !== 'undefined' && navigator.onLine === false
+          ? 'You appear to be offline. Reconnect to the internet and try signing in again.'
+          : 'Google Sign-In relay timed out or was blocked. Please try again (allow popups and third-party auth frames for firebaseapp.com).',
+      isCancellation: false,
+      isNetwork: true,
+    };
+  }
+
+  return {
+    code: code || 'auth/unknown',
+    message: rawMessage || 'Unable to sign in with Google right now. Please try again.',
+    isCancellation: false,
+    isNetwork: false,
+  };
+}
+
+let warmUpPromise: Promise<void> | null = null;
+let warmUpCompleted = false;
+
+/**
+ * Pre-initializes Firebase Auth's gapi + hidden /__/auth/iframe relay off the startup
+ * critical path so cold-cache downloads exceeding Firebase's 5s ping timeout do not
+ * trigger auth/network-request-failed when the user clicks Sign in with Google.
+ */
+export function warmUpGoogleSignIn(): Promise<void> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return Promise.resolve();
+  }
+  if (warmUpCompleted || auth.currentUser) {
+    return Promise.resolve();
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return Promise.resolve();
+  }
+  if (warmUpPromise) {
+    return warmUpPromise;
+  }
+
+  const runWarmUp = async () => {
+    const resolver = (
+      auth as unknown as {
+        _popupRedirectResolver?: {
+          _initialize?: (authInstance: typeof auth) => Promise<unknown>;
+        };
+      }
+    )._popupRedirectResolver;
+
+    if (!resolver || typeof resolver._initialize !== 'function') {
+      warmUpCompleted = true;
+      return;
+    }
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (auth.currentUser) {
+        warmUpCompleted = true;
+        return;
+      }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return;
+      }
+      try {
+        await resolver._initialize(auth);
+        warmUpCompleted = true;
+        return;
+      } catch (err) {
+        const summary = classifyAuthError(err);
+        if (!summary.isNetwork || attempt === 1) {
+          return;
+        }
+        // Wait briefly so the browser finishes caching iframe.js before retrying once.
+        await new Promise((resolve) => window.setTimeout(resolve, 350));
+      }
+    }
+  };
+
+  warmUpPromise = runWarmUp().finally(() => {
+    if (!warmUpCompleted) {
+      warmUpPromise = null;
+    }
+  });
+
+  return warmUpPromise;
+}
+
+export function subscribeAuth(cb: (user: User | null) => void): () => void {
+  return onAuthStateChanged(auth, cb, (err) => {
+    console.warn('Auth state listener notice:', classifyAuthError(err).message);
+  });
+}
+
+let inFlightGoogleSignIn: Promise<User> | null = null;
+
 export async function signInWithGoogle(): Promise<User> {
-  const res = await signInWithPopup(auth, googleProvider);
-  return res.user;
+  if (inFlightGoogleSignIn) {
+    return inFlightGoogleSignIn;
+  }
+
+  const runSignIn = async (): Promise<User> => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      const offlineErr = new Error(
+        'You appear to be offline. Reconnect to the internet and try signing in again.'
+      ) as Error & { code?: string };
+      offlineErr.code = 'auth/network-request-failed';
+      throw offlineErr;
+    }
+
+    try {
+      const res = await signInWithPopup(auth, googleProvider);
+      warmUpCompleted = true;
+      return res.user;
+    } catch (err) {
+      const summary = classifyAuthError(err);
+      if (summary.isNetwork) {
+        const navWithActivation = navigator as Navigator & {
+          userActivation?: { isActive?: boolean };
+        };
+        if (
+          typeof navigator !== 'undefined' &&
+          navigator.onLine !== false &&
+          navWithActivation.userActivation?.isActive
+        ) {
+          await new Promise((resolve) => window.setTimeout(resolve, 250));
+          const retryRes = await signInWithPopup(auth, googleProvider);
+          warmUpCompleted = true;
+          return retryRes.user;
+        }
+        // Warm up the auth iframe relay in the background so the next click succeeds immediately.
+        void warmUpGoogleSignIn();
+      }
+      throw err;
+    }
+  };
+
+  inFlightGoogleSignIn = runSignIn().finally(() => {
+    inFlightGoogleSignIn = null;
+  });
+
+  return inFlightGoogleSignIn;
 }
 
 export async function signOutAccount(): Promise<void> {
@@ -155,7 +337,8 @@ export interface CloudLoadedData {
 export async function loadCloudUserProfile(user: User): Promise<CloudLoadedData | null> {
   const userPath = `users/${user.uid}`;
   try {
-    const snap = await getDoc(doc(db, 'users', user.uid));
+    const userRef = doc(db, 'users', user.uid);
+    const snap = await getDocFromServer(userRef).catch(() => getDoc(userRef));
     if (!snap.exists()) {
       return null;
     }
@@ -195,14 +378,23 @@ export async function loadCloudUserProfile(user: User): Promise<CloudLoadedData 
 
     const updatedTs = data.updatedAt instanceof Timestamp ? data.updatedAt.toMillis() : Date.now();
 
-    const currentWave = Math.max(1, Math.floor(Number(data.currentWave ?? data.highestWave ?? 1)));
+    const rawHighestWave = Number(data.highestWave);
+    const highestWave =
+      Number.isFinite(rawHighestWave) && rawHighestWave >= 1
+        ? Math.min(10000, Math.floor(rawHighestWave))
+        : 1;
+    const rawCurrentWave = Number(data.currentWave);
+    const currentWave =
+      Number.isFinite(rawCurrentWave) && rawCurrentWave >= 1
+        ? Math.min(10000, Math.floor(rawCurrentWave))
+        : highestWave;
     const mergedRpg = mergeRpgWithDefaults({
       charLevel: Number(data.charLevel ?? 1),
       bankedExp: Number(data.bankedExp ?? 0),
       apoShards: Number(data.apoShards ?? 0),
       radiantShards: Number(data.radiantShards ?? 0),
       currentWave,
-      highestWave: Number(data.highestWave ?? 1),
+      highestWave,
       totalKills: Number(data.totalKills ?? 0),
       bountiesCompleted: Number(data.bountiesCompleted ?? 0),
       masteryXp: Number(data.masteryXp ?? 0),
@@ -240,7 +432,7 @@ export async function loadCloudUserProfile(user: User): Promise<CloudLoadedData 
     return {
       rpg: mergedRpg,
       bestScore: Number(data.bestScore ?? 0),
-      bestWave: Number(data.highestWave ?? 1),
+      bestWave: Math.max(highestWave, mergedRpg.highestWave),
       currentWave: mergedRpg.currentWave,
       selectedServantClass,
       selectedElement,
@@ -291,17 +483,17 @@ function buildUserProfilePayload(
   return {
     ownerId: user.uid,
     displayName: sanitizeDisplayName(user.displayName),
-    bankedExp: Math.max(0, Math.floor(rpg.bankedExp)),
-    apoShards: Math.max(0, Math.floor(rpg.apoShards)),
-    radiantShards: Math.max(0, Math.floor(rpg.radiantShards)),
-    highestWave: Math.max(1, Math.floor(Math.max(rpg.highestWave, bestWave))),
+    bankedExp: Math.max(0, Math.min(100000000, Math.floor(rpg.bankedExp))),
+    apoShards: Math.max(0, Math.min(10000000, Math.floor(rpg.apoShards))),
+    radiantShards: Math.max(0, Math.min(1000000, Math.floor(rpg.radiantShards))),
+    highestWave: Math.max(1, Math.min(10000, Math.floor(Math.max(rpg.highestWave, bestWave)))),
     currentWave: Math.max(1, Math.min(10000, Math.floor(pvpStats?.currentWave ?? rpg.currentWave ?? 1))),
-    bestScore: Math.max(0, Math.floor(bestScore)),
+    bestScore: Math.max(0, Math.min(1000000000, Math.floor(bestScore))),
     charLevel: Math.max(1, Math.min(50, Math.floor(rpg.charLevel ?? 1))),
-    totalKills: Math.max(0, Math.floor(rpg.totalKills ?? 0)),
-    masteryXp: Math.max(0, Math.floor(rpg.masteryXp)),
+    totalKills: Math.max(0, Math.min(1000000000, Math.floor(rpg.totalKills ?? 0))),
+    masteryXp: Math.max(0, Math.min(1000000, Math.floor(rpg.masteryXp))),
     masteryRank: Math.max(1, Math.min(50, Math.floor(rpg.masteryRank))),
-    bountiesCompleted: Math.max(0, Math.floor(rpg.bountiesCompleted)),
+    bountiesCompleted: Math.max(0, Math.min(1000000, Math.floor(rpg.bountiesCompleted))),
     fountainRanks: {
       ...rpg.fountainRanks,
       __statueLevel: Math.max(1, Math.floor(rpg.fountainStatueLevel ?? 1)),
@@ -319,7 +511,7 @@ function buildUserProfilePayload(
     artifacts: sortedArtifacts,
     dailyQuestDate: rpg.dailyQuestDate.slice(0, 20),
     dailyQuests: rpg.dailyQuests.slice(0, 5),
-    catchUpCharges: Math.max(0, Math.floor(rpg.catchUpCharges)),
+    catchUpCharges: Math.max(0, Math.min(10, Math.floor(rpg.catchUpCharges))),
     achievements: rpg.achievements,
     shakeStrength: Math.max(0, Math.min(1, accessibility.shakeStrength)),
     reducedMotion: Boolean(accessibility.reducedMotion),

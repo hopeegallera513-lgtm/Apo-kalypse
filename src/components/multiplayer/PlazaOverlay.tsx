@@ -62,6 +62,8 @@ interface Props {
   pvpLosses: number;
   pvpHistory: StoredPvpMatchRecord[];
   notice: { level: 'info' | 'warn' | 'error'; message: string } | null;
+  isSigningIn?: boolean;
+  authError?: string | null;
   onSignInGoogle: () => void;
   onConnectPlaza: () => void;
   onDisconnectPlaza: () => void;
@@ -113,6 +115,8 @@ export const PlazaOverlay: React.FC<Props> = ({
   pvpLosses,
   pvpHistory,
   notice,
+  isSigningIn = false,
+  authError = null,
   onSignInGoogle,
   onConnectPlaza,
   onDisconnectPlaza,
@@ -298,14 +302,22 @@ export const PlazaOverlay: React.FC<Props> = ({
               </div>
             </>
           ) : !isSignedIn ? (
-            <button
-              type="button"
-              onClick={onSignInGoogle}
-              className="flex w-full items-center justify-center gap-1.5 rounded border border-[#0e7490] bg-[#0891b2] px-2 py-1 text-[10px] font-bold text-white hover:bg-[#0e7490]"
-            >
-              <SignInGateIcon className="h-3 w-3 shrink-0" />
-              <span className="truncate">Sign In · Plaza</span>
-            </button>
+            <div className="w-full space-y-1">
+              <button
+                type="button"
+                onClick={onSignInGoogle}
+                disabled={isSigningIn}
+                className="flex w-full items-center justify-center gap-1.5 rounded border border-[#0e7490] bg-[#0891b2] px-2 py-1 text-[10px] font-bold text-white hover:bg-[#0e7490] disabled:cursor-wait disabled:opacity-75"
+              >
+                <SignInGateIcon className="h-3 w-3 shrink-0" />
+                <span className="truncate">{isSigningIn ? 'Signing in...' : 'Sign In · Plaza'}</span>
+              </button>
+              {authError && (
+                <p className="text-[9px] leading-tight text-rose-700" role="alert">
+                  {authError}
+                </p>
+              )}
+            </div>
           ) : (
             <div className="flex w-full items-center justify-between gap-1">
               <span className="flex items-center gap-1 truncate text-[10px] font-semibold text-[#4a3e30]">

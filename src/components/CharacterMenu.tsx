@@ -97,6 +97,9 @@ interface Props {
   onDragRotate?: (dx: number) => void;
   userDisplayName: string | null;
   cloudSyncStatus: 'idle' | 'syncing' | 'synced' | 'error';
+  isSigningIn?: boolean;
+  authError?: string | null;
+  onDismissAuthError?: () => void;
   onSignInGoogle: () => void;
   onSignOut: () => void;
   onOpenFountain?: () => void;
@@ -176,6 +179,9 @@ export const CharacterMenu: React.FC<Props> = ({
   onOfflineStateRestored,
   userDisplayName,
   cloudSyncStatus,
+  isSigningIn = false,
+  authError = null,
+  onDismissAuthError,
   onSignInGoogle,
   onSignOut,
   onPresetSaved,
@@ -1876,11 +1882,30 @@ export const CharacterMenu: React.FC<Props> = ({
                           <button
                             type="button"
                             onClick={onSignInGoogle}
-                            className="mt-2 inline-flex min-h-[30px] sm:min-h-[36px] w-full items-center justify-center gap-1.5 rounded-full border border-[#0e7490] bg-[#0891b2] px-3 text-[10.5px] sm:text-xs font-bold text-white hover:bg-[#0e7490] active:scale-95"
+                            disabled={isSigningIn}
+                            className="mt-2 inline-flex min-h-[30px] sm:min-h-[36px] w-full items-center justify-center gap-1.5 rounded-full border border-[#0e7490] bg-[#0891b2] px-3 text-[10.5px] sm:text-xs font-bold text-white hover:bg-[#0e7490] active:scale-95 disabled:cursor-wait disabled:opacity-75"
                           >
                             <SignInGateIcon className="h-3.5 w-3.5" />
-                            <span>Sign in with Google</span>
+                            <span>{isSigningIn ? 'Signing in...' : 'Sign in with Google'}</span>
                           </button>
+                          {authError && (
+                            <div
+                              role="alert"
+                              className="mt-2 flex items-start justify-between gap-2 rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1.5 text-[10px] text-rose-800"
+                            >
+                              <span>{authError}</span>
+                              {onDismissAuthError && (
+                                <button
+                                  type="button"
+                                  onClick={onDismissAuthError}
+                                  aria-label="Dismiss sign-in error"
+                                  className="shrink-0 font-bold text-rose-700 hover:text-rose-950"
+                                >
+                                  ×
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>

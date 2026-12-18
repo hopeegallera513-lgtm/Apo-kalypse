@@ -25,6 +25,7 @@ interface TitleSelectionStageProps {
   onTitleViewModeChange: (mode: 'hero' | 'map') => void;
   isMuted: boolean;
   onToggleMute: () => void;
+  currentWave: number;
   bestWave: number;
   bestScore: number;
   onSelectClass: (id: ServantClass) => void;
@@ -32,6 +33,9 @@ interface TitleSelectionStageProps {
   onStartRun: () => void;
   reducedMotion?: boolean;
   userDisplayName?: string | null;
+  isSigningIn?: boolean;
+  authError?: string | null;
+  onDismissAuthError?: () => void;
   onSignInGoogle?: () => void;
   onSignOut?: () => void;
 }
@@ -49,19 +53,19 @@ const CLASS_STYLE: Record<
     spotlightBg: 'radial-gradient(ellipse 85% 65% at 50% 34%, rgba(37, 99, 235, 0.52) 0%, rgba(15, 23, 42, 0.92) 72%, #0c0a09 100%)',
     borderAccent: '#60a5fa',
     crestTint: '#93c5fd',
-    statTag: '+10% HP · Kill Heal',
+    statTag: '+12% HP · Kill Heal',
   },
   archer: {
     spotlightBg: 'radial-gradient(ellipse 85% 65% at 50% 34%, rgba(22, 163, 74, 0.48) 0%, rgba(5, 46, 22, 0.92) 72%, #0c0a09 100%)',
     borderAccent: '#4ade80',
     crestTint: '#86efac',
-    statTag: '+55% Range · Pierce',
+    statTag: '+55% Range · Crit Volley',
   },
   lancer: {
     spotlightBg: 'radial-gradient(ellipse 85% 65% at 50% 34%, rgba(190, 18, 60, 0.5) 0%, rgba(42, 12, 22, 0.92) 72%, #0c0a09 100%)',
     borderAccent: '#fb7185',
     crestTint: '#fda4af',
-    statTag: '+25% DMG · Line Thrust',
+    statTag: '+12% ATK · Line Thrust',
   },
   rider: {
     spotlightBg: 'radial-gradient(ellipse 85% 65% at 50% 34%, rgba(217, 119, 6, 0.5) 0%, rgba(45, 24, 9, 0.92) 72%, #0c0a09 100%)',
@@ -73,19 +77,19 @@ const CLASS_STYLE: Record<
     spotlightBg: 'radial-gradient(ellipse 85% 65% at 50% 34%, rgba(147, 51, 234, 0.52) 0%, rgba(30, 27, 75, 0.92) 72%, #0c0a09 100%)',
     borderAccent: '#c084fc',
     crestTint: '#e9d5ff',
-    statTag: 'Auto-Target · +60% Elem',
+    statTag: 'Auto-Target · +45% Elem',
   },
   assassin: {
     spotlightBg: 'radial-gradient(ellipse 85% 65% at 50% 34%, rgba(113, 113, 122, 0.44) 0%, rgba(24, 24, 27, 0.94) 72%, #09090b 100%)',
     borderAccent: '#a1a1aa',
     crestTint: '#e4e4e7',
-    statTag: '28% Crit · Rapid Strikes',
+    statTag: '+20% Crit · Execute',
   },
   berserker: {
     spotlightBg: 'radial-gradient(ellipse 85% 65% at 50% 34%, rgba(234, 88, 12, 0.52) 0%, rgba(46, 18, 8, 0.92) 72%, #0c0a09 100%)',
     borderAccent: '#f97316',
     crestTint: '#fdba74',
-    statTag: '+40% HP · Seismic Slam',
+    statTag: '+30% HP · Low-HP Rage',
   },
 };
 
@@ -99,6 +103,7 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
   titleViewMode,
   isMuted,
   onToggleMute,
+  currentWave,
   bestWave,
   bestScore,
   onSelectClass,
@@ -106,6 +111,9 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
   onStartRun,
   reducedMotion = false,
   userDisplayName,
+  isSigningIn = false,
+  authError = null,
+  onDismissAuthError,
   onSignInGoogle,
   onSignOut,
 }) => {
@@ -234,7 +242,7 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
               <CloudSaveIcon className="h-4 w-4 shrink-0 text-[#0891b2]" />
               <span className="max-w-[20vw] truncate font-semibold text-[#352c21]">{userDisplayName}</span>
               <span className="hidden font-mono-num text-[10px] font-bold text-amber-700 sm:inline">
-                W{bestWave} · {bestScore.toLocaleString()}
+                W{currentWave}{bestWave > currentWave ? ` (Best W${bestWave})` : ''} · {bestScore.toLocaleString()}
               </span>
               {onSignOut && (
                 <button
@@ -249,14 +257,35 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
             </div>
           ) : (
             onSignInGoogle && (
-              <button
-                type="button"
-                onClick={onSignInGoogle}
-                className="flex min-h-[clamp(34px,9dvh,44px)] items-center gap-1.5 rounded-xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 px-[clamp(8px,1.2vw,12px)] text-[clamp(10px,1.3vw,12px)] font-bold text-[#0369a1] shadow-lg transition hover:brightness-105 active:scale-95"
-              >
-                <SignInGateIcon className="h-4 w-4 shrink-0 text-[#0891b2]" />
-                <span>Sign in with Google</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onSignInGoogle}
+                  disabled={isSigningIn}
+                  className="flex min-h-[clamp(34px,9dvh,44px)] items-center gap-1.5 rounded-xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 px-[clamp(8px,1.2vw,12px)] text-[clamp(10px,1.3vw,12px)] font-bold text-[#0369a1] shadow-lg transition hover:brightness-105 active:scale-95 disabled:cursor-wait disabled:opacity-75"
+                >
+                  <SignInGateIcon className="h-4 w-4 shrink-0 text-[#0891b2]" />
+                  <span>{isSigningIn ? 'Signing in...' : 'Sign in with Google'}</span>
+                </button>
+                {authError && (
+                  <div
+                    role="alert"
+                    className="flex max-w-[min(56vw,340px)] items-center gap-2 rounded-xl border border-rose-500/45 bg-rose-950/90 px-2.5 py-1.5 text-[10.5px] font-medium text-rose-100 shadow-lg"
+                  >
+                    <span className="line-clamp-2">{authError}</span>
+                    {onDismissAuthError && (
+                      <button
+                        type="button"
+                        onClick={onDismissAuthError}
+                        aria-label="Dismiss sign-in notice"
+                        className="shrink-0 rounded px-1 text-rose-200 hover:bg-rose-900/80 hover:text-white"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             )
           )}
         </div>
@@ -370,6 +399,9 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
         </>
       ) : (
         <div className="pointer-events-auto mx-auto mb-1 flex flex-wrap items-center justify-center gap-3 rounded-2xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 px-4 py-2.5 text-[#3a3126] shadow-2xl">
+          <span className="font-mono-num rounded-lg border border-amber-500/40 bg-amber-100/80 px-2 py-0.5 text-[11px] font-extrabold text-amber-900">
+            Wave {currentWave}
+          </span>
           <span className="text-xs text-[#5c4f3d]">
             Drag to pan Kidapawan Plaza · Scroll to zoom
           </span>

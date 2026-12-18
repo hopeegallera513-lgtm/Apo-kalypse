@@ -2238,7 +2238,7 @@ export class KidapawanGameEngine {
   }
 
   public setSavedWave(wave: number): void {
-    const normalized = Math.max(1, Math.floor(Number.isFinite(wave) ? wave : 1));
+    const normalized = Math.max(1, Math.min(10000, Math.floor(Number.isFinite(wave) ? wave : 1)));
     this.savedWave = normalized;
     if (
       this.phase === 'title' ||
@@ -2388,6 +2388,8 @@ export class KidapawanGameEngine {
       this.clearCombatEntities();
       this.applyZoneSwitch('park_lobby');
       this.waveSpawnedForCurrentDeployment = false;
+      this.waveCleared = false;
+      this.playerState.wave = Math.max(1, this.savedWave);
       this.playerState.hp = this.playerState.maxHp;
       this.playerState.overdriveTimer = 0;
       this.overdriveStaminaReplenishesLeft = 0;
@@ -2421,6 +2423,7 @@ export class KidapawanGameEngine {
     this.applyZoneSwitch('park_lobby');
     this.waveSpawnedForCurrentDeployment = false;
     this.waveCleared = false;
+    this.playerState.wave = Math.max(1, this.savedWave);
     this.playerState.hp = this.playerState.maxHp;
     this.playerState.overdriveTimer = 0;
     this.overdriveStaminaReplenishesLeft = 0;
@@ -2429,6 +2432,7 @@ export class KidapawanGameEngine {
     this.playerState.invulnTimer = 2.0;
     this.lastTime = performance.now();
     this.setPhase('playing');
+    this.syncHud(true);
   }
 
   private beginZoneTransition(target: PlayZone, onSwitch: () => void): void {
@@ -4434,7 +4438,7 @@ export class KidapawanGameEngine {
       isMoving: this.moveDir.lengthSq() > 0.1,
     });
 
-    let baseMult =
+    const baseMult =
       (this.stats.atk / ATTACK_BASE_DAMAGE) *
       (1 + this.stats.elemDmg) *
       (this.rageTimer > 0 ? 1.5 : 1) *
@@ -4442,7 +4446,6 @@ export class KidapawanGameEngine {
       counterMult *
       classRes.multiplier *
       0.9;
-    if (cls.berserk) baseMult *= 1 + 0.6 * (1 - ps.hp / ps.maxHp);
     const dmgBase = ATTACK_BASE_DAMAGE * baseMult;
 
     // Spawn Projectiles for ranged classes or wave attacks

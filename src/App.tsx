@@ -35,6 +35,7 @@ import { PlazaOverlay } from './components/multiplayer/PlazaOverlay';
 import { PvPArenaHUD, PvPMatchResultsModal, PvPWagerModal } from './components/pvp/PvPModals';
 import {
   StoredPvpMatchRecord,
+  classifyAuthError,
   getFirebaseIdToken,
   loadCloudUserProfile,
   loadMyPvpHistory,
@@ -45,6 +46,7 @@ import {
   signOutAccount,
   subscribeAuth,
   upsertPublicProfile,
+  warmUpGoogleSignIn,
 } from './firebase';
 import { ConnectionStatus, MultiplayerClient } from './multiplayer/MultiplayerClient';
 import {
@@ -121,6 +123,11 @@ import {
 import { KidapawanGameEngine } from './game/GameEngine';
 import type { QualityTier } from './game/layerBloomPass';
 import { offlineSaveManager } from './save/saveManager';
+import {
+  computeCloudProfileFingerprint,
+  normalizeWaveNumber,
+  resolveCloudAccountMerge,
+} from './save/cloudSync';
 import {
   ALL_SERVANT_CLASSES,
   OfflineSaveState,
@@ -257,6 +264,9 @@ function GameViewport() {
   const [defeatedBosses, setDefeatedBosses] = useState<Record<string, number>>({});
   const [offlineDeviceId, setOfflineDeviceId] = useState<string>('');
   const offlineHydratedRef = useRef(false);
+  const hasLocalSavedProgressRef = useRef(
+    typeof window !== 'undefined' && Boolean(window.localStorage.getItem('apokalypse_save_v1'))
+  );
 
   const [menu, setMenu] = useState<MenuTab | null>(null);
   const [fountainOpen, setFountainOpen] = useState(false);
@@ -301,7 +311,12 @@ function GameViewport() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const authUserRef = useRef<User | null>(null);
   authUserRef.current = authUser;
+  const [authSigningIn, setAuthSigningIn] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [cloudSyncStatus, setCloudSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
+  const [cloudHydratedUid, setCloudHydratedUid] = useState<string | null>(null);
+  const cloudHydratedUidRef = useRef<string | null>(null);
+  const cloudAppliedRef = useRef(false);
   const cloudDocExistsRef = useRef(false);
   const lastCloudFingerprintRef = useRef('');
   const cloudSyncTimerRef = useRef<number | null>(null);
@@ -348,77 +363,6 @@ function GameViewport() {
     mpNoticeTimerRef.current = window.setTimeout(() => setMpNotice(null), 4200);
   }, []);
 
-  useEffect(() => {
-    const unsub = subscribeAuth(async (user) => {
-      setAuthUser(user);
-      if (!user) {
-        cloudDocExistsRef.current = false;
-        setCloudSyncStatus('idle');
-        mpClientRef.current?.disconnect();
-        setMpSelfUid(null);
-        setMpPlayers([]);
-        setPvpSession(null);
-        engineRef.current?.clearRemotePlayers();
-        return;
-      }
-      setCloudSyncStatus('syncing');
-      try {
-        const [loaded, hist] = await Promise.all([
-          loadCloudUserProfile(user),
-          loadMyPvpHistory(user.uid),
-        ]);
-        setPvpHistory(hist);
-        if (loaded) {
-          cloudDocExistsRef.current = true;
-          const localTs = rpgRef.current.updatedAtMs ?? 0;
-          const localBestWave = bestWaveRef.current;
-          const localWave = currentWaveRef.current;
-          const localFresh =
-            localBestWave <= 1 &&
-            localWave <= 1 &&
-            rpgRef.current.masteryRank <= 1 &&
-            rpgRef.current.charLevel <= 1;
-          const cloudHasProgress =
-            loaded.bestWave > 1 ||
-            loaded.currentWave > 1 ||
-            loaded.rpg.masteryRank > 1 ||
-            loaded.rpg.charLevel > 1;
-          if (loaded.updatedAtMs > localTs || (localFresh && cloudHasProgress)) {
-            const resolvedCurrentWave = Math.max(1, loaded.currentWave || loaded.rpg.currentWave || 1);
-            const resolvedBestWave = Math.max(localBestWave, loaded.bestWave);
-            const mergedRpgState: RpgState = {
-              ...loaded.rpg,
-              currentWave: resolvedCurrentWave,
-              highestWave: Math.max(loaded.rpg.highestWave, resolvedBestWave),
-            };
-            setRpg(mergedRpgState);
-            setBestScore((cur) => Math.max(cur, loaded.bestScore));
-            setBestWave(resolvedBestWave);
-            setCurrentWave(resolvedCurrentWave);
-            engineRef.current?.setSavedWave(resolvedCurrentWave);
-            if (loaded.selectedServantClass) setServantClass(loaded.selectedServantClass);
-            if (loaded.selectedElement) setElement(loaded.selectedElement);
-            setAccessibility((prev) => ({
-              ...loaded.accessibility,
-              safeZoneThirdPerson: prev.safeZoneThirdPerson ?? true,
-            }));
-          }
-          setPvpRating(loaded.pvpRating);
-          setPvpWins(loaded.pvpWins);
-          setPvpLosses(loaded.pvpLosses);
-          setSavedFriendUids(loaded.friendUids);
-          setCloudSyncStatus('synced');
-        } else {
-          cloudDocExistsRef.current = false;
-          setCloudSyncStatus('idle');
-        }
-      } catch {
-        setCloudSyncStatus('error');
-      }
-    });
-    return unsub;
-  }, []);
-
   const latestCloudInputsRef = useRef({
     rpg,
     bestScore,
@@ -448,7 +392,7 @@ function GameViewport() {
 
   const flushCloudSaveNow = useCallback((overrideState?: OfflineSaveState) => {
     const user = authUserRef.current;
-    if (!user) return;
+    if (!user || cloudHydratedUidRef.current !== user.uid) return;
     const cur = latestCloudInputsRef.current;
     const targetRpg = overrideState?.rpg ?? cur.rpg;
     const targetBestScore = overrideState?.bestScore ?? cur.bestScore;
@@ -466,7 +410,7 @@ function GameViewport() {
     const targetClass = overrideState?.selectedServantClass ?? cur.servantClass;
     const targetElement = overrideState?.selectedElement ?? cur.element;
 
-    const fingerprint = JSON.stringify({
+    const fingerprint = computeCloudProfileFingerprint({
       rpg: targetRpg,
       bestScore: targetBestScore,
       bestWave: targetBestWave,
@@ -526,16 +470,129 @@ function GameViewport() {
       });
   }, []);
 
-  // Debounced Firestore sync when signed in (skipped on rapid combat frames / zero-change writes)
   useEffect(() => {
-    if (!authUser) return;
+    const unsub = subscribeAuth(async (user) => {
+      setAuthUser(user);
+      if (user) {
+        setAuthError(null);
+      }
+      cloudHydratedUidRef.current = null;
+      setCloudHydratedUid(null);
+      if (cloudSyncTimerRef.current !== null) {
+        clearTimeout(cloudSyncTimerRef.current);
+        cloudSyncTimerRef.current = null;
+      }
+      if (!user) {
+        cloudDocExistsRef.current = false;
+        cloudAppliedRef.current = false;
+        lastCloudFingerprintRef.current = '';
+        setCloudSyncStatus('idle');
+        mpClientRef.current?.disconnect();
+        setMpSelfUid(null);
+        setMpPlayers([]);
+        setPvpSession(null);
+        engineRef.current?.clearRemotePlayers();
+        return;
+      }
+      setCloudSyncStatus('syncing');
+      try {
+        const [loaded, hist] = await Promise.all([
+          loadCloudUserProfile(user),
+          loadMyPvpHistory(user.uid),
+        ]);
+        if (authUserRef.current?.uid !== user.uid) return;
+        setPvpHistory(hist);
+        if (loaded) {
+          cloudDocExistsRef.current = true;
+          const merged = resolveCloudAccountMerge(
+            {
+              rpg: rpgRef.current,
+              bestScore: bestScoreRef.current,
+              bestWave: bestWaveRef.current,
+              currentWave: currentWaveRef.current,
+              hasLocalSavedProgress: hasLocalSavedProgressRef.current,
+            },
+            loaded
+          );
+          if (merged.shouldApplyCloud) {
+            cloudAppliedRef.current = true;
+            hasLocalSavedProgressRef.current = true;
+            const latestInputs = latestCloudInputsRef.current;
+            const resolvedClass = merged.selectedServantClass ?? latestInputs.servantClass;
+            const resolvedElement = merged.selectedElement ?? latestInputs.element;
+            const resolvedAcc: AccessibilitySettings = merged.accessibility
+              ? {
+                  ...merged.accessibility,
+                  safeZoneThirdPerson: latestInputs.accessibility.safeZoneThirdPerson ?? true,
+                }
+              : latestInputs.accessibility;
+            setRpg(merged.rpg);
+            setBestScore(merged.bestScore);
+            setBestWave(merged.bestWave);
+            setCurrentWave(merged.currentWave);
+            engineRef.current?.setSavedWave(merged.currentWave);
+            if (merged.selectedServantClass) setServantClass(merged.selectedServantClass);
+            if (merged.selectedElement) setElement(merged.selectedElement);
+            if (merged.accessibility) {
+              setAccessibility(resolvedAcc);
+            }
+            if (
+              merged.currentWave === normalizeWaveNumber(loaded.currentWave || loaded.rpg.currentWave, 1) &&
+              merged.bestWave === normalizeWaveNumber(loaded.bestWave || loaded.rpg.highestWave, 1) &&
+              merged.bestScore === loaded.bestScore
+            ) {
+              lastCloudFingerprintRef.current = computeCloudProfileFingerprint({
+                rpg: merged.rpg,
+                bestScore: merged.bestScore,
+                bestWave: merged.bestWave,
+                currentWave: merged.currentWave,
+                accessibility: resolvedAcc,
+                pvpRating: loaded.pvpRating,
+                pvpWins: loaded.pvpWins,
+                pvpLosses: loaded.pvpLosses,
+                savedFriendUids: loaded.friendUids,
+                servantClass: resolvedClass,
+                element: resolvedElement,
+              });
+            } else {
+              lastCloudFingerprintRef.current = '';
+            }
+          } else {
+            lastCloudFingerprintRef.current = '';
+          }
+          setPvpRating(loaded.pvpRating);
+          setPvpWins(loaded.pvpWins);
+          setPvpLosses(loaded.pvpLosses);
+          setSavedFriendUids(loaded.friendUids);
+          cloudHydratedUidRef.current = user.uid;
+          setCloudHydratedUid(user.uid);
+          setCloudSyncStatus('synced');
+        } else {
+          cloudDocExistsRef.current = false;
+          lastCloudFingerprintRef.current = '';
+          cloudHydratedUidRef.current = user.uid;
+          setCloudHydratedUid(user.uid);
+          setCloudSyncStatus('idle');
+        }
+      } catch {
+        cloudHydratedUidRef.current = null;
+        setCloudHydratedUid(null);
+        setCloudSyncStatus('error');
+      }
+    });
+    return unsub;
+  }, []);
+
+  // Debounced Firestore sync when signed in (only after initial cloud hydration finishes)
+  useEffect(() => {
+    if (!authUser || cloudHydratedUid !== authUser.uid) return;
 
     if (cloudSyncTimerRef.current !== null) {
       clearTimeout(cloudSyncTimerRef.current);
     }
     cloudSyncTimerRef.current = window.setTimeout(() => {
       cloudSyncTimerRef.current = null;
-      const fingerprint = JSON.stringify({
+      const fingerprint = computeCloudProfileFingerprint({
         rpg: rpgRef.current,
         bestScore: bestScoreRef.current,
         bestWave: bestWaveRef.current,
@@ -549,7 +606,6 @@ function GameViewport() {
         element,
       });
       if (fingerprint === lastCloudFingerprintRef.current) return;
-      lastCloudFingerprintRef.current = fingerprint;
       flushCloudSaveNow();
     }, 2500);
 
@@ -561,6 +617,7 @@ function GameViewport() {
     };
   }, [
     authUser,
+    cloudHydratedUid,
     rpg.updatedAtMs,
     bestScore,
     bestWave,
@@ -575,13 +632,61 @@ function GameViewport() {
     flushCloudSaveNow,
   ]);
 
+  // Pre-warm Firebase Auth popup relay after game boot finishes (off critical load path)
+  useEffect(() => {
+    if (!isGameReady || authUser) return;
+    let cancelled = false;
+    const scheduleWarmUp = () => {
+      if (!cancelled) {
+        void warmUpGoogleSignIn();
+      }
+    };
+    const idleWin = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    let timerId: number | null = null;
+    let idleId: number | null = null;
+    if (typeof idleWin.requestIdleCallback === 'function') {
+      idleId = idleWin.requestIdleCallback(scheduleWarmUp, { timeout: 1500 });
+    } else {
+      timerId = window.setTimeout(scheduleWarmUp, 450);
+    }
+    const onOnline = () => {
+      setAuthError(null);
+      if (!authUserRef.current) {
+        void warmUpGoogleSignIn();
+      }
+    };
+    window.addEventListener('online', onOnline);
+    return () => {
+      cancelled = true;
+      if (idleId !== null && typeof idleWin.cancelIdleCallback === 'function') {
+        idleWin.cancelIdleCallback(idleId);
+      }
+      if (timerId !== null) {
+        clearTimeout(timerId);
+      }
+      window.removeEventListener('online', onOnline);
+    };
+  }, [isGameReady, authUser]);
+
   const handleSignInGoogle = useCallback(async () => {
+    if (authSigningIn) return;
+    setAuthSigningIn(true);
+    setAuthError(null);
     try {
       await signInWithGoogle();
-    } catch {
-      setCloudSyncStatus('error');
+    } catch (err) {
+      const summary = classifyAuthError(err);
+      if (!summary.isCancellation) {
+        setCloudSyncStatus('error');
+        setAuthError(summary.message);
+      }
+    } finally {
+      setAuthSigningIn(false);
     }
-  }, []);
+  }, [authSigningIn]);
 
   const handleSignOut = useCallback(async () => {
     try {
@@ -940,10 +1045,26 @@ function GameViewport() {
           claimed: false,
         });
       }
+    } else if (
+      phase === 'playing' &&
+      hud.activeZone === 'park_lobby' &&
+      !activeBountyRef.current?.completed &&
+      activeBountyRef.current?.def.waveNumber !== hud.wave
+    ) {
+      const lobbyOffers = generateWaveCommissions(Math.max(1, hud.wave), 0);
+      setWaveCommissions(lobbyOffers);
+      setCommissionRerollsUsed(0);
+      setActiveBounty({
+        def: lobbyOffers[0],
+        progress: lobbyOffers[0].endowedStart,
+        completed: false,
+        claimed: false,
+      });
     } else if (phase === 'title' || phase === 'gameover') {
+      const targetWave = Math.max(1, hud.wave || currentWaveRef.current);
       prevWaveRef.current = 1;
       setWaveBanner(null);
-      const resetOffers = generateWaveCommissions(1, 0);
+      const resetOffers = generateWaveCommissions(targetWave, 0);
       setWaveCommissions(resetOffers);
       setCommissionRerollsUsed(0);
       setCommissionStreak(0);
@@ -1066,7 +1187,8 @@ function GameViewport() {
       .then(({ state, deviceId, loadedFromStorage }) => {
         if (cancelled) return;
         setOfflineDeviceId(deviceId);
-        if (loadedFromStorage) {
+        if (loadedFromStorage && !cloudAppliedRef.current) {
+          hasLocalSavedProgressRef.current = true;
           const resolvedWave = Math.max(1, state.currentWave ?? state.rpg.currentWave ?? 1);
           setRpg({ ...state.rpg, currentWave: resolvedWave });
           setUnlockedServants(state.unlockedServants);
@@ -1271,6 +1393,7 @@ function GameViewport() {
           },
           onWaveClear: (reward) => {
             if (!reward.granted) return;
+            hasLocalSavedProgressRef.current = true;
             const curExpMult = getActivePvERunBuffMods(rpgRef.current, 'combat_zone').expMult;
             const displayBonusExp = Math.round(reward.bonusExp * curExpMult);
             setWaveClearNotice({ ...reward, bonusExp: displayBonusExp });
@@ -1304,6 +1427,7 @@ function GameViewport() {
             });
           },
           onWaveProgress: (resumeWave) => {
+            hasLocalSavedProgressRef.current = true;
             const safeWave = Math.max(1, Math.floor(resumeWave));
             setCurrentWave(safeWave);
             setRpg((prev) =>
@@ -1532,6 +1656,10 @@ function GameViewport() {
   useEffect(() => {
     engineRef.current?.setBountyAndEvent(activeBounty, activeWorldEvent);
   }, [activeBounty, activeWorldEvent]);
+
+  useEffect(() => {
+    engineRef.current?.setSavedWave(currentWave);
+  }, [currentWave]);
 
   useEffect(() => {
     engineRef.current?.setAccessibility(accessibility);
@@ -2381,6 +2509,9 @@ function GameViewport() {
           onDragRotate={(dx) => engineRef.current?.rotateCharacterMenu(dx)}
           userDisplayName={userDisplayName}
           cloudSyncStatus={cloudSyncStatus}
+          isSigningIn={authSigningIn}
+          authError={authError}
+          onDismissAuthError={() => setAuthError(null)}
           onSignInGoogle={handleSignInGoogle}
           onSignOut={handleSignOut}
           onOpenFountain={
@@ -2424,6 +2555,8 @@ function GameViewport() {
           pvpLosses={pvpLosses}
           pvpHistory={pvpHistory}
           notice={mpNotice}
+          isSigningIn={authSigningIn}
+          authError={authError}
           onSignInGoogle={handleSignInGoogle}
           onConnectPlaza={handleConnectPlaza}
           onDisconnectPlaza={() => mpClientRef.current?.disconnect()}
@@ -2555,6 +2688,7 @@ function GameViewport() {
           onTitleViewModeChange={setTitleViewMode}
           isMuted={hud.isMuted}
           onToggleMute={() => engineRef.current?.toggleMute()}
+          currentWave={currentWave}
           bestWave={bestWave}
           bestScore={bestScore}
           onSelectClass={handleSelectClass}
@@ -2562,6 +2696,9 @@ function GameViewport() {
           onStartRun={startWithLoadout}
           reducedMotion={accessibility.reducedMotion}
           userDisplayName={userDisplayName}
+          isSigningIn={authSigningIn}
+          authError={authError}
+          onDismissAuthError={() => setAuthError(null)}
           onSignInGoogle={handleSignInGoogle}
           onSignOut={handleSignOut}
         />

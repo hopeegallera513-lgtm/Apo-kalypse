@@ -55,38 +55,39 @@ export function buildComputeClassDamageMultBody(): { locals: Array<[number, numb
   p(OP.lGet, 0, ...ic(CLASS_ARCHER), OP.iEq, OP.if, VOID);
   p(...fc(0.0), OP.lSet, 10);
   p(OP.lGet, 3, ...fc(7.0), OP.fGt, OP.if, VOID);
-  p(OP.lGet, 3, ...fc(7.0), OP.fSub, ...fc(0.05), OP.fMul, ...fc(0.35), OP.fMin, OP.lSet, 10);
+  p(OP.lGet, 3, ...fc(7.0), OP.fSub, ...fc(0.04), OP.fMul, ...fc(0.25), OP.fMin, OP.lSet, 10);
   p(OP.end);
-  p(...fc(1.0), OP.lGet, 10, OP.fAdd, OP.lGet, 7, ...fc(0.25), OP.fMul, OP.fAdd, OP.lSet, 8);
+  p(...fc(1.0), OP.lGet, 10, OP.fAdd, OP.lGet, 7, ...fc(0.22), OP.fMul, OP.fAdd, OP.lSet, 8);
   p(OP.lGet, 1, OP.lGet, 2, OP.fGe, OP.lSet, 9);
   p(OP.else);
   // else if classId == 2 (lancer)
   p(OP.lGet, 0, ...ic(CLASS_LANCER), OP.iEq, OP.if, VOID);
-  p(...fc(1.0), OP.lGet, 7, ...fc(0.32), OP.fMul, OP.fAdd);
+  p(...fc(1.0), OP.lGet, 7, ...fc(0.28), OP.fMul, OP.fAdd);
   p(OP.lGet, 6, OP.if, F32, ...fc(0.06), OP.else, ...fc(0.0), OP.end, OP.fAdd, OP.lSet, 8);
   p(OP.lGet, 1, ...fc(5.0), OP.fGe, OP.lSet, 9);
   p(OP.else);
   // else if classId == 3 (rider)
   p(OP.lGet, 0, ...ic(CLASS_RIDER), OP.iEq, OP.if, VOID);
-  p(...fc(1.0), OP.lGet, 7, ...fc(0.3), OP.fMul, OP.fAdd, OP.lSet, 8);
+  p(...fc(1.0), OP.lGet, 7, ...fc(0.28), OP.fMul, OP.fAdd);
+  p(OP.lGet, 6, OP.if, F32, ...fc(0.08), OP.else, ...fc(0.0), OP.end, OP.fAdd, OP.lSet, 8);
   p(OP.lGet, 1, OP.lGet, 2, OP.fGe, OP.lSet, 9);
   p(OP.else);
   // else if classId == 4 (caster)
   p(OP.lGet, 0, ...ic(CLASS_CASTER), OP.iEq, OP.if, VOID);
-  p(...fc(1.0), OP.lGet, 7, ...fc(0.35), OP.fMul, OP.fAdd, OP.lSet, 8);
+  p(...fc(1.0), OP.lGet, 7, ...fc(0.3), OP.fMul, OP.fAdd, OP.lSet, 8);
   p(OP.lGet, 1, OP.lGet, 2, OP.fGe, OP.lSet, 9);
   p(OP.else);
   // else if classId == 5 (assassin)
   p(OP.lGet, 0, ...ic(CLASS_ASSASSIN), OP.iEq, OP.if, VOID);
-  p(OP.lGet, 5, ...fc(0.35), OP.fLe, OP.if, VOID);
-  p(...fc(1.5), OP.lSet, 8, ...ic(1), OP.lSet, 9);
+  p(OP.lGet, 5, ...fc(0.3), OP.fLe, OP.if, VOID);
+  p(...fc(1.35), OP.lSet, 8, ...ic(1), OP.lSet, 9);
   p(OP.else);
-  p(...fc(1.0), OP.lGet, 7, ...fc(0.2), OP.fMul, OP.fAdd, OP.lSet, 8, ...ic(0), OP.lSet, 9);
+  p(...fc(1.0), OP.lGet, 7, ...fc(0.18), OP.fMul, OP.fAdd, OP.lSet, 8, ...ic(0), OP.lSet, 9);
   p(OP.end);
   p(OP.else);
   // berserker (6)
   p(...fc(1.0), OP.lGet, 4, OP.fSub, ...fc(0.0), OP.fMax, OP.lSet, 10);
-  p(...fc(1.0), OP.lGet, 10, ...fc(0.45), OP.fMul, OP.fAdd, OP.lSet, 8);
+  p(...fc(1.0), OP.lGet, 10, ...fc(0.65), OP.fMul, OP.fAdd, OP.lSet, 8);
   p(OP.lGet, 10, ...fc(0.5), OP.fGe, OP.lSet, 9);
   p(OP.end, OP.end, OP.end, OP.end, OP.end, OP.end);
 
@@ -371,29 +372,29 @@ export function computeClassDamageMultFallback(
     mult = 1 + ratio * 0.3;
     special = stacks >= maxStacks ? 1 : 0;
   } else if (classId === CLASS_ARCHER) {
-    const rangeBonus = dist > 7 ? Math.min(0.35, (dist - 7) * 0.05) : 0;
-    mult = 1 + rangeBonus + ratio * 0.25;
+    const rangeBonus = dist > 7 ? Math.min(0.25, (dist - 7) * 0.04) : 0;
+    mult = 1 + rangeBonus + ratio * 0.22;
     special = stacks >= maxStacks ? 1 : 0;
   } else if (classId === CLASS_LANCER) {
-    mult = 1 + ratio * 0.32 + (isMoving ? 0.06 : 0);
+    mult = 1 + ratio * 0.28 + (isMoving ? 0.06 : 0);
     special = stacks >= 5 ? 1 : 0;
   } else if (classId === CLASS_RIDER) {
-    mult = 1 + ratio * 0.3;
+    mult = 1 + ratio * 0.28 + (isMoving ? 0.08 : 0);
     special = stacks >= maxStacks ? 1 : 0;
   } else if (classId === CLASS_CASTER) {
-    mult = 1 + ratio * 0.35;
+    mult = 1 + ratio * 0.3;
     special = stacks >= maxStacks ? 1 : 0;
   } else if (classId === CLASS_ASSASSIN) {
-    if (targetHpRatio <= 0.35) {
-      mult = 1.5;
+    if (targetHpRatio <= 0.3) {
+      mult = 1.35;
       special = 1;
     } else {
-      mult = 1 + ratio * 0.2;
+      mult = 1 + ratio * 0.18;
       special = 0;
     }
   } else {
     const missingHp = Math.max(0, 1 - playerHpRatio);
-    mult = 1 + missingHp * 0.45;
+    mult = 1 + missingHp * 0.65;
     special = missingHp >= 0.5 ? 1 : 0;
   }
   v.cScratchF[0] = mult;
