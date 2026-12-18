@@ -140,15 +140,16 @@ export function getWaveDifficultyProfile(wave: number): WaveDifficultyProfile {
   wasmKernels.generateWaveRoster(w);
   const meta = wasmKernels.wgWaveMeta;
   const mult = wasmKernels.wgWaveMult;
-  // Wave 1 base stats doubled (2x), +20% harder per wave, +100% after waves 9, 19, 29, etc.
-  const waveScale = 2 * Math.pow(1.2, w - 1) * Math.pow(2, Math.floor(w / 10));
+  const hpScale = 1.25 * Math.pow(1.13, w - 1);
+  const dmgScale = 1.15 * Math.pow(1.08, w - 1);
+  const poiseScale = 1 + (w - 1) * 0.12;
   return {
     wave: meta[0],
     tierLabel: WAVE_TIER_LABELS[meta[5]] ?? 'Outbreak Patrol',
-    hpMult: mult[0] * waveScale,
-    damageMult: mult[1] * waveScale,
+    hpMult: mult[0] * hpScale,
+    damageMult: mult[1] * dmgScale,
     speedMult: mult[2],
-    poiseMult: mult[3] * waveScale,
+    poiseMult: mult[3] * poiseScale,
     hasEliteAbilities: meta[4] !== 0,
     isBossWave: meta[3] !== 0,
   };
@@ -244,20 +245,21 @@ export function claimWaveRewardOnce(
   claimedKeys.add(key);
 
   const profile = getWaveDifficultyProfile(waveNumber);
-  // 40% reduction on wave shard rewards
+  // Full 1.0x shard rewards on Waves 1-10; taper to 0.8x after Wave 10
+  const shardRewardMult = waveNumber > 10 ? 0.8 : 1.0;
   const baseApo = 1 + Math.floor(waveNumber * 0.45) + (profile.isBossWave ? 2 : 0);
-  const apoShards = Math.max(1, Math.round(baseApo * 0.6));
+  const apoShards = Math.max(1, Math.round(baseApo * shardRewardMult));
   const baseRadiant =
     waveNumber >= 16
       ? 1 + Math.floor((waveNumber - 14) / 3) + (profile.isBossWave ? 1 : 0)
       : waveNumber >= 7 && (profile.isBossWave || waveNumber >= 11)
       ? 1
       : 0;
-  const radiantShards = baseRadiant > 0 ? Math.max(1, Math.round(baseRadiant * 0.6)) : 0;
+  const radiantShards = baseRadiant > 0 ? Math.max(1, Math.round(baseRadiant * shardRewardMult)) : 0;
   const bonusExp = Math.round((35 + waveNumber * 18 + (profile.isBossWave ? 65 : 0)) * 0.8);
   const reforgeCores = waveNumber >= 3 ? (waveNumber % 2 === 0 ? 2 : 1) : 1;
   const baseAwakening = profile.isBossWave ? 2 : waveNumber >= 6 ? 1 : 0;
-  const awakeningShards = baseAwakening > 0 ? Math.max(1, Math.round(baseAwakening * 0.6)) : 0;
+  const awakeningShards = baseAwakening > 0 ? Math.max(1, Math.round(baseAwakening * shardRewardMult)) : 0;
 
   return {
     wave: waveNumber,

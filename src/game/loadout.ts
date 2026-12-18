@@ -73,18 +73,18 @@ export const CLASSES: Record<ServantClass, ClassDef> = {
   },
   rider: {
     id: 'rider', name: 'Rider', role: 'Mobile Charger',
-    description: 'Fastest on the streets with sweeping cavalry cuts and whirlwind spin.',
+    description: 'Fastest on the streets with sweeping cavalry cuts, lifesteal skill, and free charged bursts.',
     weaponName: 'Cavalry Cutlass',
-    playstyle: 'Wide-arc sweeping slashes finishing in a full 360° tornado spin.',
-    traits: ['+25% move speed', '-35% dash cooldown', 'Longer dash invulnerability'],
+    playstyle: 'Normal hits recover +10 Stamina (-80% DMG). Skill heals 25% Max HP on hit; Burst grants 5s free Charged Attacks; Overdrive has unlimited Bloodpact.',
+    traits: ['+25% move speed, -35% dash CD', 'Skill: 25% Max HP lifesteal on hit', 'Burst: 5s free Charged Attacks'],
     mods: M({ speed: 1.25, dashCooldown: 0.65, damage: 0.95 }), dashInvulnBonus: 0.18,
   },
   caster: {
     id: 'caster', name: 'Caster', role: 'Elemental Mage',
     description: 'Summons auto-targeting elemental orbs and massive AoE novas.',
     weaponName: 'Crystal Gem Staff',
-    playstyle: 'Launches glowing elemental projectile orbs that auto-target random enemies and detonate on impact.',
-    traits: ['Orbs auto-target random enemies', '+60% elemental potency', '-50% base power, -20% HP'],
+    playstyle: 'Orbs auto-target enemies 1s after release (5s lifetime >5m away, no despawn/CD near Caster). Overdrive doubles normal attack stamina cost.',
+    traits: ['Orbs auto-target 1s after release', '+60% elemental potency, -50% base ATK', 'Overdrive: 2x normal attack stamina cost'],
     mods: M({ hp: 0.8, range: 1.25, damage: 0.45 }), elementPotency: 1.6,
   },
   assassin: {

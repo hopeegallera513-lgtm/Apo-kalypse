@@ -714,6 +714,28 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
 
 export const SKILL_NODE_DUST_COST = 100;
 
+export function getSkillNodeDustCost(skillId: string): number {
+  const node = SKILL_TREE_NODES.find((n) => n.id === skillId);
+  if (!node) return SKILL_NODE_DUST_COST;
+  if (node.tier === 1) return 40;
+  if (node.tier === 2) return 60;
+  return SKILL_NODE_DUST_COST;
+}
+
+export function getSkillNodeMaxLevel(skillId: string): number {
+  const node = SKILL_TREE_NODES.find((n) => n.id === skillId);
+  return node && node.tier >= 2 ? 3 : 1;
+}
+
+export function getSkillNodeLevel(rpg: RpgState, skillId: string): number {
+  const unlocked = rpg.unlockedSkills ?? [];
+  let level = 0;
+  for (let i = 0; i < unlocked.length; i++) {
+    if (unlocked[i] === skillId) level++;
+  }
+  return level;
+}
+
 export function getAvailableSkillPoints(rpg: RpgState): number {
   const unlockedCount = rpg.unlockedSkills?.length ?? 0;
   const totalEarned = Math.max(1, rpg.charLevel + Math.floor(rpg.masteryRank / 2));
@@ -730,21 +752,21 @@ export function hasSkillBranchPrereq(rpg: RpgState, skillId: string): boolean {
 }
 
 export function canUnlockSkill(rpg: RpgState, skillId: string): boolean {
-  const unlocked = rpg.unlockedSkills ?? [];
-  if (unlocked.includes(skillId)) return false;
+  if (getSkillNodeLevel(rpg, skillId) >= getSkillNodeMaxLevel(skillId)) return false;
   if (getAvailableSkillPoints(rpg) <= 0) return false;
-  if (rpg.materials.aetherDust < SKILL_NODE_DUST_COST) return false;
+  if (rpg.materials.aetherDust < getSkillNodeDustCost(skillId)) return false;
   return hasSkillBranchPrereq(rpg, skillId);
 }
 
 export function unlockSkillNode(rpg: RpgState, skillId: string): RpgState | null {
   if (!canUnlockSkill(rpg, skillId)) return null;
   const unlocked = rpg.unlockedSkills ?? [];
+  const dustCost = getSkillNodeDustCost(skillId);
   return {
     ...rpg,
     materials: {
       ...rpg.materials,
-      aetherDust: rpg.materials.aetherDust - SKILL_NODE_DUST_COST,
+      aetherDust: rpg.materials.aetherDust - dustCost,
     },
     unlockedSkills: [...unlocked, skillId],
     updatedAtMs: Date.now(),
