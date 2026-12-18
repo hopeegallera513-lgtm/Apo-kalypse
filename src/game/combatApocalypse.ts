@@ -13,6 +13,7 @@ import {
   makeWorldAlignedBoxGeo,
   WorldChunkManager,
 } from './worldChunks';
+import { FixedPointLightPool } from './pointLightPool';
 
 export interface CombatApocalypseParams {
   chunkMgr: WorldChunkManager;
@@ -30,6 +31,7 @@ export interface CombatApocalypseController {
     dynamicObjects: Set<THREE.Object3D>
   ) => ((elapsed: number, dt: number) => void) | undefined;
   updateShared: (elapsed: number) => void;
+  submitFireLights: (pool: FixedPointLightPool) => void;
 }
 
 interface FireLightEntry {
@@ -141,7 +143,16 @@ export function registerCombatZoneApocalypse(
   const deadTrunkBuckets = new ChunkBucketMap<THREE.Matrix4>();
   const deadBranchBuckets = new ChunkBucketMap<THREE.Matrix4>();
   const wallButtressBuckets = new ChunkBucketMap<{ bx: number; bz: number; alongX: boolean }>();
-  const fireLightBuckets = new ChunkBucketMap<FireLightEntry>();
+  const fireLightList: FireLightEntry[] = [];
+  const sharedGeos = new Map<string, THREE.BufferGeometry>();
+  const getSharedGeo = (key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry => {
+    let geo = sharedGeos.get(key);
+    if (!geo) {
+      geo = globalRegistry.trackGeo(make());
+      sharedGeos.set(key, geo);
+    }
+    return geo;
+  };
 
   const queueFire = (x: number, y: number, z: number, scaleXZ = 1.6, scaleY = 2.6, withSmoke = true) => {
     for (let k = 0; k < 2; k++) {
@@ -987,19 +998,19 @@ export function registerCombatZoneApocalypse(
     [86.0, 4.2, 214.0, 0xff5e1c, 2.8],
   ];
   fireLightSpecs.forEach(([lx, ly, lz, hex, intensity], idx) => {
-    fireLightBuckets.push(lx, lz, { x: lx, y: ly, z: lz, hex, intensity, phase: idx * 1.93 });
+    fireLightList.push({ x: lx, y: ly, z: lz, hex, intensity, phase: idx * 1.93 });
   });
 
   const flushChunkInst = (
     chunkGroup: THREE.Group,
-    chunkRegistry: ResourceRegistry,
+    geoKey: string,
     makeGeo: () => THREE.BufferGeometry,
     mat: THREE.Material,
     mats: readonly THREE.Matrix4[] | undefined,
     opts?: { castShadow?: boolean; receiveShadow?: boolean; renderOrder?: number; name?: string }
   ): void => {
     if (!mats || mats.length === 0) return;
-    const geo = chunkRegistry.trackGeo(makeGeo());
+    const geo = getSharedGeo(geoKey, makeGeo);
     const inst = new THREE.InstancedMesh(geo, mat, mats.length);
     inst.castShadow = opts?.castShadow ?? false;
     inst.receiveShadow = opts?.receiveShadow ?? true;
@@ -1132,69 +1143,69 @@ export function registerCombatZoneApocalypse(
         }
       }
 
-      // 3. Per-chunk Instanced Meshes (only allocating buffers for non-empty chunk buckets)
+      // 3. Per-chunk Instanced Meshes reusing cached global geometries (zero per-chunk VBO churn)
       flushChunkInst(
         chunkGroup,
-        chunkRegistry,
-        () => colorizeGeometry(new THREE.DodecahedronGeometry(0.65, 0), 0x4b4e54, 0.055, chunkRegistry),
+        'rubbleDark',
+        () => colorizeGeometry(new THREE.DodecahedronGeometry(0.65, 0), 0x4b4e54, 0.055, globalRegistry),
         palette.stone,
         rubbleDarkBuckets.getByCoords(cx, cz),
         { castShadow: true }
       );
       flushChunkInst(
         chunkGroup,
-        chunkRegistry,
-        () => colorizeGeometry(new THREE.BoxGeometry(0.72, 0.38, 0.48), 0x7b4535, 0.05, chunkRegistry),
+        'rubbleBrick',
+        () => colorizeGeometry(new THREE.BoxGeometry(0.72, 0.38, 0.48), 0x7b4535, 0.05, globalRegistry),
         palette.roof,
         rubbleBrickBuckets.getByCoords(cx, cz),
         { castShadow: true }
       );
       flushChunkInst(
         chunkGroup,
-        chunkRegistry,
-        () => colorizeGeometry(new THREE.CylinderGeometry(0.035, 0.04, 1.9, 4), 0x5c3728, 0.03, chunkRegistry),
+        'rebar',
+        () => colorizeGeometry(new THREE.CylinderGeometry(0.035, 0.04, 1.9, 4), 0x5c3728, 0.03, globalRegistry),
         palette.metal,
         rebarBuckets.getByCoords(cx, cz)
       );
       flushChunkInst(
         chunkGroup,
-        chunkRegistry,
-        () => colorizeGeometry(new THREE.BoxGeometry(2.1, 0.09, 0.34), 0x3b281c, 0.04, chunkRegistry),
+        'plank',
+        () => colorizeGeometry(new THREE.BoxGeometry(2.1, 0.09, 0.34), 0x3b281c, 0.04, globalRegistry),
         palette.wood,
         plankBuckets.getByCoords(cx, cz)
       );
       flushChunkInst(
         chunkGroup,
-        chunkRegistry,
-        () => colorizeGeometry(new THREE.CylinderGeometry(0.38, 0.4, 1.08, 7), 0x6b3a2b, 0.045, chunkRegistry),
+        'barrel',
+        () => colorizeGeometry(new THREE.CylinderGeometry(0.38, 0.4, 1.08, 7), 0x6b3a2b, 0.045, globalRegistry),
         palette.metal,
         barrelBuckets.getByCoords(cx, cz),
         { castShadow: true }
       );
       flushChunkInst(
         chunkGroup,
-        chunkRegistry,
-        () => colorizeGeometry(new THREE.BoxGeometry(2.35, 1.05, 0.72), 0x676b70, 0.035, chunkRegistry),
+        'barrier',
+        () => colorizeGeometry(new THREE.BoxGeometry(2.35, 1.05, 0.72), 0x676b70, 0.035, globalRegistry),
         palette.stone,
         barrierBuckets.getByCoords(cx, cz),
         { castShadow: true }
       );
       flushChunkInst(
         chunkGroup,
-        chunkRegistry,
-        () => colorizeGeometry(new THREE.BoxGeometry(2.38, 0.18, 0.76), 0xd49626, 0.02, chunkRegistry),
+        'barrierStripe',
+        () => colorizeGeometry(new THREE.BoxGeometry(2.38, 0.18, 0.76), 0xd49626, 0.02, globalRegistry),
         hazardMat,
         barrierStripeBuckets.getByCoords(cx, cz)
       );
       flushChunkInst(
         chunkGroup,
-        chunkRegistry,
+        'sandbag',
         () =>
           colorizeGeometry(
             new THREE.CapsuleGeometry(0.24, 0.56, 2, 5).rotateZ(Math.PI / 2),
             0x7c7056,
             0.04,
-            chunkRegistry
+            globalRegistry
           ),
         palette.cloth,
         sandbagBuckets.getByCoords(cx, cz),
@@ -1202,63 +1213,63 @@ export function registerCombatZoneApocalypse(
       );
       flushChunkInst(
         chunkGroup,
-        chunkRegistry,
-        () => colorizeGeometry(new THREE.ConeGeometry(0.28, 2.25, 5), 0xd2c4ab, 0.05, chunkRegistry),
+        'boneSpike',
+        () => colorizeGeometry(new THREE.ConeGeometry(0.28, 2.25, 5), 0xd2c4ab, 0.05, globalRegistry),
         palette.zombieBone,
         boneSpikeBuckets.getByCoords(cx, cz),
         { castShadow: true }
       );
       flushChunkInst(
         chunkGroup,
-        chunkRegistry,
-        () => colorizeGeometry(new THREE.DodecahedronGeometry(0.88, 0), 0x451a2e, 0.05, chunkRegistry),
+        'bioPod',
+        () => colorizeGeometry(new THREE.DodecahedronGeometry(0.88, 0), 0x451a2e, 0.05, globalRegistry),
         bioFleshMat,
         bioPodBuckets.getByCoords(cx, cz),
         { castShadow: true }
       );
       flushChunkInst(
         chunkGroup,
-        chunkRegistry,
-        () => colorizeGeometry(new THREE.SphereGeometry(0.46, 6, 4), 0xc73659, 0.04, chunkRegistry),
+        'eggSac',
+        () => colorizeGeometry(new THREE.SphereGeometry(0.46, 6, 4), 0xc73659, 0.04, globalRegistry),
         eggGlowMat,
         eggSacBuckets.getByCoords(cx, cz),
         { castShadow: false }
       );
       flushChunkInst(
         chunkGroup,
-        chunkRegistry,
-        () => colorizeGeometry(new THREE.CircleGeometry(1.0, 12), 0x1a1719, 0.03, chunkRegistry),
+        'scorch',
+        () => colorizeGeometry(new THREE.CircleGeometry(1.0, 12), 0x1a1719, 0.03, globalRegistry),
         scorchDecalMat,
         scorchBuckets.getByCoords(cx, cz),
         { castShadow: false, receiveShadow: true }
       );
       flushChunkInst(
         chunkGroup,
-        chunkRegistry,
-        () => colorizeGeometry(new THREE.RingGeometry(0.72, 1.08, 12), 0x474548, 0.04, chunkRegistry),
+        'craterRim',
+        () => colorizeGeometry(new THREE.RingGeometry(0.72, 1.08, 12), 0x474548, 0.04, globalRegistry),
         scorchDecalMat,
         craterRimBuckets.getByCoords(cx, cz),
         { castShadow: false, receiveShadow: true }
       );
       flushChunkInst(
         chunkGroup,
-        chunkRegistry,
-        () => colorizeGeometry(new THREE.CylinderGeometry(0.16, 0.42, 3.8, 5), 0x2a221f, 0.04, chunkRegistry),
+        'deadTrunk',
+        () => colorizeGeometry(new THREE.CylinderGeometry(0.16, 0.42, 3.8, 5), 0x2a221f, 0.04, globalRegistry),
         palette.wood,
         deadTrunkBuckets.getByCoords(cx, cz),
         { castShadow: true }
       );
       flushChunkInst(
         chunkGroup,
-        chunkRegistry,
-        () => colorizeGeometry(new THREE.CylinderGeometry(0.05, 0.14, 2.1, 4), 0x261f1c, 0.04, chunkRegistry),
+        'deadBranch',
+        () => colorizeGeometry(new THREE.CylinderGeometry(0.05, 0.14, 2.1, 4), 0x261f1c, 0.04, globalRegistry),
         palette.wood,
         deadBranchBuckets.getByCoords(cx, cz),
         { castShadow: true }
       );
       flushChunkInst(
         chunkGroup,
-        chunkRegistry,
+        'corruptionPlane',
         () => new THREE.PlaneGeometry(2.0, 2.0),
         corruptionShaderMat,
         corruptionBuckets.getByCoords(cx, cz),
@@ -1266,7 +1277,7 @@ export function registerCombatZoneApocalypse(
       );
       flushChunkInst(
         chunkGroup,
-        chunkRegistry,
+        'firePlane',
         () => new THREE.PlaneGeometry(1.0, 1.0),
         fireShaderMat,
         fireBuckets.getByCoords(cx, cz),
@@ -1274,36 +1285,14 @@ export function registerCombatZoneApocalypse(
       );
       flushChunkInst(
         chunkGroup,
-        chunkRegistry,
+        'smokePlane',
         () => new THREE.PlaneGeometry(1.0, 1.0),
         smokeShaderMat,
         smokeBuckets.getByCoords(cx, cz),
         { castShadow: false, receiveShadow: false, renderOrder: 4, name: 'combat_apoc_smoke' }
       );
 
-      // 4. Chunk-local flickering firelight PointLights
-      const lightSpecs = fireLightBuckets.getByCoords(cx, cz);
-      if (lightSpecs && lightSpecs.length > 0) {
-        const localLights: Array<{ light: THREE.PointLight; baseIntensity: number; phase: number }> = [];
-        for (let i = 0; i < lightSpecs.length; i++) {
-          const spec = lightSpecs[i];
-          const fl = new THREE.PointLight(spec.hex, spec.intensity, 26, 1.65);
-          fl.position.set(spec.x, spec.y, spec.z);
-          chunkGroup.add(fl);
-          dynamicObjects.add(fl);
-          localLights.push({ light: fl, baseIntensity: spec.intensity, phase: spec.phase });
-        }
-        return (elapsed: number) => {
-          for (let i = 0; i < localLights.length; i++) {
-            const entry = localLights[i];
-            const flick =
-              1.0 +
-              Math.sin(elapsed * 7.8 + entry.phase) * 0.14 +
-              Math.cos(elapsed * 13.4 + entry.phase * 1.7) * 0.08;
-            entry.light.intensity = entry.baseIntensity * flick;
-          }
-        };
-      }
+      void dynamicObjects;
       return undefined;
     },
 
@@ -1311,6 +1300,13 @@ export function registerCombatZoneApocalypse(
       fireShaderMat.uniforms.uTime.value = elapsed;
       smokeShaderMat.uniforms.uTime.value = elapsed;
       corruptionShaderMat.uniforms.uTime.value = elapsed;
+    },
+
+    submitFireLights(pool: FixedPointLightPool) {
+      for (let i = 0; i < fireLightList.length; i++) {
+        const spec = fireLightList[i];
+        pool.submit(spec.x, spec.y, spec.z, spec.hex, spec.intensity, 26, 1.65, 2, spec.phase);
+      }
     },
   };
 }

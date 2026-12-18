@@ -237,7 +237,7 @@ export const DEFAULT_PROFILING_BUDGET: ProfilingBudget = {
 /** Example minimal adapter for a Unity-like host.
  *  The host game should instantiate FreezeProfiler with its own adapter. */
 export class UnityAdapter implements FreezeProfilerAdapter {
-	private readonly _lastFrameTime = performance.now();
+	private _lastFrameTime = performance.now();
 
 	getFrameDeltaMs(): number {
 		const now = performance.now();

@@ -71,6 +71,8 @@ export interface ChunkStreamingOptions {
   budgetMs?: number;
   maxChunks?: number;
   maxFeatures?: number;
+  maxUnloadChunks?: number;
+  maxUnloadFeatures?: number;
 }
 
 /**
@@ -277,6 +279,8 @@ export class WorldChunkManager {
 
   private pendingChunkCount = 0;
   private pendingFeatureCount = 0;
+  private pendingUnloadChunkCount = 0;
+  private pendingUnloadFeatureCount = 0;
   private lastFocusX = 0;
   private lastFocusZ = 0;
   private lastAspect = 16 / 9;
@@ -348,7 +352,12 @@ export class WorldChunkManager {
   }
 
   public hasPendingBuilds(): boolean {
-    return this.pendingChunkCount > 0 || this.pendingFeatureCount > 0;
+    return (
+      this.pendingChunkCount > 0 ||
+      this.pendingFeatureCount > 0 ||
+      this.pendingUnloadChunkCount > 0 ||
+      this.pendingUnloadFeatureCount > 0
+    );
   }
 
   public setActiveZone(zone: PlayZone, focusX: number, focusZ: number, aspect: number): void {
@@ -378,6 +387,8 @@ export class WorldChunkManager {
     this.activeLods.length = 0;
     this.pendingChunkCount = 0;
     this.pendingFeatureCount = 0;
+    this.pendingUnloadChunkCount = 0;
+    this.pendingUnloadFeatureCount = 0;
   }
 
   private disposeFeature(feat: WorldSpatialFeature): void {
@@ -406,6 +417,8 @@ export class WorldChunkManager {
     const budgetMs = options?.budgetMs ?? 2.5;
     const maxChunks = options?.maxChunks ?? 1;
     const maxFeatures = options?.maxFeatures ?? 1;
+    const maxUnloadChunks = options?.maxUnloadChunks ?? 2;
+    const maxUnloadFeatures = options?.maxUnloadFeatures ?? 1;
 
     // Slight lookahead on builds so chunks stream cleanly before reaching the edge,
     // plus a generous unload hysteresis margin so local combat circling never thrashes chunks.
@@ -481,8 +494,9 @@ export class WorldChunkManager {
       toUnload.push(k);
     });
 
-    let changed = toUnload.length > 0;
-    for (let i = 0; i < toUnload.length; i++) {
+    const chunkUnloadLimit = immediate ? toUnload.length : Math.min(toUnload.length, maxUnloadChunks);
+    let changed = chunkUnloadLimit > 0;
+    for (let i = 0; i < chunkUnloadLimit; i++) {
       const k = toUnload[i];
       const chunk = this.activeChunks.get(k);
       if (chunk) {
@@ -492,6 +506,7 @@ export class WorldChunkManager {
       }
       this.activeChunkKeys.delete(k);
     }
+    this.pendingUnloadChunkCount = Math.max(0, toUnload.length - chunkUnloadLimit);
 
     // 2. Dispose multi-chunk spatial features only once outside the wider hysteresis band
     const zoneFeatures = this.featuresByZone[this.activeZone];
@@ -531,14 +546,16 @@ export class WorldChunkManager {
       }
     });
 
-    if (toDisposeFeat.length > 0) {
+    const featUnloadLimit = immediate ? toDisposeFeat.length : Math.min(toDisposeFeat.length, maxUnloadFeatures);
+    if (featUnloadLimit > 0) {
       changed = true;
-      for (let i = 0; i < toDisposeFeat.length; i++) {
+      for (let i = 0; i < featUnloadLimit; i++) {
         const feat = toDisposeFeat[i];
         this.disposeFeature(feat);
         this.activeFeatures.delete(feat);
       }
     }
+    this.pendingUnloadFeatureCount = Math.max(0, toDisposeFeat.length - featUnloadLimit);
 
     // Collect pending features before budgeted build loop
     const toBuildFeatures = this.toBuildFeaturesScratch;

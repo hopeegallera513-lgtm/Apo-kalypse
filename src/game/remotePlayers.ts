@@ -10,12 +10,13 @@ import { getGroundElevation, PlayZone, RENDER_LAYERS } from './constants';
 import { QualityTier, setHierarchyLayer } from './layerBloomPass';
 import { ELEMENTS, ElementType, ServantClass } from './loadout';
 import { MaterialPalette, ResourceRegistry } from './materials';
+import { FixedPointLightPool } from './pointLightPool';
 import { EMOTE_LABELS, EmoteId, RemotePlayerState } from '../multiplayer/protocol';
 
 interface RemoteAvatar {
   uid: string;
   group: THREE.Group;
-  charLight: THREE.PointLight;
+  lightHex: number;
   trimMat: THREE.MeshStandardMaterial;
   bodyMat: THREE.MeshStandardMaterial;
   textureKey: string;
@@ -329,10 +330,24 @@ export class RemotePlayerManager {
     }
   }
 
+  public submitGlowLights(pool: FixedPointLightPool): void {
+    for (const av of this.avatars.values()) {
+      if (!av.glowEnabled) continue;
+      pool.submit(
+        av.group.position.x,
+        av.group.position.y + 1.45,
+        av.group.position.z + 0.15,
+        av.lightHex,
+        24,
+        12,
+        2.0,
+        1
+      );
+    }
+  }
+
   private applyAvatarGlow(av: RemoteAvatar, enabled: boolean): void {
     av.glowEnabled = enabled;
-    av.charLight.visible = enabled;
-    av.charLight.intensity = enabled ? 24 : 0;
     av.trimMat.emissiveIntensity = enabled ? 2.4 : 0;
   }
 
@@ -398,21 +413,13 @@ export class RemotePlayerManager {
     labelSprite.renderOrder = 20;
     group.add(labelSprite);
 
-    // Dedicated real PointLight on remote player casting elemental light onto scene
-    const charLight = new THREE.PointLight(elemHex, glowEnabled ? 24 : 0, 12, 2.0);
-    charLight.position.set(0, 1.45, 0.15);
-    charLight.castShadow = false;
-    charLight.visible = glowEnabled;
-    setHierarchyLayer(charLight, RENDER_LAYERS.CHARACTERS);
-    group.add(charLight);
-
     const animator = new CharacterRigAnimator(rig);
     animator.setSecondaryBonesEnabled(this.qualityTier !== 'low');
 
     const avatar: RemoteAvatar = {
       uid: p.uid,
       group,
-      charLight,
+      lightHex: elemHex,
       trimMat,
       bodyMat: built.bodyMat,
       textureKey: built.textureKey,
@@ -518,7 +525,6 @@ export class RemotePlayerManager {
     const av = this.avatars.get(uid);
     if (!av) return;
     this.root.remove(av.group);
-    av.charLight.dispose();
     av.localRegistry.disposeAll();
     this.avatars.delete(uid);
     this.rebuildHitboxList();

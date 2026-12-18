@@ -42,6 +42,7 @@ import {
   makeWorldAlignedBoxGeo,
   WorldChunkManager,
 } from './worldChunks';
+import { FixedPointLightPool, WORLD_POINT_LIGHT_SLOTS } from './pointLightPool';
 
 export function createPortalSpiralRibbonGeo(
   radius = 2.6,
@@ -117,7 +118,7 @@ export interface WorldBuildResult {
   setReturnPortalActive: (active: boolean) => void;
   setBeaconPositions: (bountyPos: [number, number] | null, eventPos: [number, number] | null) => void;
   setPixelRatio: (dpr: number) => void;
-  updateWorld: (elapsed: number, dt?: number) => void;
+  updateWorld: (elapsed: number, dt?: number, focusX?: number, focusZ?: number) => void;
   dispose: () => void;
 }
 
@@ -209,7 +210,6 @@ interface ActiveFountainRefs {
   root: THREE.Group;
   fCentralJet: THREE.Mesh;
   fCentralCrown: THREE.Mesh;
-  fountainGlowLight: THREE.PointLight;
   rippleDiscs: THREE.Mesh[];
   fountainShardsInst: THREE.InstancedMesh;
   milestoneRing: THREE.Mesh;
@@ -220,7 +220,8 @@ interface ActiveFountainRefs {
 export function buildKidapawanWorld(
   scene: THREE.Scene,
   palette: MaterialPalette,
-  registry: ResourceRegistry
+  registry: ResourceRegistry,
+  options?: { deferInitialZone?: boolean }
 ): WorldBuildResult {
   const lobbyColliders: OrientedCollider[] = [];
   const combatColliders: OrientedCollider[] = [];
@@ -236,6 +237,10 @@ export function buildKidapawanWorld(
   worldGroup.add(combatGroup);
   worldGroup.add(pvpArenaGroup);
   scene.add(worldGroup);
+
+  // Permanent scene-root PointLight pool keeps NUM_POINT_LIGHTS invariant across zones & chunk borders
+  const worldLightPool = new FixedPointLightPool(scene, WORLD_POINT_LIGHT_SLOTS);
+  let fountainGlowIntensity = 1.15;
 
   const chunkMgr = new WorldChunkManager(
     {
@@ -498,17 +503,28 @@ export function buildKidapawanWorld(
     return m;
   };
 
-  // Helper to flush chunk-bucketed InstancedMesh
+  // Shared cache for repeated static chunk prop geometries (built once, owned by global registry)
+  const sharedChunkGeos = new Map<string, THREE.BufferGeometry>();
+  const getSharedChunkGeo = (key: string, makeGeo: () => THREE.BufferGeometry): THREE.BufferGeometry => {
+    let geo = sharedChunkGeos.get(key);
+    if (!geo) {
+      geo = registry.trackGeo(makeGeo());
+      sharedChunkGeos.set(key, geo);
+    }
+    return geo;
+  };
+
+  // Helper to flush chunk-bucketed InstancedMesh using cached global prop geometry
   const flushInst = (
     parent: THREE.Group,
-    reg: ResourceRegistry,
+    geoKey: string,
     makeGeo: () => THREE.BufferGeometry,
     mat: THREE.Material,
     mats: readonly THREE.Matrix4[] | undefined,
     opts?: { castShadow?: boolean; receiveShadow?: boolean; name?: string; layer?: number }
   ): THREE.InstancedMesh | null => {
     if (!mats || mats.length === 0) return null;
-    const geo = reg.trackGeo(makeGeo());
+    const geo = getSharedChunkGeo(geoKey, makeGeo);
     const inst = new THREE.InstancedMesh(geo, mat, mats.length);
     inst.castShadow = opts?.castShadow ?? false;
     inst.receiveShadow = opts?.receiveShadow ?? true;
@@ -1597,10 +1613,6 @@ export function buildKidapawanWorld(
       fWaterSurface.renderOrder = 2;
       fountainGroup.add(fWaterSurface);
 
-      const fountainGlowLight = new THREE.PointLight(0xfff4d6, 1.15, 22, 1.6);
-      fountainGlowLight.position.set(0, 4.4, 0);
-      fountainGroup.add(fountainGlowLight);
-
       const ring1Profile = [
         new THREE.Vector2(5.1, 0.68),
         new THREE.Vector2(5.58, 0.68),
@@ -1848,7 +1860,6 @@ export function buildKidapawanWorld(
         root: featureRoot,
         fCentralJet,
         fCentralCrown,
-        fountainGlowLight,
         rippleDiscs,
         fountainShardsInst,
         milestoneRing,
@@ -1881,7 +1892,7 @@ export function buildKidapawanWorld(
           (1 + fountainTier * 0.14) * (0.98 + pressureWave * 0.02),
           1 + fountainTier * 0.05
         );
-        fountainGlowLight.intensity = 1.08 + Math.sin(elapsed * 3.1) * 0.09;
+        fountainGlowIntensity = 1.08 + Math.sin(elapsed * 3.1) * 0.09;
 
         const activeShards = fountainTier * 4;
         wasmKernels.stepFountainShards(maxShardCrystals, activeShards, elapsed, fountainTier);
@@ -3371,30 +3382,20 @@ export function buildKidapawanWorld(
     combatColliders,
   });
 
-  // Bucketed PointLights (park & combat)
-  const parkLightBuckets = new ChunkBucketMap<[number, number, number]>();
-  (
-    [
-      [22, 5.2, 22],
-      [-22, 5.2, 22],
-      [22, 5.2, -22],
-      [-22, 5.2, -22],
-    ] as const
-  ).forEach(([lx, ly, lz]) => {
-    parkLightBuckets.push(lx, lz, [lx, ly, lz]);
-  });
+  // Pooled PointLight specs (routed through worldLightPool so NUM_POINT_LIGHTS never changes)
+  const parkLightSpecs: ReadonlyArray<readonly [number, number, number]> = [
+    [22, 5.2, 22],
+    [-22, 5.2, 22],
+    [22, 5.2, -22],
+    [-22, 5.2, -22],
+  ];
 
-  const combatLightBuckets = new ChunkBucketMap<[number, number, number, number]>();
-  (
-    [
-      [-68, 5.6, 0, 0xff9d54],
-      [76, 5.6, 36, 0xff7b36],
-      [0, 5.6, 68, 0xff8b42],
-      [0, 5.6, -66, 0xff7838],
-    ] as const
-  ).forEach(([lx, ly, lz, hex]) => {
-    combatLightBuckets.push(lx, lz, [lx, ly, lz, hex]);
-  });
+  const combatLightSpecs: ReadonlyArray<readonly [number, number, number, number]> = [
+    [-68, 5.6, 0, 0xff9d54],
+    [76, 5.6, 36, 0xff7b36],
+    [0, 5.6, 68, 0xff8b42],
+    [0, 5.6, -66, 0xff7838],
+  ];
 
   // Bucketed Ambient Points (park fireflies & combat ash via Rust/Wasm)
   const ffTmpCol = new THREE.Color();
@@ -3526,8 +3527,12 @@ export function buildKidapawanWorld(
     // Fence Piers, Caps, Finials & Pickets
     const piers = pierBoxBuckets.getByCoords(cx, cz);
     if (piers) {
-      const pierBaseGeo = createBeveledBox(0.82, 0.30, 0.82, 0.045, 1, 0xdfc9a6, 0.02, chunkRegistry);
-      const pierShaftGeo = createBeveledBox(0.62, 1.98, 0.62, 0.04, 1, 0xf2e2c8, 0.02, chunkRegistry);
+      const pierBaseGeo = getSharedChunkGeo('pierBase', () =>
+        createBeveledBox(0.82, 0.30, 0.82, 0.045, 1, 0xdfc9a6, 0.02, registry)
+      );
+      const pierShaftGeo = getSharedChunkGeo('pierShaft', () =>
+        createBeveledBox(0.62, 1.98, 0.62, 0.04, 1, 0xf2e2c8, 0.02, registry)
+      );
       for (let i = 0; i < piers.length; i++) {
         const p = piers[i];
         const baseMesh = new THREE.Mesh(pierBaseGeo, palette.stone);
@@ -3542,24 +3547,24 @@ export function buildKidapawanWorld(
     }
     flushInst(
       chunkGroup,
-      chunkRegistry,
-      () => colorizeGeometry(new THREE.CylinderGeometry(0.032, 0.036, 0.82, 4), 0x456f54, 0.02, chunkRegistry),
+      'parkPicket',
+      () => colorizeGeometry(new THREE.CylinderGeometry(0.032, 0.036, 0.82, 4), 0x456f54, 0.02, registry),
       palette.metal,
       picketBuckets.getByCoords(cx, cz),
       { castShadow: true }
     );
     flushInst(
       chunkGroup,
-      chunkRegistry,
-      () => colorizeGeometry(new THREE.ConeGeometry(0.54, 0.28, 4), 0xf7ecd8, 0.02, chunkRegistry),
+      'parkPierCap',
+      () => colorizeGeometry(new THREE.ConeGeometry(0.54, 0.28, 4), 0xf7ecd8, 0.02, registry),
       palette.stone,
       pierCapBuckets.getByCoords(cx, cz),
       { castShadow: true }
     );
     flushInst(
       chunkGroup,
-      chunkRegistry,
-      () => colorizeGeometry(new THREE.SphereGeometry(0.11, 6, 4), 0xd4a44a, 0.02, chunkRegistry),
+      'parkPierFinial',
+      () => colorizeGeometry(new THREE.SphereGeometry(0.11, 6, 4), 0xd4a44a, 0.02, registry),
       palette.metal,
       pierFinialBuckets.getByCoords(cx, cz)
     );
@@ -3567,16 +3572,16 @@ export function buildKidapawanWorld(
     // Park Lamps
     flushInst(
       chunkGroup,
-      chunkRegistry,
-      () => colorizeGeometry(new THREE.CylinderGeometry(0.11, 0.16, 4.8, 7), 0x4b745a, 0.02, chunkRegistry),
+      'lampPost',
+      () => colorizeGeometry(new THREE.CylinderGeometry(0.11, 0.16, 4.8, 7), 0x4b745a, 0.02, registry),
       palette.metal,
       parkLampBuckets.getByCoords(cx, cz),
       { castShadow: true, name: 'lamp_post' }
     );
     flushInst(
       chunkGroup,
-      chunkRegistry,
-      () => colorizeGeometry(new THREE.SphereGeometry(0.38, 8, 6), 0xfff3c4, 0.015, chunkRegistry),
+      'lampHead',
+      () => colorizeGeometry(new THREE.SphereGeometry(0.38, 8, 6), 0xfff3c4, 0.015, registry),
       palette.lanternGlow,
       parkLampHeadBuckets.getByCoords(cx, cz),
       { layer: RENDER_LAYERS.ATTACK_FX }
@@ -3585,55 +3590,46 @@ export function buildKidapawanWorld(
     // Park Acacias
     flushInst(
       chunkGroup,
-      chunkRegistry,
-      () => colorizeGeometry(new THREE.CylinderGeometry(0.36, 0.56, 3.8, 8), 0x8c5a3c, 0.03, chunkRegistry),
+      'parkAcaciaTrunk',
+      () => colorizeGeometry(new THREE.CylinderGeometry(0.36, 0.56, 3.8, 8), 0x8c5a3c, 0.03, registry),
       palette.wood,
       parkAcacia.trunks.getByCoords(cx, cz),
       { castShadow: true, name: 'tree_trunk' }
     );
     flushInst(
       chunkGroup,
-      chunkRegistry,
-      () => createLayeredCanopyGeometry(1.92, 0x6ac84a, 0x2c7834, 101, chunkRegistry),
+      'parkAcaciaBase',
+      () => createLayeredCanopyGeometry(1.92, 0x6ac84a, 0x2c7834, 101, registry),
       palette.foliage,
       parkAcacia.cBase.getByCoords(cx, cz),
       { castShadow: true, name: 'tree_foliage' }
     );
     flushInst(
       chunkGroup,
-      chunkRegistry,
-      () => createLayeredCanopyGeometry(1.58, 0x7fd456, 0x36883f, 102, chunkRegistry),
+      'parkAcaciaLeft',
+      () => createLayeredCanopyGeometry(1.58, 0x7fd456, 0x36883f, 102, registry),
       palette.foliage,
       parkAcacia.cLeft.getByCoords(cx, cz),
       { castShadow: true, name: 'tree_foliage' }
     );
     flushInst(
       chunkGroup,
-      chunkRegistry,
-      () => createLayeredCanopyGeometry(1.58, 0x7fd456, 0x36883f, 103, chunkRegistry),
+      'parkAcaciaRight',
+      () => createLayeredCanopyGeometry(1.58, 0x7fd456, 0x36883f, 103, registry),
       palette.foliage,
       parkAcacia.cRight.getByCoords(cx, cz),
       { castShadow: true, name: 'tree_foliage' }
     );
     flushInst(
       chunkGroup,
-      chunkRegistry,
-      () => createLayeredCanopyGeometry(1.38, 0x99e163, 0x4ca144, 104, chunkRegistry),
+      'parkAcaciaTop',
+      () => createLayeredCanopyGeometry(1.38, 0x99e163, 0x4ca144, 104, registry),
       palette.foliage,
       parkAcacia.cTop.getByCoords(cx, cz),
       { castShadow: true, name: 'tree_foliage' }
     );
 
-    // Plaza PointLights & Fireflies
-    const lights = parkLightBuckets.getByCoords(cx, cz);
-    if (lights) {
-      for (let i = 0; i < lights.length; i++) {
-        const [lx, ly, lz] = lights[i];
-        const pLight = new THREE.PointLight(0xffe9b5, 0.9, 20, 1.65);
-        pLight.position.set(lx, ly, lz);
-        chunkGroup.add(pLight);
-      }
-    }
+    // Plaza Fireflies (plaza PointLights are served via FixedPointLightPool)
     buildChunkPoints(parkFireflyBuckets.getByCoords(cx, cz), fireflyShaderMat, chunkGroup, chunkRegistry);
 
     plazaLandmarks.buildCell(cx, cz, chunkGroup, chunkRegistry);
@@ -3674,15 +3670,15 @@ export function buildKidapawanWorld(
     // Road Dashes & Crosswalks
     flushInst(
       chunkGroup,
-      chunkRegistry,
-      () => colorizeGeometry(new THREE.BoxGeometry(0.32, 0.04, 3.4), 0x8f9499, 0.02, chunkRegistry),
+      'roadDash',
+      () => colorizeGeometry(new THREE.BoxGeometry(0.32, 0.04, 3.4), 0x8f9499, 0.02, registry),
       palette.roadMarking,
       dashBuckets.getByCoords(cx, cz)
     );
     flushInst(
       chunkGroup,
-      chunkRegistry,
-      () => colorizeGeometry(new THREE.BoxGeometry(0.82, 0.04, 3.6), 0x91959a, 0.02, chunkRegistry),
+      'roadCrosswalk',
+      () => colorizeGeometry(new THREE.BoxGeometry(0.82, 0.04, 3.6), 0x91959a, 0.02, registry),
       palette.roadMarking,
       crosswalkBuckets.getByCoords(cx, cz)
     );
@@ -3694,20 +3690,20 @@ export function buildKidapawanWorld(
       const hedgeMats = tcList.map((e) => e.hedge);
       flushInst(
         chunkGroup,
-        chunkRegistry,
-        () => colorizeGeometry(new THREE.BoxGeometry(4.2, 0.44, 2.2), 0x6f685f, 0.035, chunkRegistry),
+        'tcCurb',
+        () => colorizeGeometry(new THREE.BoxGeometry(4.2, 0.44, 2.2), 0x6f685f, 0.035, registry),
         palette.stone,
         curbMats
       );
       flushInst(
         chunkGroup,
-        chunkRegistry,
+        'tcHedge',
         () =>
           colorizeGeometry(
             new THREE.CapsuleGeometry(0.62, 2.4, 3, 9).rotateZ(Math.PI / 2),
             0x3b4d2f,
             0.055,
-            chunkRegistry
+            registry
           ),
         palette.foliage,
         hedgeMats
@@ -3717,32 +3713,32 @@ export function buildKidapawanWorld(
     // Flags & Combat Lamps
     flushInst(
       chunkGroup,
-      chunkRegistry,
-      () => colorizeGeometry(new THREE.CylinderGeometry(0.08, 0.12, 4.6, 6), 0xe8dcc4, 0.02, chunkRegistry),
+      'flagPole',
+      () => colorizeGeometry(new THREE.CylinderGeometry(0.08, 0.12, 4.6, 6), 0xe8dcc4, 0.02, registry),
       palette.metal,
       flagPoleBuckets.getByCoords(cx, cz),
       { name: 'flagpole' }
     );
     flushInst(
       chunkGroup,
-      chunkRegistry,
-      () => colorizeGeometry(new THREE.BoxGeometry(0.95, 0.55, 0.08), 0xd9614a, 0.02, chunkRegistry),
+      'flagBanner',
+      () => colorizeGeometry(new THREE.BoxGeometry(0.95, 0.55, 0.08), 0xd9614a, 0.02, registry),
       palette.cloth,
       flagBannerBuckets.getByCoords(cx, cz),
       { name: 'flagpole' }
     );
     flushInst(
       chunkGroup,
-      chunkRegistry,
-      () => colorizeGeometry(new THREE.CylinderGeometry(0.11, 0.16, 4.8, 7), 0x4b745a, 0.02, chunkRegistry),
+      'lampPost',
+      () => colorizeGeometry(new THREE.CylinderGeometry(0.11, 0.16, 4.8, 7), 0x4b745a, 0.02, registry),
       palette.metal,
       combatLampBuckets.getByCoords(cx, cz),
       { castShadow: true, name: 'lamp_post' }
     );
     flushInst(
       chunkGroup,
-      chunkRegistry,
-      () => colorizeGeometry(new THREE.SphereGeometry(0.38, 8, 6), 0xfff3c4, 0.015, chunkRegistry),
+      'lampHead',
+      () => colorizeGeometry(new THREE.SphereGeometry(0.38, 8, 6), 0xfff3c4, 0.015, registry),
       palette.lanternGlow,
       combatLampHeadBuckets.getByCoords(cx, cz)
     );
@@ -3750,22 +3746,22 @@ export function buildKidapawanWorld(
     // Building Windows (Batched per chunk)
     flushInst(
       chunkGroup,
-      chunkRegistry,
-      () => colorizeGeometry(new THREE.BoxGeometry(1.0, 1.0, 0.12), 0x4b4844, 0.02, chunkRegistry),
+      'winFrame',
+      () => colorizeGeometry(new THREE.BoxGeometry(1.0, 1.0, 0.12), 0x4b4844, 0.02, registry),
       palette.stone,
       winFrameBuckets.getByCoords(cx, cz)
     );
     flushInst(
       chunkGroup,
-      chunkRegistry,
-      () => colorizeGeometry(new THREE.BoxGeometry(1.0, 1.0, 0.14), 0x17181c, 0.02, chunkRegistry),
+      'darkWin',
+      () => colorizeGeometry(new THREE.BoxGeometry(1.0, 1.0, 0.14), 0x17181c, 0.02, registry),
       palette.metal,
       darkWinBuckets.getByCoords(cx, cz)
     );
     flushInst(
       chunkGroup,
-      chunkRegistry,
-      () => colorizeGeometry(new THREE.BoxGeometry(1.0, 1.0, 0.14), 0xe89448, 0.02, chunkRegistry),
+      'winGlass',
+      () => colorizeGeometry(new THREE.BoxGeometry(1.0, 1.0, 0.14), 0xe89448, 0.02, registry),
       palette.windowGlow,
       winGlassBuckets.getByCoords(cx, cz)
     );
@@ -3773,32 +3769,32 @@ export function buildKidapawanWorld(
     // Median Pines
     flushInst(
       chunkGroup,
-      chunkRegistry,
-      () => colorizeGeometry(new THREE.CylinderGeometry(0.24, 0.38, 3.2, 7), 0x3b2c23, 0.04, chunkRegistry),
+      'pineTrunk',
+      () => colorizeGeometry(new THREE.CylinderGeometry(0.24, 0.38, 3.2, 7), 0x3b2c23, 0.04, registry),
       palette.wood,
       pineTrunkBuckets.getByCoords(cx, cz),
       { castShadow: true }
     );
     flushInst(
       chunkGroup,
-      chunkRegistry,
-      () => colorizeGeometry(new THREE.ConeGeometry(2.15, 2.9, 8), 0x2b3d28, 0.05, chunkRegistry),
+      'pineT1',
+      () => colorizeGeometry(new THREE.ConeGeometry(2.15, 2.9, 8), 0x2b3d28, 0.05, registry),
       palette.foliage,
       pineT1Buckets.getByCoords(cx, cz),
       { castShadow: true }
     );
     flushInst(
       chunkGroup,
-      chunkRegistry,
-      () => colorizeGeometry(new THREE.ConeGeometry(1.62, 2.5, 8), 0x36472e, 0.05, chunkRegistry),
+      'pineT2',
+      () => colorizeGeometry(new THREE.ConeGeometry(1.62, 2.5, 8), 0x36472e, 0.05, registry),
       palette.foliage,
       pineT2Buckets.getByCoords(cx, cz),
       { castShadow: true }
     );
     flushInst(
       chunkGroup,
-      chunkRegistry,
-      () => colorizeGeometry(new THREE.ConeGeometry(1.08, 2.0, 7), 0x424f35, 0.04, chunkRegistry),
+      'pineT3',
+      () => colorizeGeometry(new THREE.ConeGeometry(1.08, 2.0, 7), 0x424f35, 0.04, registry),
       palette.foliage,
       pineT3Buckets.getByCoords(cx, cz),
       { castShadow: true }
@@ -3807,55 +3803,46 @@ export function buildKidapawanWorld(
     // Combat Withered Acacias
     flushInst(
       chunkGroup,
-      chunkRegistry,
-      () => colorizeGeometry(new THREE.CylinderGeometry(0.34, 0.56, 3.8, 7), 0x362820, 0.04, chunkRegistry),
+      'combatAcaciaTrunk',
+      () => colorizeGeometry(new THREE.CylinderGeometry(0.34, 0.56, 3.8, 7), 0x362820, 0.04, registry),
       palette.wood,
       combatAcacia.trunks.getByCoords(cx, cz),
       { castShadow: true, name: 'tree_trunk' }
     );
     flushInst(
       chunkGroup,
-      chunkRegistry,
-      () => createLayeredCanopyGeometry(1.75, 0x4b5632, 0x26311d, 201, chunkRegistry),
+      'combatAcaciaBase',
+      () => createLayeredCanopyGeometry(1.75, 0x4b5632, 0x26311d, 201, registry),
       palette.foliage,
       combatAcacia.cBase.getByCoords(cx, cz),
       { castShadow: true, name: 'tree_foliage' }
     );
     flushInst(
       chunkGroup,
-      chunkRegistry,
-      () => createLayeredCanopyGeometry(1.42, 0x565f37, 0x2d3722, 202, chunkRegistry),
+      'combatAcaciaLeft',
+      () => createLayeredCanopyGeometry(1.42, 0x565f37, 0x2d3722, 202, registry),
       palette.foliage,
       combatAcacia.cLeft.getByCoords(cx, cz),
       { castShadow: true, name: 'tree_foliage' }
     );
     flushInst(
       chunkGroup,
-      chunkRegistry,
-      () => createLayeredCanopyGeometry(1.42, 0x565f37, 0x2d3722, 203, chunkRegistry),
+      'combatAcaciaRight',
+      () => createLayeredCanopyGeometry(1.42, 0x565f37, 0x2d3722, 203, registry),
       palette.foliage,
       combatAcacia.cRight.getByCoords(cx, cz),
       { castShadow: true, name: 'tree_foliage' }
     );
     flushInst(
       chunkGroup,
-      chunkRegistry,
-      () => createLayeredCanopyGeometry(1.18, 0x676b3e, 0x353f27, 204, chunkRegistry),
+      'combatAcaciaTop',
+      () => createLayeredCanopyGeometry(1.18, 0x676b3e, 0x353f27, 204, registry),
       palette.foliage,
       combatAcacia.cTop.getByCoords(cx, cz),
       { castShadow: true, name: 'tree_foliage' }
     );
 
-    // Combat Street Lights & Ash
-    const cLights = combatLightBuckets.getByCoords(cx, cz);
-    if (cLights) {
-      for (let i = 0; i < cLights.length; i++) {
-        const [lx, ly, lz, hex] = cLights[i];
-        const cLight = new THREE.PointLight(hex, 1.25, 24, 1.6);
-        cLight.position.set(lx, ly, lz);
-        chunkGroup.add(cLight);
-      }
-    }
+    // Combat Ash (street & fire PointLights are served via FixedPointLightPool)
     buildChunkPoints(combatAshBuckets.getByCoords(cx, cz), ashShaderMat, chunkGroup, chunkRegistry);
 
     return combatApocalypse.buildCell(cx, cz, chunkGroup, chunkRegistry, dynamicObjects);
@@ -4084,7 +4071,7 @@ export function buildKidapawanWorld(
     ashShaderMat.uniforms.uPixelRatio.value = clamped;
   }
 
-  function updateWorld(elapsed: number, dt = 0.016): void {
+  function updateWorld(elapsed: number, dt = 0.016, focusX?: number, focusZ?: number): void {
     if (parkGroup.visible) {
       plazaAuraMat.uniforms.uTime.value = elapsed;
       fairyMistMat.uniforms.uTime.value = elapsed;
@@ -4114,17 +4101,41 @@ export function buildKidapawanWorld(
     }
 
     chunkMgr.updateDynamic(elapsed, dt);
+
+    // Update fixed world PointLight pool (zero shader recompiles across zones/chunks)
+    const fx = focusX ?? (combatGroup.visible ? -68 : 0);
+    const fz = focusZ ?? (combatGroup.visible ? 0 : 14);
+    worldLightPool.beginFrame(fx, fz);
+    if (parkGroup.visible) {
+      if (activeFountain && activeFountain.root.parent) {
+        worldLightPool.submit(0, 4.4, 0, 0xfff4d6, fountainGlowIntensity, 22, 1.6, 4);
+      }
+      for (let i = 0; i < parkLightSpecs.length; i++) {
+        const [lx, ly, lz] = parkLightSpecs[i];
+        worldLightPool.submit(lx, ly, lz, 0xffe9b5, 0.9, 20, 1.65, 2);
+      }
+    } else if (combatGroup.visible) {
+      for (let i = 0; i < combatLightSpecs.length; i++) {
+        const [lx, ly, lz, hex] = combatLightSpecs[i];
+        worldLightPool.submit(lx, ly, lz, hex, 1.25, 24, 1.6, 3);
+      }
+      combatApocalypse.submitFireLights(worldLightPool);
+    }
+    worldLightPool.commit(elapsed);
   }
 
   function dispose(): void {
     chunkMgr.unloadAllActive();
+    worldLightPool.dispose();
   }
 
-  // Initial spawn chunk view
-  const initAspect = typeof window !== 'undefined' ? window.innerWidth / Math.max(1, window.innerHeight) : 16 / 9;
-  setActiveZone('park_lobby', 0, 14, initAspect);
-  setFountainVisualTier(0);
-  updateWorld(0, 0.016);
+  if (!options?.deferInitialZone) {
+    // Initial spawn chunk view
+    const initAspect = typeof window !== 'undefined' ? window.innerWidth / Math.max(1, window.innerHeight) : 16 / 9;
+    setActiveZone('park_lobby', 0, 14, initAspect);
+    setFountainVisualTier(0);
+    updateWorld(0, 0.016);
+  }
 
   return {
     colliders: lobbyColliders,

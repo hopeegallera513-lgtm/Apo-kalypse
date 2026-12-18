@@ -515,3 +515,30 @@ test('offlineSaveManager skips idle redundant saves and refreshes deferred APO2 
   }
 });
 
+test('offlineSaveManager.initialize with deferRecoveryEncoding skips blocking PBKDF2 on boot and still hydrates + encodes on demand', async () => {
+  installMockLocalStorage();
+  installMockIndexedDB();
+  resetDeviceIdCacheForTests();
+  await clearAllStores();
+
+  const seeded = createDefaultOfflineSaveState('fast-boot-dev');
+  seeded.bestWave = 17;
+  seeded.rpg.apoShards = 640;
+  await saveDual(seeded);
+
+  const fastInit = await offlineSaveManager.initialize(undefined, {
+    deferRecoveryEncoding: true,
+  });
+  assert.equal(fastInit.loadedFromStorage, true);
+  assert.equal(fastInit.state.bestWave, 17);
+  assert.equal(fastInit.state.rpg.apoShards, 640);
+  assert.equal(fastInit.recoveryString, '');
+
+  const onDemand = await offlineSaveManager.getLiveRecoveryString(fastInit.state);
+  assert.ok(onDemand.startsWith(SAVE_STRING_PREFIX));
+  const decoded = await decodeSaveString(onDemand);
+  assert.equal(decoded.state.bestWave, 17);
+  assert.equal(decoded.state.rpg.apoShards, 640);
+});
+
+

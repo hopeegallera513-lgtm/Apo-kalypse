@@ -232,11 +232,11 @@ export function createPlayerRig(
   shadow.position.y = 0.025;
   group.add(shadow);
 
-  // Dedicated real PointLight: actively casts rich saturated colored light onto the ground and scene
+  // Dedicated real PointLight: always kept visible (intensity=0 when off) so NUM_POINT_LIGHTS never recompiles shaders
   const charLight = new THREE.PointLight(0xff5a36, 0, 14, 2.0);
   charLight.position.set(0, 1.45, 0.15);
   charLight.castShadow = false;
-  charLight.visible = false;
+  charLight.visible = true;
   group.add(charLight);
 
   const elementalTrimMat = registry.trackMat(
@@ -398,7 +398,7 @@ export function createPlayerRig(
     setGlowEnabled: (enabled: boolean) => {
       if (glowEnabled === enabled) return;
       glowEnabled = enabled;
-      charLight.visible = enabled;
+      charLight.visible = true;
       charLight.intensity = enabled ? (activeClass === 'berserker' ? 36 : 28) : 0;
       elementalTrimMat.emissiveIntensity = enabled ? 3.8 : 0;
       elementalAuraGroup.visible = enabled;
@@ -426,7 +426,7 @@ export function createPlayerRig(
       elementalTrimMat.emissive.setHex(elementHex);
       palette.characterUniforms.uRimColor.value.setHex(elementHex);
       charLight.color.setHex(elementHex);
-      charLight.visible = glowEnabled;
+      charLight.visible = true;
       charLight.intensity = glowEnabled ? (cls === 'berserker' ? 36 : 28) : 0;
       charLight.distance = 14;
       result.triangleCount = classTriangleCounts[cls];
@@ -1242,7 +1242,10 @@ export interface ZombieEntity {
   accent: THREE.Object3D;
   eliteCrown?: THREE.Group;
   eliteCrownGem?: THREE.Mesh;
-  eliteLight?: THREE.PointLight;
+  eliteLightHex?: number;
+  eliteLightIntensity?: number;
+  eliteLightDistance?: number;
+  eliteLightOffsetY?: number;
   telegraphRing: THREE.Mesh | null;
   staggerHalo: THREE.Mesh;
   overheadBars?: THREE.Group;
@@ -1640,7 +1643,10 @@ export function createZombieEntity(
 
   let eliteCrown: THREE.Group | undefined;
   let eliteCrownGem: THREE.Mesh | undefined;
-  let eliteLight: THREE.PointLight | undefined;
+  let eliteLightHex: number | undefined;
+  let eliteLightIntensity: number | undefined;
+  let eliteLightDistance: number | undefined;
+  let eliteLightOffsetY: number | undefined;
   if (eliteElement && elementHex !== undefined) {
     eliteCrown = new THREE.Group();
     eliteCrown.position.set(0, headY + (isBoss ? 0.82 : 0.62), 0);
@@ -1653,11 +1659,10 @@ export function createZombieEntity(
     setHierarchyLayer(eliteCrown, RENDER_LAYERS.ATTACK_FX);
     group.add(eliteCrown);
 
-    eliteLight = new THREE.PointLight(elementHex, isBoss ? 32 : 18, isBoss ? 15 : 9, 2.0);
-    eliteLight.position.set(0, headY + 0.25, 0.2);
-    eliteLight.castShadow = false;
-    setHierarchyLayer(eliteLight, RENDER_LAYERS.CHARACTERS);
-    group.add(eliteLight);
+    eliteLightHex = elementHex;
+    eliteLightIntensity = isBoss ? 32 : 18;
+    eliteLightDistance = isBoss ? 15 : 9;
+    eliteLightOffsetY = (headY + 0.25) * baseScale;
   }
 
   let overheadBars: THREE.Group | undefined;
@@ -1744,7 +1749,10 @@ export function createZombieEntity(
     accent,
     eliteCrown,
     eliteCrownGem,
-    eliteLight,
+    eliteLightHex,
+    eliteLightIntensity,
+    eliteLightDistance,
+    eliteLightOffsetY,
     telegraphRing,
     staggerHalo,
     overheadBars,
@@ -1880,21 +1888,13 @@ export function reconfigureZombieEntity(
       if (isBoss) z.eliteCrown.scale.setScalar(1.35);
       if (z.eliteCrownGem) z.eliteCrownGem.material = elMat;
     }
-    if (!z.eliteLight) {
-      z.eliteLight = new THREE.PointLight(elementHex, isBoss ? 32 : 18, isBoss ? 15 : 9, 2.0);
-      z.eliteLight.position.set(0, headY + 0.25, 0.2);
-      z.eliteLight.castShadow = false;
-      setHierarchyLayer(z.eliteLight, RENDER_LAYERS.CHARACTERS);
-      z.group.add(z.eliteLight);
-    } else {
-      z.eliteLight.color.setHex(elementHex);
-      z.eliteLight.intensity = isBoss ? 32 : 18;
-      z.eliteLight.distance = isBoss ? 15 : 9;
-      z.eliteLight.visible = true;
-    }
+    z.eliteLightHex = elementHex;
+    z.eliteLightIntensity = isBoss ? 32 : 18;
+    z.eliteLightDistance = isBoss ? 15 : 9;
+    z.eliteLightOffsetY = (headY + 0.25) * baseScale;
   } else {
     if (z.eliteCrown) z.eliteCrown.visible = false;
-    if (z.eliteLight) z.eliteLight.visible = false;
+    z.eliteLightIntensity = 0;
   }
 
   if (isBoss || Boolean(eliteElement)) {
@@ -2352,9 +2352,9 @@ export function updateZombieAnimation(
     if (z.eliteCrown) {
       z.eliteCrown.scale.setScalar(1.35 * (1.1 + Math.sin(elapsed * 18) * 0.16));
     }
-    if (z.eliteLight) {
-      z.eliteLight.color.setHex(phaseCfg.auraHex);
-      z.eliteLight.intensity = 40 + Math.sin(elapsed * 20) * 14;
+    if (z.eliteLightHex !== undefined) {
+      z.eliteLightHex = phaseCfg.auraHex;
+      z.eliteLightIntensity = 40 + Math.sin(elapsed * 20) * 14;
     }
     return;
   }
@@ -2363,9 +2363,9 @@ export function updateZombieAnimation(
     z.accent.scale.setScalar(1);
     z.accent.rotation.z = elapsed * (bossPhase >= 2 ? 2.4 * bossCadence : 1.2);
     if (z.eliteCrown) z.eliteCrown.scale.setScalar(1.35);
-    if (z.eliteLight && bossPhase >= 2) {
-      z.eliteLight.color.setHex(BOSS_PHASE_CONFIGS[bossPhase].auraHex);
-      z.eliteLight.intensity = 34 + bossPhase * 4;
+    if (z.eliteLightHex !== undefined && bossPhase >= 2) {
+      z.eliteLightHex = BOSS_PHASE_CONFIGS[bossPhase].auraHex;
+      z.eliteLightIntensity = 34 + bossPhase * 4;
     }
   }
 

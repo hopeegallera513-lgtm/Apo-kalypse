@@ -16,6 +16,11 @@ interface DualLoadResult {
   state: OfflineSaveState | null;
   source: 'localStorage' | 'localStorage_backup' | 'indexedDB' | 'none';
   recoveryString: string | null;
+  needsIdbSync?: boolean;
+}
+
+export interface LoadDualOptions {
+  deferIdbSync?: boolean;
 }
 
 function getIndexedDbFactory(): IDBFactory | null {
@@ -70,20 +75,53 @@ function openSaveDb(): Promise<IDBDatabase | null> {
   return cachedDbPromise;
 }
 
-async function idbGet<T>(key: string): Promise<T | null> {
+async function idbGetMany<T = unknown>(keys: readonly string[]): Promise<Array<T | null>> {
+  const results = new Array<T | null>(keys.length).fill(null);
+  if (keys.length === 0) return results;
   const db = await openSaveDb();
-  if (!db) return null;
+  if (!db) return results;
 
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(IDB_STORE_NAME, 'readonly');
       const store = tx.objectStore(IDB_STORE_NAME);
-      const req = store.get(key);
-      req.onsuccess = () => resolve((req.result as T | undefined) ?? null);
-      req.onerror = () => resolve(null);
+      let remaining = keys.length;
+      let settled = false;
+      const doneOne = () => {
+        remaining--;
+        if (remaining <= 0 && !settled) {
+          settled = true;
+          resolve(results);
+        }
+      };
+
+      keys.forEach((key, idx) => {
+        const req = store.get(key);
+        req.onsuccess = () => {
+          results[idx] = (req.result as T | undefined) ?? null;
+          doneOne();
+        };
+        req.onerror = () => {
+          results[idx] = null;
+          doneOne();
+        };
+      });
+
+      tx.onerror = () => {
+        if (!settled) {
+          settled = true;
+          resolve(results);
+        }
+      };
+      tx.onabort = () => {
+        if (!settled) {
+          settled = true;
+          resolve(results);
+        }
+      };
     } catch {
       cachedDbPromise = null;
-      resolve(null);
+      resolve(results);
     }
   });
 }
@@ -145,14 +183,18 @@ function getTimestampMs(state: OfflineSaveState): number {
  * Synchronously writes the save to localStorage (with atomic backup rotation)
  * so abrupt tab/app termination never loses progress.
  */
-export function writeLocalStorageSync(state: OfflineSaveState, recoveryString?: string): void {
+export function writeLocalStorageSync(
+  state: OfflineSaveState,
+  recoveryString?: string,
+  preSerializedJson?: string
+): void {
   if (typeof globalThis.localStorage === 'undefined') return;
   try {
     const previous = globalThis.localStorage.getItem(LOCAL_STORAGE_SAVE_KEY);
     if (previous) {
       globalThis.localStorage.setItem(LOCAL_STORAGE_BACKUP_KEY, previous);
     }
-    globalThis.localStorage.setItem(LOCAL_STORAGE_SAVE_KEY, JSON.stringify(state));
+    globalThis.localStorage.setItem(LOCAL_STORAGE_SAVE_KEY, preSerializedJson ?? JSON.stringify(state));
     if (recoveryString) {
       globalThis.localStorage.setItem(LOCAL_STORAGE_RECOVERY_STRING_KEY, recoveryString);
     }
@@ -167,10 +209,10 @@ export function writeLocalStorageSync(state: OfflineSaveState, recoveryString?: 
 export async function saveDual(
   state: OfflineSaveState,
   recoveryString?: string,
-  opts?: { skipLocalStorage?: boolean }
+  opts?: { skipLocalStorage?: boolean; preSerializedJson?: string }
 ): Promise<void> {
   if (!opts?.skipLocalStorage) {
-    writeLocalStorageSync(state, recoveryString);
+    writeLocalStorageSync(state, recoveryString, opts?.preSerializedJson);
   }
 
   const entries: Array<[string, unknown]> = [[IDB_PRIMARY_KEY, state]];
@@ -222,24 +264,36 @@ export async function overwriteAllStores(
  * Loads the newest valid save across localStorage, localStorage backup, and IndexedDB,
  * and self-heals any missing or stale store.
  */
-export async function loadDualSave(fallbackDeviceId = ''): Promise<DualLoadResult> {
+export async function loadDualSave(
+  fallbackDeviceId = '',
+  options?: LoadDualOptions
+): Promise<DualLoadResult> {
+  let rawPrimary: string | null = null;
+  let rawBackup: string | null = null;
   let lsPrimary: OfflineSaveState | null = null;
   let lsBackup: OfflineSaveState | null = null;
   let lsRecovery: string | null = null;
 
   if (typeof globalThis.localStorage !== 'undefined') {
     try {
-      lsPrimary = tryParseState(globalThis.localStorage.getItem(LOCAL_STORAGE_SAVE_KEY), fallbackDeviceId);
-      lsBackup = tryParseState(globalThis.localStorage.getItem(LOCAL_STORAGE_BACKUP_KEY), fallbackDeviceId);
+      rawPrimary = globalThis.localStorage.getItem(LOCAL_STORAGE_SAVE_KEY);
+      rawBackup = globalThis.localStorage.getItem(LOCAL_STORAGE_BACKUP_KEY);
+      lsPrimary = tryParseState(rawPrimary, fallbackDeviceId);
+      if (rawBackup && (!lsPrimary || rawBackup !== rawPrimary)) {
+        lsBackup = tryParseState(rawBackup, fallbackDeviceId);
+      }
       lsRecovery = globalThis.localStorage.getItem(LOCAL_STORAGE_RECOVERY_STRING_KEY);
     } catch {
       // Ignore storage access errors
     }
   }
 
-  const idbRaw = await idbGet<unknown>(IDB_PRIMARY_KEY);
+  const [idbRaw, idbRecoveryRaw] = await idbGetMany<unknown>([
+    IDB_PRIMARY_KEY,
+    IDB_RECOVERY_KEY,
+  ]);
   const idbState = tryParseState(idbRaw, fallbackDeviceId);
-  const idbRecovery = await idbGet<string>(IDB_RECOVERY_KEY);
+  const idbRecovery = typeof idbRecoveryRaw === 'string' ? idbRecoveryRaw : null;
 
   const candidates: Array<{ state: OfflineSaveState; source: DualLoadResult['source'] }> = [];
   if (lsPrimary) candidates.push({ state: lsPrimary, source: 'localStorage' });
@@ -247,7 +301,12 @@ export async function loadDualSave(fallbackDeviceId = ''): Promise<DualLoadResul
   if (idbState) candidates.push({ state: idbState, source: 'indexedDB' });
 
   if (candidates.length === 0) {
-    return { state: null, source: 'none', recoveryString: lsRecovery ?? idbRecovery ?? null };
+    return {
+      state: null,
+      source: 'none',
+      recoveryString: lsRecovery ?? idbRecovery ?? null,
+      needsIdbSync: false,
+    };
   }
 
   candidates.sort((a, b) => getTimestampMs(b.state) - getTimestampMs(a.state));
@@ -258,14 +317,22 @@ export async function loadDualSave(fallbackDeviceId = ''): Promise<DualLoadResul
   const winnerTs = getTimestampMs(winner.state);
   const needsLsSync = !lsPrimary || getTimestampMs(lsPrimary) < winnerTs;
   const needsIdbSync = !idbState || getTimestampMs(idbState) < winnerTs;
-  if (needsLsSync || needsIdbSync) {
-    await saveDual(winner.state, recoveryString ?? undefined);
+  if (needsLsSync) {
+    writeLocalStorageSync(winner.state, recoveryString ?? undefined);
+  }
+  if (needsIdbSync && !options?.deferIdbSync) {
+    const entries: Array<[string, unknown]> = [[IDB_PRIMARY_KEY, winner.state]];
+    if (recoveryString) {
+      entries.push([IDB_RECOVERY_KEY, recoveryString]);
+    }
+    await idbPutMany(entries);
   }
 
   return {
     state: winner.state,
     source: winner.source,
     recoveryString,
+    needsIdbSync,
   };
 }
 

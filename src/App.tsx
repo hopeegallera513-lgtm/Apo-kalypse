@@ -27,6 +27,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { FountainModal } from './components/FountainModal';
 import { ClassEmblem } from './components/GameEmblems';
 import { ItemArtwork } from './components/ItemArtwork';
+import { LoadingScreen } from './components/LoadingScreen';
 import { TitleSelectionStage } from './components/TitleSelectionStage';
 import { TouchControls } from './components/TouchControls';
 import { FloatingDamageLayer, floatDispatcher } from './components/FloatingDamageLayer';
@@ -74,12 +75,20 @@ import {
 } from './game/constants';
 import { FOUNTAIN_RUN_BUFF_MAP, FOUNTAIN_TIER_LABELS } from './game/fountain';
 import {
+  CLASS_ORDER,
   CLASSES,
   ELEMENTS,
   ElementType,
   Loadout,
   ServantClass,
 } from './game/loadout';
+import {
+  computeLoadSnapshot,
+  createInitialLoadTasks,
+  LoadTaskState,
+  resetEngineLoadTasks,
+  updateLoadTask,
+} from './game/loadingProgress';
 import {
   BuildPreset,
   LootToastItem,
@@ -284,6 +293,9 @@ function GameViewport() {
     attempt: 0,
     safeMode: false,
   });
+  const [loadTasks, setLoadTasks] = useState<LoadTaskState[]>(() => createInitialLoadTasks());
+  const loadSnapshot = useMemo(() => computeLoadSnapshot(loadTasks), [loadTasks]);
+  const isGameReady = loadSnapshot.isComplete;
 
   // Firebase Auth & Cloud Save state
   const [authUser, setAuthUser] = useState<User | null>(null);
@@ -945,11 +957,13 @@ function GameViewport() {
     prevZoneRef.current = hud.activeZone;
   }, [phase, hud.activeZone, hud.wave, hud.waveName, hud.waveCleared]);
 
-  // World event countdown ticker while in Combat Zone
+  // World event countdown ticker while in Combat Zone (stable interval without 1s teardown churn)
+  const isWorldEventTicking =
+    phase === 'playing' &&
+    hud.activeZone === 'combat_zone' &&
+    Boolean(activeWorldEvent && !activeWorldEvent.completed);
   useEffect(() => {
-    if (phase !== 'playing' || hud.activeZone !== 'combat_zone' || !activeWorldEvent || activeWorldEvent.completed) {
-      return;
-    }
+    if (!isWorldEventTicking) return;
     const id = window.setInterval(() => {
       setActiveWorldEvent((cur) => {
         if (!cur || cur.completed) return cur;
@@ -959,7 +973,7 @@ function GameViewport() {
       });
     }, 1000);
     return () => clearInterval(id);
-  }, [phase, hud.activeZone, activeWorldEvent]);
+  }, [isWorldEventTicking]);
 
   const currentOfflineSaveState = useMemo<OfflineSaveState>(
     () => ({
@@ -1043,42 +1057,112 @@ function GameViewport() {
       }
     );
 
-    void offlineSaveManager.initialize(offlineSaveStateRef.current).then(({ state, deviceId, loadedFromStorage }) => {
-      if (cancelled) return;
-      setOfflineDeviceId(deviceId);
-      if (loadedFromStorage) {
-        const resolvedWave = Math.max(1, state.currentWave ?? state.rpg.currentWave ?? 1);
-        setRpg({ ...state.rpg, currentWave: resolvedWave });
-        setUnlockedServants(state.unlockedServants);
-        setServantClass(state.selectedServantClass);
-        setElement(state.selectedElement);
-        setBestScore(state.bestScore);
-        setBestWave(state.bestWave);
-        setCurrentWave(resolvedWave);
-        setDefeatedBosses(state.defeatedBosses);
-        setQualityTier(state.graphicsSettings.qualityTier);
-        setAccessibility({
-          shakeStrength: state.graphicsSettings.shakeStrength,
-          reducedMotion: state.graphicsSettings.reducedMotion,
-          bloomStrength: state.graphicsSettings.bloomStrength,
-          bloomRadius: state.graphicsSettings.bloomRadius,
-          safeZoneThirdPerson: state.graphicsSettings.safeZoneThirdPerson ?? true,
-        });
-        engineRef.current?.setSavedWave(resolvedWave);
-        engineRef.current?.setQualityTier(state.graphicsSettings.qualityTier);
-        engineRef.current?.setSfxVolume(state.audioSettings.isMuted ? 0 : state.audioSettings.sfxVolume);
-        engineRef.current?.setMusicVolume(state.audioSettings.isMusicMuted ? 0 : state.audioSettings.musicVolume);
-      } else {
-        engineRef.current?.setSavedWave(currentWaveRef.current);
-      }
-      offlineHydratedRef.current = true;
-    });
+    setLoadTasks((prev) =>
+      updateLoadTask(prev, 'save', 0.2, 'Reading local profile & IndexedDB cache', { markActive: true })
+    );
+
+    void offlineSaveManager
+      .initialize(offlineSaveStateRef.current, { deferRecoveryEncoding: true })
+      .then(({ state, deviceId, loadedFromStorage }) => {
+        if (cancelled) return;
+        setOfflineDeviceId(deviceId);
+        if (loadedFromStorage) {
+          const resolvedWave = Math.max(1, state.currentWave ?? state.rpg.currentWave ?? 1);
+          setRpg({ ...state.rpg, currentWave: resolvedWave });
+          setUnlockedServants(state.unlockedServants);
+          setServantClass(state.selectedServantClass);
+          setElement(state.selectedElement);
+          setBestScore(state.bestScore);
+          setBestWave(state.bestWave);
+          setCurrentWave(resolvedWave);
+          setDefeatedBosses(state.defeatedBosses);
+          setQualityTier(state.graphicsSettings.qualityTier);
+          setAccessibility({
+            shakeStrength: state.graphicsSettings.shakeStrength,
+            reducedMotion: state.graphicsSettings.reducedMotion,
+            bloomStrength: state.graphicsSettings.bloomStrength,
+            bloomRadius: state.graphicsSettings.bloomRadius,
+            safeZoneThirdPerson: state.graphicsSettings.safeZoneThirdPerson ?? true,
+          });
+          engineRef.current?.setSavedWave(resolvedWave);
+          engineRef.current?.setQualityTier(state.graphicsSettings.qualityTier);
+          engineRef.current?.setSfxVolume(state.audioSettings.isMuted ? 0 : state.audioSettings.sfxVolume);
+          engineRef.current?.setMusicVolume(state.audioSettings.isMusicMuted ? 0 : state.audioSettings.musicVolume);
+        } else {
+          engineRef.current?.setSavedWave(currentWaveRef.current);
+        }
+        offlineHydratedRef.current = true;
+        setLoadTasks((prev) =>
+          updateLoadTask(
+            prev,
+            'save',
+            1,
+            loadedFromStorage ? 'Saved profile restored' : 'Explorer profile ready'
+          )
+        );
+      })
+      .catch(() => {
+        if (cancelled) return;
+        offlineHydratedRef.current = true;
+        setLoadTasks((prev) => updateLoadTask(prev, 'save', 1, 'Using default local profile'));
+      });
 
     return () => {
       cancelled = true;
       detachLifecycle();
     };
   }, [captureLiveSaveSnapshot, flushCloudSaveNow]);
+
+  // Preload Servant class portraits on boot so loading progress reflects real asset decoding
+  useEffect(() => {
+    let cancelled = false;
+    const total = CLASS_ORDER.length;
+    let completed = 0;
+
+    setLoadTasks((prev) =>
+      updateLoadTask(prev, 'portraits', 0, `Caching 0 / ${total} class artworks`)
+    );
+
+    const markOne = () => {
+      if (cancelled) return;
+      completed++;
+      const detail =
+        completed >= total
+          ? `${total} / ${total} class artworks cached`
+          : `Caching ${completed} / ${total} class artworks`;
+      setLoadTasks((prev) => updateLoadTask(prev, 'portraits', completed / total, detail));
+    };
+
+    CLASS_ORDER.forEach((id) => {
+      const img = new Image();
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        markOne();
+      };
+      img.onload = () => {
+        if (typeof img.decode === 'function') {
+          void img.decode().then(finish, finish);
+        } else {
+          finish();
+        }
+      };
+      img.onerror = finish;
+      img.src = `/portraits/${id}.png`;
+      if (img.complete) {
+        if (typeof img.decode === 'function') {
+          void img.decode().then(finish, finish);
+        } else {
+          finish();
+        }
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Auto-save offline (localStorage + IndexedDB + live APO1 recovery string) on player state or settings updates
   useEffect(() => {
@@ -1098,9 +1182,21 @@ function GameViewport() {
     return () => clearInterval(id);
   }, [phase, captureLiveSaveSnapshot]);
 
+  const lastBestScoreSyncMsRef = useRef(0);
   useEffect(() => {
-    if (hud.score > bestScore) setBestScore(hud.score);
-  }, [hud.score, bestScore]);
+    if (hud.score <= bestScore) return;
+    const inActiveCombat = phase === 'playing' && hud.activeZone === 'combat_zone' && !hud.waveCleared;
+    if (!inActiveCombat) {
+      lastBestScoreSyncMsRef.current = performance.now();
+      setBestScore(hud.score);
+      return;
+    }
+    const now = performance.now();
+    if (now - lastBestScoreSyncMsRef.current >= 5000) {
+      lastBestScoreSyncMsRef.current = now;
+      setBestScore(hud.score);
+    }
+  }, [hud.score, bestScore, phase, hud.activeZone, hud.waveCleared]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -1130,6 +1226,11 @@ function GameViewport() {
       });
     };
 
+    let cancelled = false;
+    if (engineConfig.attempt > 0) {
+      setLoadTasks((prev) => resetEngineLoadTasks(prev));
+    }
+
     let engine: KidapawanGameEngine | null = null;
     try {
       engine = new KidapawanGameEngine(
@@ -1141,6 +1242,23 @@ function GameViewport() {
             floatDispatcher.emit(item);
           },
           onFatalError: (msg) => setFatalError(msg),
+          onInitError: (err) => {
+            if (cancelled) return;
+            const msg = err instanceof Error ? err.message : String(err);
+            if (!engineConfig.safeMode && !/blocked/i.test(msg)) {
+              setEngineConfig((prev) => ({ attempt: prev.attempt + 1, safeMode: true }));
+            } else {
+              setFatalError(msg);
+            }
+          },
+          onLoadProgress: (update) => {
+            if (cancelled) return;
+            setLoadTasks((prev) =>
+              updateLoadTask(prev, update.id, update.fraction, update.detail, {
+                markActive: update.fraction < 1,
+              })
+            );
+          },
           onContextRestored: () => setFatalError(null),
           onGainExp: (rawAmount) => {
             pendingExpRef.current += rawAmount;
@@ -1148,7 +1266,7 @@ function GameViewport() {
               expFlushTimer = window.setTimeout(() => {
                 expFlushTimer = null;
                 flushPendingExp();
-              }, 750);
+              }, 1500);
             }
           },
           onWaveClear: (reward) => {
@@ -1371,6 +1489,7 @@ function GameViewport() {
     }
 
     return () => {
+      cancelled = true;
       if (expFlushTimer !== null) {
         clearTimeout(expFlushTimer);
         flushPendingExp();
@@ -2418,8 +2537,17 @@ function GameViewport() {
         />
       )}
 
+      {/* Startup Loading Screen */}
+      {!fatalError && (
+        <LoadingScreen
+          snapshot={loadSnapshot}
+          safeMode={engineConfig.safeMode}
+          reducedMotion={accessibility.reducedMotion}
+        />
+      )}
+
       {/* Title Selection Stage */}
-      {phase === 'title' && !fatalError && (
+      {phase === 'title' && isGameReady && !fatalError && (
         <TitleSelectionStage
           servantClass={servantClass}
           element={element}
