@@ -5116,7 +5116,7 @@ export class KidapawanGameEngine {
     const el = this.loadout.element;
     const pp = this.playerRig.group.position;
     const color = ELEMENTS[el].hex;
-    const dmgBase = this.stats.atk * mult * 0.9;
+    const dmgBase = this.stats.atk * mult;
     const base = dmgBase * (1 + this.stats.elemDmg) * (this.rageTimer > 0 ? 1.5 : 1);
     const critChance = Math.min(1, this.stats.critRate);
     const critMult = 1 + this.stats.critDmg;
