@@ -1,4 +1,15 @@
-import { CLASSES, ElementType, Loadout, ServantClass, combineMods } from './loadout';
+import { CLASSES, ELEMENT_ORDER, ELEMENTS, ElementType, Loadout, ServantClass, combineMods } from './loadout';
+import {
+  MAX_TALENT_LEVEL,
+  TALENT_SLOTS,
+  TalentSlot,
+  clampTalentLevel,
+  createEmptyElementalStones,
+  createEmptyEquippedStones,
+  createEmptyTalentLevels,
+  getTalentUpgradeCost,
+  pickRandomElementStone,
+} from './talents';
 import {
   ActiveRunBuff,
   FOUNTAIN_RUN_BUFF_MAP,
@@ -529,6 +540,10 @@ export interface RpgState {
   catchUpCharges: number;
   achievements: Record<string, { progress: number; claimed: boolean }>;
   unlockedSkills?: string[];
+  gold: number;
+  talentLevels: Record<TalentSlot, number>;
+  elementalStones: Record<ElementType, number>;
+  equippedStones: Record<TalentSlot, ElementType | null>;
   updatedAtMs: number;
 }
 
@@ -588,7 +603,11 @@ export function createInitialRpg(): RpgState {
     unlockedRunes: ['rune_sk_haste', 'rune_ch_heavy', 'rune_bu_nova'],
     runeRanks: { rune_sk_haste: 1, rune_ch_heavy: 1, rune_bu_nova: 1 },
     unlockedSkills: [],
-    equippedRunes: { skill: 'rune_sk_haste', charge: 'rune_ch_heavy', burst: 'rune_bu_nova' },
+    equippedRunes: { skill: null, charge: null, burst: null },
+    gold: 200,
+    talentLevels: createEmptyTalentLevels(),
+    elementalStones: createEmptyElementalStones(),
+    equippedStones: createEmptyEquippedStones(),
     activeRunBuffs: [],
     presets: [
       {
@@ -1287,44 +1306,6 @@ export function tickRunBuffsOnWaveClear(rpg: RpgState): RpgState {
   };
 }
 
-export function saveBuildPreset(rpg: RpgState, slotId: number, loadout: Loadout, customName?: string): RpgState {
-  const presets = [...rpg.presets];
-  const idx = presets.findIndex((p) => p.slotId === slotId);
-  const entry: BuildPreset = {
-    slotId,
-    name: customName ?? presets[idx]?.name ?? `Preset ${slotId + 1}`,
-    servantClass: loadout.servantClass,
-    element: loadout.element,
-    weaponId: rpg.equippedWeapon,
-    artifacts: { ...rpg.equippedArtifacts },
-    runes: { ...rpg.equippedRunes },
-  };
-  if (idx >= 0) presets[idx] = entry;
-  else presets.push(entry);
-  return { ...rpg, presets, updatedAtMs: Date.now() };
-}
-
-export function applyBuildPreset(rpg: RpgState, slotId: number): { next: RpgState; loadout: Loadout } | null {
-  const preset = rpg.presets.find((p) => p.slotId === slotId);
-  if (!preset) return null;
-  const validArtifacts: Record<ArtifactSlot, string | null> = { ...rpg.equippedArtifacts };
-  for (const s of ARTIFACT_SLOTS) {
-    const id = preset.artifacts[s];
-    validArtifacts[s] = id && rpg.artifacts.some((a) => a.id === id) ? id : null;
-  }
-  const weaponId = preset.weaponId && rpg.weapons.some((w) => w.id === preset.weaponId) ? preset.weaponId : rpg.equippedWeapon;
-  return {
-    next: {
-      ...rpg,
-      equippedWeapon: weaponId,
-      equippedArtifacts: validArtifacts,
-      equippedRunes: { ...preset.runes },
-      updatedAtMs: Date.now(),
-    },
-    loadout: { servantClass: preset.servantClass, element: preset.element },
-  };
-}
-
 // ---- Daily Quests, Bonus Chests, Milestone Chains & Mastery ----
 export function addMasteryXp(rpg: RpgState, xpGain: number): RpgState {
   if (xpGain <= 0) return rpg;
@@ -1669,8 +1650,18 @@ export function rollKillLoot(
   const dustMult = getActivePvERunBuffMods(rpg, activeZone).dustDropMult;
 
   if (isBoss) {
+    const stoneEl = pickRandomElementStone(rnd);
+    const prevCount = rpg.elementalStones?.[stoneEl] ?? 0;
+    const nextStoneCount = prevCount + 1;
+    const goldGain = 150;
     next = {
       ...next,
+      gold: (next.gold ?? 0) + goldGain,
+      elementalStones: {
+        ...createEmptyElementalStones(),
+        ...(next.elementalStones ?? {}),
+        [stoneEl]: nextStoneCount,
+      },
       materials: {
         ...next.materials,
         book: next.materials.book + 4,
@@ -1711,9 +1702,9 @@ export function rollKillLoot(
     next = { ...next, artifacts: [...next.artifacts, art], updatedAtMs: Date.now() };
     toast = {
       id: nextToastId++,
-      name: artName,
-      rarity,
-      subtitle: `${ARTIFACT_SETS[setId].name} · Boss Spoils`,
+      name: `${ELEMENTS[stoneEl].name} Elemental Stone`,
+      rarity: 5,
+      subtitle: `Owned ×${nextStoneCount} · +${goldGain} Gold · ${artName}`,
     };
     return { next, toast };
   }
@@ -1721,6 +1712,8 @@ export function rollKillLoot(
   const oreChance = isElite ? 0.75 : 0.34;
   const dustChance = Math.min(0.95, (isElite ? 0.6 : 0.25) * dustMult);
   const artChance = isElite ? 0.2 : 0.03;
+  const killGold = isElite ? 28 : 8;
+  next = { ...next, gold: (next.gold ?? 0) + killGold };
 
   if (rnd() < oreChance) next = { ...next, materials: { ...next.materials, ore: next.materials.ore + (isElite ? 2 : 1) } };
   if (rnd() < dustChance) {
@@ -1925,11 +1918,45 @@ export function mergeRpgWithDefaults(partial?: Partial<RpgState>): RpgState {
         .slice(0, MAX_ACTIVE_RUN_BUFFS)
     : [];
 
+  const resolvedGold =
+    typeof partial.gold === 'number' && Number.isFinite(partial.gold)
+      ? Math.max(0, Math.floor(partial.gold))
+      : init.gold;
+  const resolvedTalentLevels = createEmptyTalentLevels();
+  if (partial.talentLevels && typeof partial.talentLevels === 'object') {
+    for (const s of TALENT_SLOTS) {
+      const val = (partial.talentLevels as Record<string, unknown>)[s];
+      if (typeof val === 'number') resolvedTalentLevels[s] = clampTalentLevel(val);
+    }
+  }
+  const resolvedElementalStones = createEmptyElementalStones();
+  if (partial.elementalStones && typeof partial.elementalStones === 'object') {
+    for (const el of ELEMENT_ORDER) {
+      const val = (partial.elementalStones as Record<string, unknown>)[el];
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        resolvedElementalStones[el] = Math.max(0, Math.floor(val));
+      }
+    }
+  }
+  const resolvedEquippedStones = createEmptyEquippedStones();
+  if (partial.equippedStones && typeof partial.equippedStones === 'object') {
+    for (const s of TALENT_SLOTS) {
+      const raw = (partial.equippedStones as Record<string, unknown>)[s];
+      if (typeof raw === 'string' && ELEMENT_ORDER.includes(raw as ElementType)) {
+        resolvedEquippedStones[s] = raw as ElementType;
+      }
+    }
+  }
+
   let merged = refreshDailyQuestsIfNeeded({
     ...init,
     ...partial,
     charLevel: resolvedCharLevel,
     currentWave: resolvedCurrentWave,
+    gold: resolvedGold,
+    talentLevels: resolvedTalentLevels,
+    elementalStones: resolvedElementalStones,
+    equippedStones: resolvedEquippedStones,
     materials: { ...init.materials, ...(partial.materials ?? {}) },
     fountainRanks: rawRanks,
     fountainStatueLevel: resolvedStatueLv,
@@ -1940,7 +1967,9 @@ export function mergeRpgWithDefaults(partial?: Partial<RpgState>): RpgState {
     unlockedRunes: resolvedUnlockedRunes,
     runeRanks: resolvedRuneRanks,
     unlockedSkills: resolvedUnlockedSkills,
-    equippedRunes: { ...init.equippedRunes, ...(partial.equippedRunes ?? {}) },
+    equippedRunes: partial.equippedRunes
+      ? { skill: partial.equippedRunes.skill ?? null, charge: partial.equippedRunes.charge ?? null, burst: partial.equippedRunes.burst ?? null }
+      : init.equippedRunes,
     activeRunBuffs: resolvedRunBuffs,
     presets: Array.isArray(partial.presets) && partial.presets.length > 0 ? partial.presets : init.presets,
     dailyQuests: migratedDailies,
@@ -2126,3 +2155,93 @@ export const MUTATIONS: MutationDef[] = [
     lifesteal: 0,
   },
 ];
+
+// ---- Combat Talents (Lv. 1–10) & Per-Skill Elemental Stones ----
+export function getTalentLevel(rpg: RpgState, slot: TalentSlot): number {
+  return clampTalentLevel(rpg.talentLevels?.[slot] ?? 1);
+}
+
+export function levelUpTalent(rpg: RpgState, slot: TalentSlot): RpgState | null {
+  const curLv = getTalentLevel(rpg, slot);
+  if (curLv >= MAX_TALENT_LEVEL) return null;
+  const cost = getTalentUpgradeCost(curLv);
+  if (!cost) return null;
+  const curGold = rpg.gold ?? 0;
+  const curShards = rpg.apoShards ?? 0;
+  if (curGold < cost.gold || curShards < cost.shards) return null;
+  return {
+    ...rpg,
+    gold: curGold - cost.gold,
+    apoShards: curShards - cost.shards,
+    talentLevels: {
+      ...createEmptyTalentLevels(),
+      ...(rpg.talentLevels ?? {}),
+      [slot]: curLv + 1,
+    },
+    updatedAtMs: Date.now(),
+  };
+}
+
+export function getEquippedStoneCount(rpg: RpgState, element: ElementType): number {
+  const eq = rpg.equippedStones;
+  if (!eq) return 0;
+  let count = 0;
+  for (const s of TALENT_SLOTS) {
+    if (eq[s] === element) count++;
+  }
+  return count;
+}
+
+export function getAvailableStoneCount(rpg: RpgState, element: ElementType): number {
+  const owned = Math.max(0, Math.floor(rpg.elementalStones?.[element] ?? 0));
+  return Math.max(0, owned - getEquippedStoneCount(rpg, element));
+}
+
+export function equipElementalStone(
+  rpg: RpgState,
+  slot: TalentSlot,
+  element: ElementType | null
+): RpgState | null {
+  const curEq = rpg.equippedStones?.[slot] ?? null;
+  if (curEq === element) return rpg;
+  if (element !== null) {
+    const avail = getAvailableStoneCount(rpg, element);
+    if (avail <= 0) return null;
+  }
+  return {
+    ...rpg,
+    equippedStones: {
+      ...createEmptyEquippedStones(),
+      ...(rpg.equippedStones ?? {}),
+      [slot]: element,
+    },
+    updatedAtMs: Date.now(),
+  };
+}
+
+export function grantRandomElementalStone(
+  rpg: RpgState,
+  rnd: () => number = Math.random
+): { next: RpgState; element: ElementType; count: number } {
+  const element = pickRandomElementStone(rnd);
+  const count = Math.max(0, Math.floor(rpg.elementalStones?.[element] ?? 0)) + 1;
+  return {
+    next: {
+      ...rpg,
+      elementalStones: {
+        ...createEmptyElementalStones(),
+        ...(rpg.elementalStones ?? {}),
+        [element]: count,
+      },
+      updatedAtMs: Date.now(),
+    },
+    element,
+    count,
+  };
+}
+
+export function grantGold(rpg: RpgState, amount: number): RpgState {
+  if (!Number.isFinite(amount) || amount <= 0) return rpg;
+  return { ...rpg, gold: (rpg.gold ?? 0) + Math.floor(amount), updatedAtMs: Date.now() };
+}
+

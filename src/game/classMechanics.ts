@@ -1,5 +1,5 @@
 import { CharacterClassId } from './characterMovesets';
-import { SIGIL_MAX_COUNT } from './constants';
+import { MOVESETS_V2 } from './movesetsV2';
 import {
   CLASS_ARCHER,
   CLASS_ASSASSIN,
@@ -28,8 +28,13 @@ export interface ClassResourceState {
   label: string;
 }
 
-export function createClassResourceState(_classId: CharacterClassId): ClassResourceState {
-  return { stacks: 0, maxStacks: SIGIL_MAX_COUNT, timer: 0, label: 'Sigils' };
+export function createClassResourceState(classId: CharacterClassId): ClassResourceState {
+  return {
+    stacks: 0,
+    maxStacks: MOVESETS_V2[classId]?.sigilMax ?? 7,
+    timer: 0,
+    label: classId === 'saber' ? 'Aegis Sigils' : 'Sigils',
+  };
 }
 
 export function computeClassDamageMultiplier(

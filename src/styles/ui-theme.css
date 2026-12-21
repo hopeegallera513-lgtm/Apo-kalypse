@@ -12,10 +12,9 @@
   --apk-color-accent: #f0b429;
   --apk-color-accent-glow: rgba(240, 180, 41, 0.35);
 
-  --apk-glass-bg: rgba(15, 20, 30, 0.78);
-  --apk-glass-border: rgba(255, 255, 255, 0.14);
-  --apk-glass-border-hover: rgba(240, 180, 41, 0.45);
-  --apk-glass-blur: blur(12px);
+  --apk-glass-bg: rgba(13, 18, 28, 0.9);
+  --apk-glass-border: rgba(255, 255, 255, 0.16);
+  --apk-glass-border-hover: rgba(240, 180, 41, 0.48);
 
   --apk-transition-fast: 150ms ease-out;
   --apk-transition-smooth: 220ms ease-out;
@@ -23,8 +22,6 @@
 
 .apk-glass-panel {
   background: var(--apk-glass-bg);
-  backdrop-filter: var(--apk-glass-blur);
-  -webkit-backdrop-filter: var(--apk-glass-blur);
   border: 1px solid var(--apk-glass-border);
   color: var(--apk-color-text-primary);
   transition: border-color var(--apk-transition-fast), transform var(--apk-transition-fast);

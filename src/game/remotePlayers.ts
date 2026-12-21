@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CHARACTER_MOVESETS } from './characterMovesets';
 import { buildServantClassMesh } from './characterModels';
 import {
   buildHumanoidRig,
@@ -258,9 +259,12 @@ export class RemotePlayerManager {
       av.animator.playOneShot('HitReact', 0.22);
       av.hitFlashTimer = 0.16;
     } else if (kind === 'burst') {
-      av.animator.playOneShot('finisher', 0.45);
+      av.animator.playOneShot(CHARACTER_MOVESETS[av.servantClass].skills.skill2.animClip, 0.48);
+    } else if (kind === 'skill') {
+      av.animator.playOneShot(CHARACTER_MOVESETS[av.servantClass].skills.skill1.animClip, 0.36);
     } else {
-      av.animator.playOneShot('finisher', 0.3);
+      const ms = CHARACTER_MOVESETS[av.servantClass];
+      av.animator.playOneShot(ms.steps[ms.lightRootStepId].animClip, 0.3);
     }
   }
 

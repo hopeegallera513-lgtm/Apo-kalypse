@@ -1,9 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import {
-  ELEMENTS,
   CLASS_ORDER,
   CLASSES,
-  ELEMENT_ORDER,
   ElementType,
   ServantClass,
 } from '../game/loadout';
@@ -16,11 +14,11 @@ import {
   VolumeMutedIcon,
   VolumeOnIcon,
 } from './FantasyIcons';
-import { ClassEmblem, ElementEmblem } from './GameEmblems';
+import { ClassEmblem } from './GameEmblems';
 
 interface TitleSelectionStageProps {
   servantClass: ServantClass;
-  element: ElementType;
+  element?: ElementType;
   titleViewMode: 'hero' | 'map';
   onTitleViewModeChange: (mode: 'hero' | 'map') => void;
   isMuted: boolean;
@@ -29,7 +27,7 @@ interface TitleSelectionStageProps {
   bestWave: number;
   bestScore: number;
   onSelectClass: (id: ServantClass) => void;
-  onSelectElement: (id: ElementType) => void;
+  onSelectElement?: (id: ElementType) => void;
   onStartRun: () => void;
   reducedMotion?: boolean;
   userDisplayName?: string | null;
@@ -39,6 +37,8 @@ interface TitleSelectionStageProps {
   onSignInGoogle?: () => void;
   onSignOut?: () => void;
 }
+
+const NEUTRAL_ACCENT = '#eab308';
 
 const CLASS_STYLE: Record<
   ServantClass,
@@ -77,29 +77,27 @@ const CLASS_STYLE: Record<
     spotlightBg: 'radial-gradient(ellipse 85% 65% at 50% 34%, rgba(147, 51, 234, 0.52) 0%, rgba(30, 27, 75, 0.92) 72%, #0c0a09 100%)',
     borderAccent: '#c084fc',
     crestTint: '#e9d5ff',
-    statTag: 'Auto-Target · +45% Elem',
+    statTag: 'Auto-Target · Arcane Lock',
   },
   assassin: {
     spotlightBg: 'radial-gradient(ellipse 85% 65% at 50% 34%, rgba(113, 113, 122, 0.44) 0%, rgba(24, 24, 27, 0.94) 72%, #09090b 100%)',
     borderAccent: '#a1a1aa',
     crestTint: '#e4e4e7',
-    statTag: '+20% Crit · Execute',
+    statTag: '+20% Crit · Shadow Mark',
   },
   berserker: {
     spotlightBg: 'radial-gradient(ellipse 85% 65% at 50% 34%, rgba(234, 88, 12, 0.52) 0%, rgba(46, 18, 8, 0.92) 72%, #0c0a09 100%)',
     borderAccent: '#f97316',
     crestTint: '#fdba74',
-    statTag: '+30% HP · Low-HP Rage',
+    statTag: '+30% HP · Hyper-Armor',
   },
 };
 
 const LEFT_CLASSES: ServantClass[] = ['saber', 'archer', 'lancer', 'rider'];
 const RIGHT_CLASSES: ServantClass[] = ['caster', 'assassin', 'berserker'];
-const ORB_ANGLES_DEG = [194, 159, 125, 90, 55, 21, -14];
 
 export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
   servantClass,
-  element,
   titleViewMode,
   isMuted,
   onToggleMute,
@@ -107,9 +105,7 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
   bestWave,
   bestScore,
   onSelectClass,
-  onSelectElement,
   onStartRun,
-  reducedMotion = false,
   userDisplayName,
   isSigningIn = false,
   authError = null,
@@ -117,42 +113,32 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
   onSignInGoogle,
   onSignOut,
 }) => {
-  const [selectionStep, setSelectionStep] = useState<'class' | 'element'>('class');
-  const accent = ELEMENTS[element].color;
-
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat) return;
       if (e.code === 'Enter' && titleViewMode === 'hero') {
         e.preventDefault();
-        if (selectionStep === 'class') setSelectionStep('element');
-        else onStartRun();
-      } else if (e.code === 'Escape' && selectionStep === 'element') {
-        setSelectionStep('class');
+        onStartRun();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onStartRun, selectionStep, titleViewMode]);
+  }, [onStartRun, titleViewMode]);
 
   const handleClassCardClick = (id: ServantClass) => {
-    onSelectClass(id);
-    setSelectionStep('element');
+    if (servantClass === id) onStartRun();
+    else onSelectClass(id);
   };
 
-  const handleRandomLoadout = () => {
+  const handleRandomClass = () => {
     const nextClass = CLASS_ORDER[Math.floor(Math.random() * CLASS_ORDER.length)];
-    const nextElem = ELEMENT_ORDER[Math.floor(Math.random() * ELEMENT_ORDER.length)];
     onSelectClass(nextClass);
-    onSelectElement(nextElem);
-    setSelectionStep('element');
   };
 
   const renderPedestalCard = (id: ServantClass) => {
     const c = CLASSES[id];
     const st = CLASS_STYLE[id];
     const isSel = servantClass === id;
-    const dimmedInPhase2 = selectionStep === 'element' && !isSel;
 
     return (
       <button
@@ -160,32 +146,28 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
         type="button"
         onClick={() => handleClassCardClick(id)}
         aria-pressed={isSel}
-        aria-label={`Select ${c.name} (${c.role})`}
+        aria-label={isSel ? `Enter Park Lobby as ${c.name}` : `Select ${c.name} (${c.role})`}
         style={{
           background: st.spotlightBg,
-          borderColor: isSel ? accent : `${st.borderAccent}55`,
+          borderColor: isSel ? NEUTRAL_ACCENT : `${st.borderAccent}55`,
           boxShadow: isSel
-            ? `0 0 24px ${accent}4d, inset 0 1px 0 rgba(255,255,255,0.22)`
+            ? `0 0 24px rgba(234, 179, 8, 0.35), inset 0 1px 0 rgba(255,255,255,0.22)`
             : '0 12px 28px rgba(0,0,0,0.58), inset 0 1px 0 rgba(255,255,255,0.08)',
         }}
         className={`pointer-events-auto group relative flex h-full min-h-0 w-full flex-col overflow-hidden rounded-xl border text-left transition-[transform,opacity,box-shadow,border-color] duration-200 ease-out focus-visible:outline-2 focus-visible:outline-amber-300 ${
           isSel
             ? 'scale-[1.03] z-10'
-            : dimmedInPhase2
-            ? 'opacity-75 hover:-translate-y-0.5 hover:opacity-100'
             : 'opacity-95 hover:-translate-y-0.5 hover:opacity-100'
         }`}
       >
-        {/* Top-right class crest emblem */}
         <span
           aria-hidden="true"
-          style={{ color: isSel ? accent : st.crestTint }}
+          style={{ color: isSel ? NEUTRAL_ACCENT : st.crestTint }}
           className="pointer-events-none absolute top-[6%] right-[7%] z-20 flex h-[clamp(20px,3.6dvh,28px)] w-[clamp(20px,3.6dvh,28px)] items-center justify-center rounded-lg bg-black/60 transition-transform duration-200 group-hover:scale-105"
         >
           <ClassEmblem servantClass={id} className="h-[64%] w-[64%]" />
         </span>
 
-        {/* Full-body portrait framed cleanly above bottom nameplate */}
         <div className="relative z-10 flex min-h-0 w-full flex-1 items-end justify-center overflow-hidden px-[6%] pt-[8%] pb-[22%]">
           <img
             src={`/portraits/${id}.png`}
@@ -195,7 +177,6 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
           />
         </div>
 
-        {/* Measured bottom gradient scrim + clean typographic nameplate */}
         <div
           className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col justify-end px-[8%] pt-[18%] pb-[7%]"
           style={{
@@ -220,11 +201,10 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
           </p>
         </div>
 
-        {/* Selected elemental bottom accent bar */}
         {isSel && (
           <span
             aria-hidden="true"
-            style={{ backgroundColor: accent }}
+            style={{ backgroundColor: NEUTRAL_ACCENT }}
             className="pointer-events-none absolute inset-x-0 bottom-0 z-30 h-[3px]"
           />
         )}
@@ -306,68 +286,19 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
       {titleViewMode === 'hero' ? (
         <>
           <div className="pointer-events-none flex min-h-0 flex-1 items-center justify-between gap-[1.5vw]">
-            {/* Left Flanking Wing (26–27% width band) */}
             <div className="grid h-[min(78dvh,580px)] w-[clamp(210px,27vw,376px)] grid-cols-2 grid-rows-2 gap-[clamp(6px,1.2dvh,12px)]">
               {LEFT_CLASSES.map((id) => renderPedestalCard(id))}
             </div>
 
-            {/* Center Open 3D Stage (42%+ width band) */}
-            <div className="pointer-events-none relative flex h-full flex-1 items-center justify-center">
-              {selectionStep === 'element' && (
-                <div
-                  className="pointer-events-none fixed top-1/2 left-1/2 z-[35] h-0 w-0"
-                  style={
-                    {
-                      '--orb-r': 'clamp(82px, min(26dvh, 16vw), 180px)',
-                    } as React.CSSProperties
-                  }
-                >
-                  {ELEMENT_ORDER.map((id, idx) => {
-                    const e = ELEMENTS[id];
-                    const isSel = element === id;
-                    const rad = (ORB_ANGLES_DEG[idx] * Math.PI) / 180;
-                    const cos = Math.cos(rad).toFixed(4);
-                    const negSin = (-Math.sin(rad)).toFixed(4);
+            <div className="pointer-events-none relative flex h-full flex-1 items-center justify-center" />
 
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => {
-                          if (isSel) onStartRun();
-                          else onSelectElement(id);
-                        }}
-                        aria-pressed={isSel}
-                        aria-label={isSel ? `Confirm ${e.name} and enter Park Lobby` : `Select ${e.name} element: ${e.description}`}
-                        style={{
-                          transform: `translate(calc(-50% + var(--orb-r) * ${cos}), calc(-50% + var(--orb-r) * ${negSin})) scale(${isSel ? 1.15 : 1})`,
-                          background: `radial-gradient(circle at 32% 30%, #ffffffdd 0%, ${e.color}ee 45%, #09090b 100%)`,
-                          borderColor: isSel ? '#ffffff' : `${e.color}cc`,
-                          boxShadow: isSel
-                            ? `0 0 28px ${e.color}, 0 0 12px #ffffffaa`
-                            : `0 0 16px ${e.color}88`,
-                        }}
-                        className={`pointer-events-auto absolute top-0 left-0 flex h-[clamp(34px,9.5dvh,52px)] w-[clamp(34px,9.5dvh,52px)] items-center justify-center rounded-full border-2 text-white transition-all duration-300 hover:scale-110 active:scale-95 focus-visible:outline-2 focus-visible:outline-white ${
-                          isSel && !reducedMotion ? 'ring-2 ring-white/70' : ''
-                        }`}
-                      >
-                        <ElementEmblem element={id} className="h-[52%] w-[52%] drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]" />
-                        <span className="sr-only">{e.name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Right Flanking Wing (26–27% width band) */}
             <div className="grid h-[min(78dvh,580px)] w-[clamp(210px,27vw,376px)] grid-cols-2 grid-rows-2 gap-[clamp(6px,1.2dvh,12px)]">
               {RIGHT_CLASSES.map((id) => renderPedestalCard(id))}
 
               <button
                 type="button"
-                onClick={handleRandomLoadout}
-                aria-label="Randomize Servant Class and Element"
+                onClick={handleRandomClass}
+                aria-label="Randomize Servant Class"
                 style={{
                   background:
                     'radial-gradient(ellipse 85% 65% at 50% 38%, rgba(217, 119, 6, 0.28) 0%, rgba(28, 25, 23, 0.94) 72%, #0c0a09 100%)',
@@ -387,13 +318,19 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
             </div>
           </div>
 
-          {/* Bottom Hint */}
-          <div className="pointer-events-auto relative z-40 mx-auto flex flex-col items-center gap-1">
+          {/* Bottom Enter Action & Hint */}
+          <div className="pointer-events-auto relative z-40 mx-auto flex flex-col items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onStartRun}
+              style={{ backgroundColor: NEUTRAL_ACCENT }}
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-xl px-6 py-2 font-display text-xs font-extrabold tracking-wide text-stone-950 shadow-xl transition hover:brightness-110 active:scale-95 focus-visible:outline-2 focus-visible:outline-white whitespace-nowrap shrink-0"
+            >
+              <ResumePlayIcon className="h-4 w-4" />
+              <span>Enter as {CLASSES[servantClass].name}</span>
+            </button>
             <div className="hidden text-[10px] font-medium text-stone-300/90 drop-shadow md:block">
-              Drag center 3D hero to inspect 360° ·{' '}
-              {selectionStep === 'element'
-                ? 'Tap an Elemental orb to preview, tap again or press Enter to enter Kidapawan Park'
-                : 'Select a Servant card to attune element'}
+              Select a Servant · Drag center 3D hero to inspect 360° · Plain damage until Elemental Stones are socketed
             </div>
           </div>
         </>
@@ -408,8 +345,8 @@ export const TitleSelectionStage: React.FC<TitleSelectionStageProps> = ({
           <button
             type="button"
             onClick={onStartRun}
-            style={{ backgroundColor: accent }}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl px-5 py-2 font-display text-xs font-extrabold text-stone-950 shadow-lg transition hover:brightness-110 active:scale-95 focus-visible:outline-2 focus-visible:outline-white"
+            style={{ backgroundColor: NEUTRAL_ACCENT }}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl px-5 py-2 font-display text-xs font-extrabold text-stone-950 shadow-lg transition hover:brightness-110 active:scale-95 focus-visible:outline-2 focus-visible:outline-white whitespace-nowrap shrink-0"
           >
             <ResumePlayIcon className="h-4 w-4" />
             <span>Enter Park Lobby</span>

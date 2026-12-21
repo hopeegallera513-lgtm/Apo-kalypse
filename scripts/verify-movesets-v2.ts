@@ -65,16 +65,41 @@ const windupsSorted = Array.from(distinctWindups).sort((a, b) => a - b);
 const minWindup = windupsSorted[0];
 const maxWindup = windupsSorted[windupsSorted.length - 1];
 
-assert(minWindup === 45, `Expected min windup 45ms, got ${minWindup}ms`);
-assert(maxWindup === 175, `Expected max windup 175ms, got ${maxWindup}ms`);
+assert(minWindup === 55, `Expected min windup 55ms, got ${minWindup}ms`);
+assert(maxWindup === 170, `Expected max windup 170ms, got ${maxWindup}ms`);
 assert(
-  distinctWindups.size === 17,
-  `Expected 17 distinct windup values, got ${distinctWindups.size}: ${windupsSorted.join(', ')}`
+  distinctWindups.size === 14,
+  `Expected 14 distinct windup values, got ${distinctWindups.size}: ${windupsSorted.join(', ')}`
 );
 assert(
-  minMvPerSec >= 321.6 && maxMvPerSec <= 394.9,
-  `Expected MV%/s within [321.6, 394.9], got [${minMvPerSec}, ${maxMvPerSec}]`
+  minMvPerSec >= 197.8 && maxMvPerSec <= 428.2,
+  `Expected MV%/s within [197.8, 428.2], got [${minMvPerSec}, ${maxMvPerSec}]`
 );
+
+// Verify exact PDF sigilMax, single-mode charged attacks, and 100 Energy bursts
+const expectedSigilMax: Record<string, number> = {
+  saber: 6,
+  archer: 6,
+  lancer: 7,
+  rider: 7,
+  caster: 7,
+  assassin: 7,
+  berserker: 7,
+};
+for (const c of classes) {
+  assert(
+    c.sigilMax === expectedSigilMax[c.classId],
+    `${c.classId}: expected sigilMax ${expectedSigilMax[c.classId]}, got ${c.sigilMax}`
+  );
+  assert(
+    c.chargedAttack.mode === 'single',
+    `${c.classId}: expected chargedAttack.mode === 'single', got ${c.chargedAttack.mode}`
+  );
+  assert(
+    c.burstQ.energyCost === 100,
+    `${c.classId}: expected burstQ.energyCost === 100, got ${c.burstQ.energyCost}`
+  );
+}
 
 // Verify all legacy clip aliases resolve to valid v2.0 clips
 let unresolved = 0;

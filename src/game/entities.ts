@@ -26,6 +26,7 @@ import {
   buildHumanoidRig,
   CharacterRig,
   CharacterRigAnimator,
+  CombatLoopState,
   RigSockets,
 } from './characterRig';
 import {
@@ -77,6 +78,8 @@ export type {
   BossTelegraphDecalKind,
 };
 
+export type { CombatLoopState };
+
 export interface PlayerRig {
   group: THREE.Group;
   charLight: THREE.PointLight;
@@ -96,8 +99,11 @@ export interface PlayerRig {
   getActiveSkinId: () => CharacterSkinId;
   setGlowEnabled: (enabled: boolean) => void;
   playAttackClip: (clipName: string, durationSec?: number) => void;
+  playClip: (clipName: string, durationSec?: number) => void;
+  setCombatLoopState: (state: CombatLoopState) => void;
+  playExecCounter: (durationSec?: number) => void;
   setAttackPhase: (phase: AttackAnimPhase, progress: number) => void;
-  playSkillClip: (slot: 'skill1' | 'skill2') => void;
+  playSkillClip: (slot: 'skill1' | 'skill2', overrideClip?: string, durationSec?: number) => void;
   playHitReact: () => void;
   playEmote: (emote: string) => void;
   setShowcasePose: (pose: 'idle' | 'weapon' | 'runes' | null) => void;
@@ -467,12 +473,25 @@ export function createPlayerRig(
     playAttackClip: (clipName: string, durationSec?: number) => {
       classBundles[activeClass].animator.playOneShot(clipName, durationSec);
     },
+    playClip: (clipName: string, durationSec?: number) => {
+      classBundles[activeClass].animator.playOneShot(clipName, durationSec);
+    },
+    setCombatLoopState: (state: CombatLoopState) => {
+      classBundles[activeClass].animator.setCombatLoopState(state);
+    },
+    playExecCounter: (durationSec?: number) => {
+      const counterClip = CHARACTER_MOVESETS[activeClass].execCounterClip;
+      classBundles[activeClass].animator.playOneShot(counterClip, durationSec ?? 0.38);
+    },
     setAttackPhase: (phase: AttackAnimPhase, progress: number) => {
       classBundles[activeClass].animator.setAttackPhase(phase, progress);
     },
-    playSkillClip: (slot: 'skill1' | 'skill2') => {
-      const clipName = CHARACTER_MOVESETS[activeClass].skills[slot].animClip;
-      classBundles[activeClass].animator.playOneShot(clipName, slot === 'skill2' ? 0.46 : 0.34);
+    playSkillClip: (slot: 'skill1' | 'skill2', overrideClip?: string, durationSec?: number) => {
+      const clipName = overrideClip ?? CHARACTER_MOVESETS[activeClass].skills[slot].animClip;
+      classBundles[activeClass].animator.playOneShot(
+        clipName,
+        durationSec ?? (slot === 'skill2' ? 0.54 : 0.38)
+      );
     },
     playHitReact: () => {
       classBundles[activeClass].animator.playOneShot('HitReact', 0.22);
@@ -2726,6 +2745,7 @@ export interface ProjectileEntity {
   homingRate: number;
   fromEnemy?: boolean;
   spawnBilePool?: boolean;
+  element?: ElementType | null;
 }
 
 let nextProjId = 1;
@@ -2926,6 +2946,7 @@ export function reconfigureProjectileEntity(
   proj.homingRate = 14;
   proj.fromEnemy = fromEnemy;
   proj.spawnBilePool = spawnBilePool;
+  proj.element = undefined;
 
   proj.group.position.set(x, y, z);
   proj.group.rotation.set(0, Math.atan2(dirX, dirZ), 0);

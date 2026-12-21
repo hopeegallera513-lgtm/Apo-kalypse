@@ -994,14 +994,20 @@ function createStairRiserAOMaterial(
   mat.color.setHex(0xeae0cf);
 
   const prevCompile = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => 'kidapawan-stair-crevice-ao-v1';
+  mat.customProgramCacheKey = () => 'kidapawan-stair-crevice-ao-v2';
   mat.onBeforeCompile = (shader, renderer) => {
     if (prevCompile) prevCompile(shader, renderer);
     shader.vertexShader =
       'varying vec2 vStairUv;\nvarying vec3 vStairNormal;\n' +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nvStairUv = uv;\nvStairNormal = normal;'
+        `#include <begin_vertex>
+        #ifdef USE_UV
+          vStairUv = uv;
+        #else
+          vStairUv = vec2(0.0);
+        #endif
+        vStairNormal = normal;`
       );
     shader.fragmentShader =
       'varying vec2 vStairUv;\nvarying vec3 vStairNormal;\n' +

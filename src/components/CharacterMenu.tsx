@@ -10,7 +10,6 @@ import {
   LightningSurgeIcon,
   PadlockLockedIcon,
   PadlockUnlockedIcon,
-  SaveQuillIcon,
   SettingsCogIcon,
   ShieldCrestIcon,
   SignInGateIcon,
@@ -21,37 +20,31 @@ import {
 } from './FantasyIcons';
 import { AccessibilitySettings } from '../game/constants';
 import { FOUNTAIN_TIER_LABELS, PlayZone, computeFountainBonuses } from '../game/fountain';
-import { CLASSES, ELEMENTS, Loadout } from '../game/loadout';
+import { CLASSES, ELEMENT_ORDER, ELEMENTS, ElementType, Loadout } from '../game/loadout';
 import {
   ARTIFACT_SETS,
   ARTIFACT_SLOTS,
   Artifact,
   ArtifactSlot,
-  BuildPreset,
   Item,
   MATERIAL_INFO,
-  MAX_RUNE_RANK,
   RpgState,
-  RuneSocket,
-  SKILL_RUNES,
   SLOT_LABEL,
   STAT_LABEL,
   StatBlock,
   StatKey,
   Weapon,
   activeSetBonuses,
-  applyBuildPreset,
   artifactMain,
   autoEquipBest,
   awakenWeapon,
   bulkSalvageByRarity,
-  empowerRune,
+  equipElementalStone,
   equipItem,
   equippedItems,
   fmtStat,
+  getAvailableStoneCount,
   getDustReforgeCost,
-  getRuneEmpowerCost,
-  getRuneRank,
   isEquipped,
   itemLevelCost,
   itemLevelExpCost,
@@ -59,18 +52,23 @@ import {
   levelUpItem,
   reforgeArtifact,
   salvageArtifact,
-  saveBuildPreset,
   unequipItem,
-  unlockAndEquipRune,
   weaponAtk,
   weaponSub,
 } from '../game/rpg';
 import { BURSTS, SKILLS } from '../game/skills';
+import {
+  PLAIN_ELEMENT_VISUAL,
+  TALENT_SLOTS,
+  TALENT_SLOT_LABEL,
+  TALENT_SLOT_SHORT,
+  TalentSlot,
+} from '../game/talents';
 import { OfflineSaveState, RestoredSummary } from '../save/saveTypes';
 import { ClassEmblem, ElementEmblem } from './GameEmblems';
+import { CombatTalentsMenu } from './CombatTalentsMenu';
 import { ItemArtwork } from './ItemArtwork';
 import { OfflineRecoveryPanel } from './OfflineRecoveryPanel';
-import { SkillTreeGraph } from './SkillTreeGraph';
 import { FadeTransition } from './Transitions';
 
 export type { MenuTab, CharacterMenuProps } from './CharacterMenu.types';
@@ -103,7 +101,6 @@ interface Props {
   onSignInGoogle: () => void;
   onSignOut: () => void;
   onOpenFountain?: () => void;
-  onPresetSaved?: (preset: BuildPreset) => void;
   lockedItemIds?: ReadonlySet<string>;
 }
 
@@ -154,8 +151,8 @@ const LEFT_NAV_TABS: Array<{ id: MenuTab; label: string }> = [
   { id: 'character', label: 'Character' },
   { id: 'weapon', label: 'Weapon' },
   { id: 'artifacts', label: 'Artifacts' },
-  { id: 'runes', label: 'Runes' },
-  { id: 'skills', label: 'Skill Tree' },
+  { id: 'runes', label: 'Element Stones' },
+  { id: 'skills', label: 'Talents' },
   { id: 'items', label: 'Items' },
 ];
 
@@ -177,6 +174,7 @@ export const CharacterMenu: React.FC<Props> = ({
   onResetSave,
   offlineSaveState,
   onOfflineStateRestored,
+  onDragRotate,
   userDisplayName,
   cloudSyncStatus,
   isSigningIn = false,
@@ -184,7 +182,6 @@ export const CharacterMenu: React.FC<Props> = ({
   onDismissAuthError,
   onSignInGoogle,
   onSignOut,
-  onPresetSaved,
   lockedItemIds,
 }) => {
   const [attrDetailsOpen, setAttrDetailsOpen] = useState(false);
@@ -195,6 +192,7 @@ export const CharacterMenu: React.FC<Props> = ({
   const [lockedSubIdx, setLockedSubIdx] = useState<number | null>(null);
   const [artifactView, setArtifactView] = useState<'summary' | 'slot'>('summary');
   const [activeArtifactSlot, setActiveArtifactSlot] = useState<ArtifactSlot>('flower');
+  const [selectedStoneSocket, setSelectedStoneSocket] = useState<TalentSlot>('normal');
   const [confirmReset, setConfirmReset] = useState(false);
   const [forgeNote, setForgeNote] = useState<string | null>(null);
 
@@ -203,11 +201,16 @@ export const CharacterMenu: React.FC<Props> = ({
   const tierSubtitle =
     (FOUNTAIN_TIER_LABELS[fountain.visualTier] ?? '').split('·').pop()?.trim() || 'Dormant Basin';
   const cls = CLASSES[loadout.servantClass];
-  const el = ELEMENTS[loadout.element];
+  const primaryEquippedElement: ElementType | null =
+    TALENT_SLOTS.map((s) => rpg.equippedStones?.[s] ?? null).find((e) => e !== null) ?? null;
+  const el = primaryEquippedElement ? ELEMENTS[primaryEquippedElement] : {
+    ...PLAIN_ELEMENT_VISUAL,
+    affinity: 'Uninfused',
+  };
   const skill = SKILLS[loadout.servantClass];
   const burst = BURSTS[loadout.servantClass];
   const { weapon, artifacts } = equippedItems(rpg);
-  const sets = activeSetBonuses(rpg, loadout.element);
+  const sets = activeSetBonuses(rpg, primaryEquippedElement ?? loadout.element);
 
   const activeWeapon: Weapon | null =
     rpg.weapons.find((w) => w.id === selectedId) ?? weapon ?? rpg.weapons[0] ?? null;
@@ -338,9 +341,13 @@ export const CharacterMenu: React.FC<Props> = ({
         >
           <span
             className="flex h-[clamp(26px,5.6dvh,34px)] w-[clamp(26px,5.6dvh,34px)] shrink-0 items-center justify-center rounded-full border border-[#bfa77c] bg-[#faf6ee] shadow-sm"
-            style={{ color: el.color }}
+            style={{ color: primaryEquippedElement ? el.color : '#64748b' }}
           >
-            <ElementEmblem element={loadout.element} className="h-[58%] w-[58%]" />
+            {primaryEquippedElement ? (
+              <ElementEmblem element={primaryEquippedElement} className="h-[58%] w-[58%]" />
+            ) : (
+              <ClassEmblem servantClass={loadout.servantClass} className="h-[58%] w-[58%]" />
+            )}
           </span>
           <div className="min-w-0">
             <div className="font-display truncate text-[clamp(11px,1.45vw,15px)] font-bold tracking-wide text-[#352c21]">
@@ -361,6 +368,8 @@ export const CharacterMenu: React.FC<Props> = ({
           onPointerDown={(e) => e.stopPropagation()}
         >
           <div className="hidden md:flex items-center gap-2 rounded-full border border-[#bfa984]/85 bg-[#ede4d2]/95 px-3 py-1 font-mono-num text-[11px] font-bold text-[#3a3126] shadow-sm">
+            <span className="text-amber-800">Gold {(rpg.gold ?? 0).toLocaleString()}</span>
+            <span className="text-[#a89a81]">·</span>
             <span className="text-[#0369a1]">EXP {rpg.bankedExp.toLocaleString()}</span>
             <span className="text-[#a89a81]">·</span>
             <span className="text-amber-700">Shards {rpg.apoShards}</span>
@@ -446,7 +455,12 @@ export const CharacterMenu: React.FC<Props> = ({
         </nav>
 
         {tab === 'skills' ? (
-          <SkillTreeGraph rpg={rpg} onRpg={onRpg} />
+          <CombatTalentsMenu
+            rpg={rpg}
+            servantClass={loadout.servantClass}
+            onRpg={onRpg}
+            onDragRotate={onDragRotate}
+          />
         ) : (
           <>
             {/* Center Open 3D Character Viewport + Floating Orbital Artifact Ring on ARTIFACTS */}
@@ -513,10 +527,10 @@ export const CharacterMenu: React.FC<Props> = ({
               onPointerDown={(e) => e.stopPropagation()}
               className="pointer-events-auto z-40 mt-[clamp(28px,6.5dvh,42px)] flex max-h-[82dvh] w-[clamp(206px,45vw,340px)] sm:w-[clamp(248px,37vw,372px)] flex-col overflow-hidden rounded-xl sm:rounded-2xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 text-[#3a3126] shadow-[-16px_0_48px_rgba(0,0,0,0.45)]"
             >
-              {!inLobby && (isWeaponTab || tab === 'artifacts' || tab === 'runes') && (
+              {!inLobby && (isWeaponTab || tab === 'artifacts') && (
                 <div className="flex items-center gap-1.5 border-b border-[#38bdf8]/60 bg-[#e0f2fe]/95 px-2.5 sm:px-3.5 py-1 text-[9.5px] sm:text-[10.5px] font-semibold text-[#0c4a6e]">
                   <PadlockLockedIcon className="h-3 w-3 shrink-0 text-[#0891b2]" />
-                  <span className="truncate">Forge &amp; Rune upgrades unlock at Kidapawan Park.</span>
+                  <span className="truncate">Forge upgrades unlock at Kidapawan Park.</span>
                 </div>
               )}
 
@@ -1427,189 +1441,169 @@ export const CharacterMenu: React.FC<Props> = ({
                 )}
 
                 {/* ============================================================== */}
-                {/* TAB 4: RUNES (SKILL RUNES & PRESETS)                           */}
+                {/* TAB 4: ELEMENTAL STONES (5 PER-SKILL SOCKETS)                  */}
                 {/* ============================================================== */}
                 {tab === 'runes' && (
                   <div className="space-y-2.5 sm:space-y-3">
                     <div className="border-b border-[#cbbba0] pb-1.5">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <h2 className="font-display text-xs sm:text-sm font-bold text-[#352c21]">
-                          Skill Runes
+                          Elemental Stones
                         </h2>
-                        <span className="font-mono-num text-[9.5px] sm:text-[10.5px] font-bold text-violet-700">
-                          Tier {fountain.runeTierUnlocked} · Dust {rpg.materials.aetherDust}
+                        <span className="font-mono-num text-[9.5px] sm:text-[10.5px] font-bold text-[#5c4f3d]">
+                          {TALENT_SLOTS.filter((s) => (rpg.equippedStones?.[s] ?? null) !== null).length}/5 Infused
                         </span>
                       </div>
-                      <p className="mt-0.5 text-[9.5px] text-[#6b5c48]">
-                        Empower unlocked runes up to Rank {MAX_RUNE_RANK} (+6% potency/rank in PvE &amp; Co-op; Rank 1 in PvP).
+                      <p className="mt-0.5 text-[9.5px] leading-snug text-[#6b5c48]">
+                        Select a skill socket, then slot an Elemental Stone dropped by big wave bosses. Empty sockets deal plain, uninfused damage.
                       </p>
                     </div>
 
-                    {(['skill', 'charge', 'burst'] as RuneSocket[]).map((socket) => {
-                      const list = SKILL_RUNES.filter((r) => r.socket === socket);
-                      const eqId = rpg.equippedRunes[socket];
-                      return (
-                        <div key={socket} className="space-y-1">
-                          <div className="text-[9.5px] sm:text-[10.5px] font-bold tracking-wider text-[#5c4f3d] uppercase">
-                            {socket} Socket
-                          </div>
-                          {list.map((rune) => {
-                            const unlocked = rpg.unlockedRunes.includes(rune.id);
-                            const equipped = eqId === rune.id;
-                            const tierMet = fountain.runeTierUnlocked >= rune.tier;
-                            const runeRank = getRuneRank(rpg, rune.id);
-                            const empowerCost = unlocked ? getRuneEmpowerCost(runeRank) : null;
-                            const canAct =
-                              inLobby && tierMet && (unlocked || rpg.materials.aetherDust >= rune.costDust);
-                            const canEmpower =
-                              inLobby &&
-                              unlocked &&
-                              empowerCost !== null &&
-                              rpg.materials.aetherDust >= empowerCost;
-                            return (
-                              <div
-                                key={rune.id}
-                                className={`flex items-center justify-between gap-2 rounded-lg border p-1.5 sm:p-2 text-[10px] sm:text-[11px] ${
-                                  equipped
-                                    ? 'border-[#0891b2] bg-[#faf6ee] shadow-sm'
-                                    : 'border-[#d6c9b2] bg-[#f7f2e7]/90'
-                                }`}
+                    <div className="space-y-1.5">
+                      {TALENT_SLOTS.map((slot) => {
+                        const eqEl = rpg.equippedStones?.[slot] ?? null;
+                        const eqMeta = eqEl ? ELEMENTS[eqEl] : null;
+                        const isSelected = selectedStoneSocket === slot;
+                        return (
+                          <div
+                            key={slot}
+                            onClick={() => setSelectedStoneSocket(slot)}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setSelectedStoneSocket(slot);
+                              }
+                            }}
+                            className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border p-2 text-[10px] sm:text-[11px] transition ${
+                              isSelected
+                                ? 'border-[#0891b2] bg-[#faf6ee] ring-1 ring-[#0891b2]/40 shadow-sm'
+                                : 'border-[#d6c9b2] bg-[#f7f2e7]/85 hover:border-[#b49d76]'
+                            }`}
+                          >
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span
+                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border bg-[#ede4d2]"
+                                style={{
+                                  borderColor: eqMeta ? eqMeta.color : '#cbd5e1',
+                                  color: eqMeta ? eqMeta.color : '#64748b',
+                                }}
                               >
-                                <ItemArtwork
-                                  kind="rune"
-                                  itemId={rune.id}
-                                  rarity={rune.tier === 3 ? 5 : rune.tier >= 1 ? 4 : 3}
-                                  alt={rune.name}
-                                  sizeClass="h-7 w-7 sm:h-8 sm:w-8"
-                                />
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex flex-wrap items-center gap-1">
-                                    <span className="truncate font-bold text-[#352c21]">{rune.name}</span>
-                                    <span className="font-mono-num text-[9px] font-semibold text-[#75654f]">
-                                      T{rune.tier}
-                                    </span>
-                                    {unlocked && (
-                                      <span className="font-mono-num text-[9px] font-bold text-violet-700">
-                                        R{runeRank}/{MAX_RUNE_RANK}
-                                      </span>
-                                    )}
-                                  </div>
-                                  <p className="mt-0.5 text-[9.5px] leading-snug text-[#6b5c48] line-clamp-2">
-                                    {rune.desc}
-                                    {unlocked && runeRank > 1
-                                      ? ` (+${(runeRank - 1) * 6}% PvE Potency)`
-                                      : ''}
-                                  </p>
+                                {eqEl ? (
+                                  <ElementEmblem element={eqEl} className="h-4 w-4" />
+                                ) : (
+                                  <span className="h-2.5 w-2.5 rounded-full border border-slate-400 bg-slate-200/80" />
+                                )}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="truncate font-bold text-[#352c21]">
+                                  {TALENT_SLOT_LABEL[slot]}
                                 </div>
-                                <div className="flex flex-col items-end gap-1 shrink-0">
-                                  <button
-                                    type="button"
-                                    disabled={equipped || !canAct}
-                                    onClick={() => {
-                                      const next = unlockAndEquipRune(rpg, rune.id, activeZone);
-                                      if (next) onRpg(next);
-                                    }}
-                                    className={`inline-flex min-h-[24px] sm:min-h-[28px] shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[9.5px] sm:text-[10.5px] font-bold ${
-                                      equipped
-                                        ? 'border border-emerald-600/40 bg-emerald-50 text-emerald-700'
-                                        : 'border border-[#0e7490] bg-[#0891b2] text-white disabled:border-[#c2b59b] disabled:bg-[#d5cab4] disabled:text-[#847660]'
-                                    }`}
-                                  >
-                                    {equipped ? (
-                                      <span>Active</span>
-                                    ) : !tierMet ? (
-                                      <>
-                                        <PadlockLockedIcon className="h-2.5 w-2.5" />
-                                        <span>T{rune.tier}</span>
-                                      </>
-                                    ) : unlocked ? (
-                                      <span>Equip</span>
-                                    ) : (
-                                      <span>{rune.costDust} Dust</span>
-                                    )}
-                                  </button>
-                                  {unlocked && (
-                                    <button
-                                      type="button"
-                                      disabled={!canEmpower}
-                                      onClick={() => {
-                                        const next = empowerRune(rpg, rune.id, activeZone);
-                                        if (next) onRpg(next);
-                                      }}
-                                      className="inline-flex min-h-[22px] shrink-0 items-center gap-1 rounded-full border border-violet-500/45 bg-violet-50 px-2 py-0.5 font-mono-num text-[9px] font-bold text-violet-800 hover:bg-violet-100 disabled:border-[#c2b59b] disabled:bg-[#e5dac4] disabled:text-[#847660]"
-                                    >
-                                      {empowerCost === null
-                                        ? `R${MAX_RUNE_RANK} Max`
-                                        : `Empower · ${empowerCost} Dust`}
-                                    </button>
-                                  )}
+                                <div
+                                  className="text-[9.5px] font-semibold"
+                                  style={{ color: eqMeta ? eqMeta.color : '#64748b' }}
+                                >
+                                  {eqMeta ? `${eqMeta.name} Infused` : 'Plain (Neutral)'}
                                 </div>
                               </div>
+                            </div>
+                            {eqEl ? (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const next = equipElementalStone(rpg, slot, null);
+                                  if (next) onRpg(next);
+                                }}
+                                className="inline-flex min-h-[26px] shrink-0 items-center rounded-full border border-[#b49d76] bg-white px-2.5 py-0.5 text-[9.5px] sm:text-[10.5px] font-bold text-[#5c4f3d] hover:bg-[#faf6ee]"
+                              >
+                                Remove
+                              </button>
+                            ) : (
+                              <span className="shrink-0 text-[9.5px] font-semibold text-[#8c7b64]">
+                                {isSelected ? 'Selected' : 'Empty'}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="border-t border-[#cbbba0] pt-2">
+                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                        <h3 className="text-[10px] sm:text-[11px] font-bold tracking-wider text-[#5c4f3d] uppercase">
+                          Stone Satchel → {TALENT_SLOT_SHORT[selectedStoneSocket]}
+                        </h3>
+                        <span className="font-mono-num text-[9.5px] font-semibold text-[#75654f]">
+                          {ELEMENT_ORDER.reduce((sum, key) => sum + (rpg.elementalStones?.[key] ?? 0), 0)} Owned
+                        </span>
+                      </div>
+
+                      {ELEMENT_ORDER.every((key) => (rpg.elementalStones?.[key] ?? 0) <= 0) ? (
+                        <div className="rounded-lg border border-dashed border-[#c7b698] bg-[#f7f2e7]/70 px-3 py-4 text-center text-[10.5px] text-[#6b5c48]">
+                          Defeat big wave bosses to earn Elemental Stones.
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                          {ELEMENT_ORDER.map((stoneEl) => {
+                            const owned = rpg.elementalStones?.[stoneEl] ?? 0;
+                            if (owned <= 0) return null;
+                            const avail = getAvailableStoneCount(rpg, stoneEl);
+                            const alreadyHere = rpg.equippedStones?.[selectedStoneSocket] === stoneEl;
+                            const meta = ELEMENTS[stoneEl];
+                            const canSlot = !alreadyHere && avail > 0;
+                            return (
+                              <button
+                                key={stoneEl}
+                                type="button"
+                                disabled={!canSlot}
+                                onClick={() => {
+                                  const next = equipElementalStone(rpg, selectedStoneSocket, stoneEl);
+                                  if (next) onRpg(next);
+                                }}
+                                className={`flex items-center justify-between gap-2 rounded-lg border p-2 text-left transition ${
+                                  alreadyHere
+                                    ? 'border-emerald-600/50 bg-emerald-50/70'
+                                    : canSlot
+                                    ? 'border-[#d6c9b2] bg-[#faf6ee] hover:border-[#0891b2] active:scale-[0.98]'
+                                    : 'border-[#d6c9b2]/60 bg-[#ede4d2]/60 opacity-65'
+                                }`}
+                              >
+                                <div className="flex min-w-0 items-center gap-2">
+                                  <span
+                                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border bg-white"
+                                    style={{ borderColor: meta.color, color: meta.color }}
+                                  >
+                                    <ElementEmblem element={stoneEl} className="h-3.5 w-3.5" />
+                                  </span>
+                                  <div className="min-w-0">
+                                    <div className="truncate text-[10.5px] font-bold text-[#352c21]">
+                                      {meta.name} Stone
+                                    </div>
+                                    <div className="font-mono-num text-[9px] font-semibold text-[#6b5c48]">
+                                      {avail}/{owned} free
+                                    </div>
+                                  </div>
+                                </div>
+                                <span
+                                  className={`shrink-0 text-[9.5px] font-bold ${
+                                    alreadyHere
+                                      ? 'text-emerald-700'
+                                      : canSlot
+                                      ? 'text-[#0891b2]'
+                                      : 'text-[#8c7b64]'
+                                  }`}
+                                >
+                                  {alreadyHere ? 'Slotted' : canSlot ? 'Equip' : 'In Use'}
+                                </span>
+                              </button>
                             );
                           })}
                         </div>
-                      );
-                    })}
-
-                    <div className="border-t border-[#cbbba0] pt-2">
-                      <h3 className="mb-1.5 text-[10px] sm:text-[11px] font-bold tracking-wider text-[#5c4f3d] uppercase">
-                        Saved Build Presets (3 Slots)
-                      </h3>
-                      <div className="space-y-1.5">
-                        {[0, 1, 2].map((slotId) => {
-                          const preset = rpg.presets.find((p) => p.slotId === slotId);
-                          return (
-                            <div
-                              key={slotId}
-                              className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-[#d6c9b2] bg-[#f7f2e7]/90 p-2 text-[10px] sm:text-[11px]"
-                            >
-                              <div className="min-w-0">
-                                <div className="truncate font-bold text-[#352c21]">
-                                  {preset ? preset.name : `Preset Slot ${slotId + 1}`}
-                                </div>
-                                <div className="text-[9.5px] text-[#6b5c48] capitalize">
-                                  {preset ? `${preset.servantClass} · ${preset.element}` : 'Empty Slot'}
-                                </div>
-                              </div>
-                              <div className="flex gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const next = saveBuildPreset(
-                                      rpg,
-                                      slotId,
-                                      loadout,
-                                      `${cls.name} ${el.name}`
-                                    );
-                                    onRpg(next);
-                                    const saved = next.presets.find((p) => p.slotId === slotId);
-                                    if (saved) onPresetSaved?.(saved);
-                                  }}
-                                  className="inline-flex min-h-[26px] sm:min-h-[30px] items-center gap-1 rounded-full border border-[#b49d76] bg-[#faf6ee] px-2.5 py-0.5 text-[9.5px] sm:text-[10.5px] font-semibold text-[#3a3126] hover:bg-white"
-                                >
-                                  <SaveQuillIcon className="h-2.5 w-2.5" />
-                                  <span>Save</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={!preset || !inLobby}
-                                  onClick={() => {
-                                    const applied = applyBuildPreset(rpg, slotId);
-                                    if (applied) {
-                                      onRpg(applied.next);
-                                      onSelectLoadout(applied.loadout);
-                                    }
-                                  }}
-                                  className="min-h-[26px] sm:min-h-[30px] rounded-full border border-[#0e7490] bg-[#0891b2] px-2.5 py-0.5 text-[9.5px] sm:text-[10.5px] font-bold text-white disabled:border-[#c2b59b] disabled:bg-[#d5cab4] disabled:text-[#847660]"
-                                >
-                                  Apply
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
+                      )}
                     </div>
+
                   </div>
                 )}
 

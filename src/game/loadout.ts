@@ -300,15 +300,14 @@ export function getRandomPerkChoices(currentRanks: Record<string, number>): Perk
 
 export function combineMods(l: Loadout, perkRanks?: Record<string, number>): StatMods {
   const a = CLASSES[l.servantClass].mods;
-  const b = ELEMENTS[l.element].mods;
 
-  let hp = a.hp * b.hp;
-  let speed = a.speed * b.speed;
-  let damage = a.damage * b.damage;
-  let cooldown = a.cooldown * b.cooldown;
-  let range = a.range * b.range;
-  let dashCooldown = a.dashCooldown * b.dashCooldown;
-  let damageTaken = a.damageTaken * b.damageTaken;
+  let hp = a.hp;
+  let speed = a.speed;
+  let damage = a.damage;
+  let cooldown = a.cooldown;
+  let range = a.range;
+  let dashCooldown = a.dashCooldown;
+  let damageTaken = a.damageTaken;
   let critChanceBonus = 0;
   let critMultBonus = 0;
   let elementPotencyBonus = 0;

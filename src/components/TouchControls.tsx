@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ELEMENTS, ElementType, ServantClass } from '../game/loadout';
+import { PLAIN_ELEMENT_VISUAL } from '../game/talents';
 import { BufferedActionType, InputBuffer } from '../game/combat/inputBuffer';
 import {
   DashBootIcon,
@@ -12,7 +13,7 @@ import { ClassEmblem, ElementEmblem } from './GameEmblems';
 
 interface TouchControlsProps {
   servantClass: ServantClass;
-  element: ElementType;
+  element: ElementType | null;
   onJoystickMove: (nx: number, ny: number) => void;
   onAttackHeldChange: (held: boolean) => void;
   onDash: () => void;
@@ -140,7 +141,7 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
   const [attackPressed, setAttackPressed] = useState(false);
   const showKeyHints = useDesktopKeyHints();
 
-  const elDef = ELEMENTS[element];
+  const elDef = element ? ELEMENTS[element] : PLAIN_ELEMENT_VISUAL;
   const dashReady = dashCooldownRatio <= 0.01 && !isExhausted;
   const skillReady = skillCooldownRatio <= 0.01;
   const burstReady = energy >= 1;
@@ -290,7 +291,11 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
               className="inline-flex items-center justify-center text-white/95"
               style={{ width: 'calc(24 * var(--tc-u))', height: 'calc(24 * var(--tc-u))' }}
             >
-              <ElementEmblem element={element} className="h-full w-full" />
+              {element ? (
+                <ElementEmblem element={element} className="h-full w-full" />
+              ) : (
+                <ClassEmblem servantClass={servantClass} className="h-full w-full" />
+              )}
             </span>
           </div>
         </div>

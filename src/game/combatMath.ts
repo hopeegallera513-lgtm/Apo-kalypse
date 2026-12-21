@@ -1,7 +1,7 @@
 export const HITSTOP_MIN_SEC = 0.030;
 export const HITSTOP_MAX_SEC = 0.095;
-export const PARRY_WINDOW_SEC = 0.28;
-export const PERFECT_PARRY_WINDOW_SEC = 0.14;
+export const PARRY_WINDOW_SEC = 0.38;
+export const PERFECT_PARRY_WINDOW_SEC = 0.15;
 export const PERFECT_DODGE_DEFAULT_WINDOW_SEC = 0.42;
 export const POISE_DECAY_DELAY_SEC = 3.5;
 export const POISE_DECAY_RATE_PER_SEC = 14;
@@ -115,6 +115,7 @@ export function evaluatePerfectDodge(input: PerfectDodgeInput): PerfectDodgeResu
 export interface ParryWindowInput {
   parryActiveSec: number;
   parryElapsedSec?: number;
+  perfectParryWindowSec?: number;
   attackerInSwingOrWindup: boolean;
   incomingDamage: number;
   attackerPoiseMax: number;
@@ -144,7 +145,10 @@ export function evaluateParryWindow(input: ParryWindowInput): ParryResult {
   }
 
   const elapsed = Number.isFinite(input.parryElapsedSec) ? input.parryElapsedSec! : 0;
-  const isPerfectParry = elapsed <= PERFECT_PARRY_WINDOW_SEC || input.attackerInSwingOrWindup;
+  const perfectWindow = Number.isFinite(input.perfectParryWindowSec)
+    ? input.perfectParryWindowSec!
+    : PERFECT_PARRY_WINDOW_SEC;
+  const isPerfectParry = elapsed <= perfectWindow || input.attackerInSwingOrWindup;
   const safeIncoming = Number.isFinite(input.incomingDamage) ? Math.max(0, input.incomingDamage) : 0;
   const safePoiseMax = Number.isFinite(input.attackerPoiseMax) ? Math.max(0, input.attackerPoiseMax) : 0;
 

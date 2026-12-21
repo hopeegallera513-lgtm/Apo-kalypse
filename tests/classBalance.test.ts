@@ -98,8 +98,11 @@ test('WASM computeClassDamageMultiplier matches TypeScript fallback 1:1 across a
   }
 });
 
-test('normal chains, movesets, skills, charges, and bursts stay synchronized and balanced', () => {
+import { MOVESETS_V2 } from '../src/game/movesetsV2';
+
+test('normal chains, movesets, skills, charges, and bursts stay synchronized with MOVESETS_V2 and balanced', () => {
   for (const id of CLASS_ORDER) {
+    const v2 = MOVESETS_V2[id];
     const chain = ATTACK_CHAINS[id];
     const moveset = CHARACTER_MOVESETS[id];
     const skill = SKILLS[id];
@@ -107,26 +110,53 @@ test('normal chains, movesets, skills, charges, and bursts stay synchronized and
     const burst = BURSTS[id];
     const dmgMod = CLASSES[id].mods.damage;
 
-    assert.equal(chain.length, 4, `${id} should have a 4-step combo chain`);
-    for (const step of chain) {
-      assert.ok(step.dmg >= 0.7 && step.dmg <= 2.6, `${id} step ${step.name} dmg ${step.dmg} out of range`);
-    }
+    assert.equal(chain.length, v2.hitCount, `${id} should have a ${v2.hitCount}-step v2 combo chain`);
+    const minBand = id === 'caster' ? 190 : 320;
+    const maxBand = id === 'assassin' ? 435 : 400;
+    assert.ok(
+      v2.baseMvPerSec >= minBand && v2.baseMvPerSec <= maxBand,
+      `${id} baseMvPerSec ${v2.baseMvPerSec} out of parity band [${minBand}, ${maxBand}]`
+    );
 
-    for (const ms of Object.values(moveset.steps)) {
+    for (let i = 0; i < chain.length; i++) {
+      const step = chain[i];
+      const v2Step = v2.lightChain[i];
+      assert.equal(step.id, v2Step.id, `${id} step ${i} id mismatch`);
+      assert.equal(step.animClip, v2Step.clip, `${id} step ${i} animClip mismatch`);
+      assert.equal(step.windupMs, v2Step.windupMs, `${id} step ${i} windupMs mismatch`);
+      assert.equal(step.activeMs, v2Step.activeMs, `${id} step ${i} activeMs mismatch`);
+      assert.equal(step.recoveryMs, v2Step.recoveryMs, `${id} step ${i} recoveryMs mismatch`);
+      assert.equal(step.cancelWindowStartMs, v2Step.cancelWindowStartMs, `${id} step ${i} cancelWindowStartMs mismatch`);
+      assert.equal(step.energyGain, v2Step.energyGain, `${id} step ${i} energyGain mismatch`);
+      assert.ok(Math.abs(step.dmg - v2Step.mvPercent / 100) < 1e-6, `${id} step ${step.name} dmg mismatch`);
+      assert.ok(step.dmg >= 0.6 && step.dmg <= 3.15, `${id} step ${step.name} dmg ${step.dmg} out of range`);
+
+      const ms = moveset.steps[step.id];
+      assert.ok(ms, `${id} moveset missing step ${step.id}`);
+      assert.equal(ms.animClip, v2Step.clip);
       assert.ok(
-        ms.damageMultiplier >= 0.7 && ms.damageMultiplier <= 2.6,
-        `${id} moveset step ${ms.id} damageMultiplier ${ms.damageMultiplier} out of range`
+        Math.abs(ms.damageMultiplier - v2Step.mvPercent / 100) < 1e-6,
+        `${id} moveset step ${ms.id} damageMultiplier mismatch`
       );
     }
 
-    // Effective Skill & Burst multipliers (base dmgMod * ability mult) stay within balanced parity bands
-    const effSkill = dmgMod * skill.mult;
-    const effCharge = dmgMod * charge.mult;
-    const effBurst = dmgMod * burst.mult;
+    assert.ok(Math.abs(skill.mult - v2.skillE.mvPercent / 100) < 1e-6);
+    assert.equal(skill.cd, v2.skillE.cooldownSec);
+    assert.equal(skill.energyGain, v2.skillE.energyGain);
 
-    assert.ok(effSkill >= 1.95 && effSkill <= 2.5, `${id} effective skill mult ${effSkill.toFixed(2)} out of band`);
-    assert.ok(effCharge >= 2.05 && effCharge <= 2.9, `${id} effective charge mult ${effCharge.toFixed(2)} out of band`);
-    assert.ok(effBurst >= 3.3 && effBurst <= 4.1, `${id} effective burst mult ${effBurst.toFixed(2)} out of band`);
+    assert.equal(charge.mode, v2.chargedAttack.mode);
+    assert.ok(Math.abs(charge.mult - v2.chargedAttack.mvPercent / 100) < 1e-6);
+
+    assert.ok(Math.abs(burst.mult - v2.burstQ.mvPercent / 100) < 1e-6);
+    assert.equal(burst.cd, v2.burstQ.cooldownSec);
+    assert.equal(burst.energyCost, 100, `${id} burst energyCost must be 100 per PDF v2.0`);
+
+    const effSkill = dmgMod * skill.mult;
+    const effBurst = dmgMod * burst.mult;
+    assert.ok(skill.mult >= 1.1 && skill.mult <= 1.75, `${id} skill mult ${skill.mult.toFixed(2)} out of PDF band`);
+    assert.ok(burst.mult >= 3.8 && burst.mult <= 4.8, `${id} burst mult ${burst.mult.toFixed(2)} out of PDF band`);
+    assert.ok(effSkill >= 1.1 && effSkill <= 2.1, `${id} effective skill mult ${effSkill.toFixed(2)} out of PDF band`);
+    assert.ok(effBurst >= 3.7 && effBurst <= 5.6, `${id} effective burst mult ${effBurst.toFixed(2)} out of PDF band`);
 
     assert.equal(moveset.skills.skill1.damageMultiplier, skill.mult);
     assert.equal(moveset.skills.skill1.cooldownMs, Math.round(skill.cd * 1000));

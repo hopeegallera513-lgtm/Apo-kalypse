@@ -202,7 +202,8 @@ export function applyAtmosphereGrading<T extends THREE.MeshStandardMaterial>(
               atmoWn = mat3( instanceMatrix ) * atmoWn;
             #endif
             vAtmoWorldPos = ( modelMatrix * atmoWp ).xyz;
-            vAtmoWorldNormal = normalize( mat3( modelMatrix ) * atmoWn );
+            vec3 atmoWorldN = mat3( modelMatrix ) * atmoWn;
+            vAtmoWorldNormal = length( atmoWorldN ) > 1e-5 ? normalize( atmoWorldN ) : vec3( 0.0, 1.0, 0.0 );
           }`
         );
 
@@ -214,8 +215,8 @@ export function applyAtmosphereGrading<T extends THREE.MeshStandardMaterial>(
         {
           vec3 col = gl_FragColor.rgb;
           float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-          vec3 wN = normalize(vAtmoWorldNormal);
-          vec3 sunDirN = normalize(uSunDir);
+          vec3 wN = length(vAtmoWorldNormal) > 1e-5 ? normalize(vAtmoWorldNormal) : vec3(0.0, 1.0, 0.0);
+          vec3 sunDirN = length(uSunDir) > 1e-5 ? normalize(uSunDir) : vec3(0.0, 1.0, 0.0);
 
           // Soft organic world-space watercolor brush wash (skipped on low tier)
           if (uQualityLevel > 0.25) {
@@ -240,7 +241,8 @@ export function applyAtmosphereGrading<T extends THREE.MeshStandardMaterial>(
             vec3 sssTint = vec3(0.11, 0.14, 0.035) * wrapNdl * (1.0 - uBattleMix * 0.65);
             col += col * sssTint;
             if (uQualityLevel > 0.25) {
-              vec3 viewDirW = normalize(cameraPosition - vAtmoWorldPos);
+              vec3 viewDiffW = cameraPosition - vAtmoWorldPos;
+              vec3 viewDirW = length(viewDiffW) > 1e-5 ? normalize(viewDiffW) : vec3(0.0, 0.0, 1.0);
               float backScatter = pow(clamp(dot(viewDirW, -sunDirN) * 0.5 + 0.5, 0.0, 1.0), 2.8);
               col += vec3(0.10, 0.125, 0.035) * backScatter * upSun * (1.0 - uBattleMix * 0.75);
             }
@@ -265,8 +267,8 @@ export function applyAtmosphereGrading<T extends THREE.MeshStandardMaterial>(
 
           // Stylized warm bevel/edge highlight + backlit rim (skipped on low tier)
           if (uQualityLevel > 0.25) {
-            vec3 viewN = normalize(normal);
-            vec3 viewV = normalize(vViewPosition);
+            vec3 viewN = length(normal) > 1e-5 ? normalize(normal) : vec3(0.0, 0.0, 1.0);
+            vec3 viewV = length(vViewPosition) > 1e-5 ? normalize(vViewPosition) : vec3(0.0, 0.0, 1.0);
             float fresnel = pow(1.0 - clamp(abs(dot(viewN, viewV)), 0.0, 1.0), 3.0);
             float edgeHighlight = smoothstep(0.45, 0.86, fresnel) * smoothstep(0.05, 0.82, wN.y);
             vec3 rimColor = mix(vec3(0.058, 0.056, 0.044), vec3(0.105, 0.125, 0.048), ${isFoliage});
@@ -376,8 +378,8 @@ export function applyCharacterShading<T extends THREE.MeshStandardMaterial>(
         {
           vec3 col = gl_FragColor.rgb;
           float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-          vec3 viewN = normalize(normal);
-          vec3 viewV = normalize(vViewPosition);
+          vec3 viewN = length(normal) > 1e-5 ? normalize(normal) : vec3(0.0, 0.0, 1.0);
+          vec3 viewV = length(vViewPosition) > 1e-5 ? normalize(vViewPosition) : vec3(0.0, 0.0, 1.0);
 
           float maskSub = ${sub};
           float maskSheen = ${sheen};
@@ -441,7 +443,8 @@ export function applyCharacterShading<T extends THREE.MeshStandardMaterial>(
 
           // Crisp stepped metallic specular band on armor plates, gauntlets & buckles
           if (maskSpec > 0.001) {
-            vec3 halfVec = normalize(normalize(vec3(0.26, 0.70, 0.66)) + viewV);
+            vec3 halfRaw = normalize(vec3(0.26, 0.70, 0.66)) + viewV;
+            vec3 halfVec = length(halfRaw) > 1e-5 ? normalize(halfRaw) : viewV;
             float ndh = dot(viewN, halfVec);
             float sharpSpec = smoothstep(0.76, 0.82, ndh);
             float broadSpec = smoothstep(0.48, 0.58, ndh) * 0.28;

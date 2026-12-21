@@ -697,21 +697,6 @@ export const SignOutGateIcon: React.FC<FantasyIconProps> = ({ className, style }
   </svg>
 );
 
-/** Wax-sealed archive crystal — unmistakably Save Preset */
-export const SaveQuillIcon: React.FC<FantasyIconProps> = ({ className, style }) => (
-  <svg {...baseSvgProps(className, style)}>
-    <path
-      d="M5 4H16.5L19.5 7V19C19.5 19.8 18.8 20.5 18 20.5H5C4.2 20.5 3.5 19.8 3.5 19V5.5C3.5 4.7 4.2 4 5 4Z"
-      fill="currentColor"
-      fillOpacity="0.2"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinejoin="round"
-    />
-    <path d="M7.5 4V9H14.5V4M7.5 20.5V14H15.5V20.5" stroke="currentColor" strokeWidth="1.5" />
-  </svg>
-);
-
 /** Iron discard brazier — unmistakably Delete / Trash */
 export const TrashBinIcon: React.FC<FantasyIconProps> = ({ className, style }) => (
   <svg {...baseSvgProps(className, style)}>

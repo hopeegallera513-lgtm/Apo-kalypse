@@ -183,6 +183,14 @@ import {
   PvpMatchPhase,
   RemotePlayerState,
 } from '../multiplayer/protocol';
+import {
+  PLAIN_ELEMENT_VISUAL,
+  TalentSlot,
+  createEmptyEquippedStones,
+  createEmptyTalentLevels,
+  getTalentDamageMult,
+  getTalentPoiseMult,
+} from './talents';
 
 function createParkSkyTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -409,6 +417,7 @@ interface ZombieStatus {
   baseSpeed: number;
   primedElement?: ElementType;
   primedTimer?: number;
+  shadowMarks?: number;
 }
 const PLAZA_SPAWN_X = -10.5;
 const PLAZA_SPAWN_Z = 10.5;
@@ -487,13 +496,17 @@ export class KidapawanGameEngine {
 
   private renderer: THREE.WebGLRenderer | null = null;
   private composer: EffectComposer | null = null;
-  private renderPass!: RenderPass;
-  private charBloomPass!: LayerBloomPass;
-  private fxBloomPass!: LayerBloomPass;
+  private renderPass: RenderPass | null = null;
+  private charBloomPass: LayerBloomPass | null = null;
+  private fxBloomPass: LayerBloomPass | null = null;
   private mistOverlayPass: ShaderPass | null = null;
   private tiltShiftPass: ShaderPass | null = null;
-  private bloomSharedTarget!: THREE.WebGLRenderTarget;
-  private outputPass!: OutputPass;
+  private bloomSharedTarget: THREE.WebGLRenderTarget | null = null;
+  private outputPass: OutputPass | null = null;
+  private shaderErrorFallbackPending = false;
+  private emptyShaderErrorCount = 0;
+  private postProcessingUnavailable = false;
+  private isWebGL2 = false;
   private shadowTexelSize =
     (REALISTIC_VISUAL_CONFIG.shadowFrustumHalf * 2) / REALISTIC_VISUAL_CONFIG.shadowMapSize;
   private lastChunkFocusX = PLAZA_SPAWN_X;
@@ -668,6 +681,9 @@ export class KidapawanGameEngine {
   private loadout: Loadout = DEFAULT_LOADOUT;
   private mods: StatMods = combineMods(DEFAULT_LOADOUT);
   private stats: StatBlock = computeStats(createInitialRpg(), DEFAULT_LOADOUT);
+  private talentLevels: Record<TalentSlot, number> = createEmptyTalentLevels();
+  private equippedStones: Record<TalentSlot, ElementType | null> = createEmptyEquippedStones();
+  private activeTalentSlot: TalentSlot = 'skill';
   private chainIdx = 0;
   private chainTimer = 0;
   private curStep: AttackStep | null = null;
@@ -680,6 +696,8 @@ export class KidapawanGameEngine {
     recoverySec: number;
     elapsedSec: number;
     impactFired: boolean;
+    splitCount: number;
+    splitsFired: number;
   } | null = null;
   private statuses = new Map<ZombieEntity, ZombieStatus>();
   private skillCd = 0;
@@ -748,8 +766,29 @@ export class KidapawanGameEngine {
   private renderInterpolatedActive = false;
   private footstepMoteTimer = 0;
   private chargeVfxTimer = 0;
+  private chargeHoldVisualActive = false;
+  private isChannelingCharge = false;
+  private chargeChannelTickTimer = 0;
+  private chargeTier1Cued = false;
   private projWakeTick = 0;
   private aiRngSeed = 0x51a7f3c1;
+  // PDF Overhaul v2.0 Signature Passive state (zero-GC scalars)
+  private saberDefAtkBuffTimer = 0;
+  private saberDefAtkBonus = 0;
+  private archerVolleyRefundCd = 0;
+  private lancerTravelAccumM = 0;
+  private lancerVelocityStacks = 0;
+  private lancerVelocityTimer = 0;
+  private berserkerHitDuringSwing = false;
+  private riderSatchelTimer = 0;
+  private riderSatchelX = 0;
+  private riderSatchelZ = 0;
+  private riderSatchelDmg = 0;
+  private riderSatchelPotency = 1;
+  private riderSatchelKnock = 4.5;
+  private riderSatchelPoiseMult = 1;
+  private riderSatchelRadius = 6;
+  private activeSkillDefIgnore = 0;
 
   private triggerHitStop(sec: number): void {
     const clamped = Math.min(HITSTOP_MAX_SEC, Math.max(HITSTOP_MIN_SEC, sec));
@@ -835,10 +874,10 @@ export class KidapawanGameEngine {
         this.contextLostTimer = null;
         if (this.contextLost && !this.disposed) {
           this.callbacks.onFatalError(
-            'WebGL graphics context was lost by the browser GPU driver. Retry in Low-Power Mode or reload the browser tab.'
+            'WebGL graphics context could not be restored automatically. Retry in Low-Power Mode or reload the browser tab.'
           );
         }
-      }, 2500);
+      }, 6000);
     }
   };
   private onContextRestoredBound = () => {
@@ -848,12 +887,49 @@ export class KidapawanGameEngine {
       this.contextLostTimer = null;
     }
     if (!this.disposed && this.renderer) {
+      const gl = this.renderer.getContext();
+      if (gl.isContextLost()) return;
+      this.emptyShaderErrorCount = 0;
+      this.shaderErrorFallbackPending = false;
+      this.renderer.debug.checkShaderErrors = true;
       try {
-        if (!this.isSoftwareGl && !this.safeMode && this.scene && this.camera) {
-          this.renderer.compile(this.scene, this.camera);
+        // 1. Rebuild procedural sky/ground PMREM environment map for reflections
+        if (this.scene) {
+          this.scene.environment = null;
         }
-      } catch {
-        // Ignore shader prewarm failures during context recovery
+        if (this.envRenderTarget) {
+          this.envRenderTarget.dispose();
+          this.envRenderTarget = null;
+        }
+        this.envRenderTarget = createOutdoorDioramaEnvironment(this.renderer);
+        if (this.scene) {
+          this.scene.environment = this.envRenderTarget.texture;
+        }
+
+        // 2. Rebuild post-processing EffectComposer, bloom targets & depth texture
+        const w = Math.max(1, this.container.clientWidth || window.innerWidth);
+        const h = Math.max(1, this.container.clientHeight || window.innerHeight);
+        this.disposePostProcessing();
+        this.setupPostProcessing(w, h);
+
+        // 3. Invalidate shadow map so it regenerates cleanly on the next frame
+        if (this.renderer.shadowMap.enabled) {
+          this.renderer.shadowMap.needsUpdate = true;
+        }
+
+        // 4. Re-warm active pipeline shaders safely
+        if (!this.isSoftwareGl && !this.safeMode && this.scene && this.camera) {
+          this.prewarmPipelineShaders(false);
+        }
+      } catch (err) {
+        // If rebuilding post-processing fails during restore, drop safely to direct rendering
+        console.warn('Context recovery post-processing rebuild failed; falling back to direct rendering.', err);
+        this.postProcessingUnavailable = true;
+        this.disposePostProcessing();
+      } finally {
+        if (this.renderer) {
+          this.renderer.debug.checkShaderErrors = false;
+        }
       }
       this.callbacks.onContextRestored?.();
       this.lastTime = performance.now();
@@ -980,34 +1056,53 @@ export class KidapawanGameEngine {
         ];
 
     let canvas: HTMLCanvasElement | null = null;
-    let gl: WebGL2RenderingContext | null = null;
+    let gl: WebGLRenderingContext | WebGL2RenderingContext | null = null;
     let usingAntialias = requestMainAa;
     let creationReason = '';
+    this.isWebGL2 = false;
 
-    // Always allocate a fresh <canvas> per attempt per HTML5 Canvas getContext spec
-    for (const attempt of attempts) {
-      const candidate = document.createElement('canvas');
-      const onCreateErr = (ev: Event) => {
-        const status = (ev as WebGLContextEvent).statusMessage;
-        if (status) creationReason = status;
-      };
-      candidate.addEventListener('webglcontextcreationerror', onCreateErr, false);
-      let ctx: WebGL2RenderingContext | null = null;
+    const releaseCtx = (ctx: WebGLRenderingContext | WebGL2RenderingContext | null) => {
+      if (!ctx || ctx.isContextLost()) return;
       try {
-        ctx = candidate.getContext('webgl2', attempt.attrs) as WebGL2RenderingContext | null;
+        ctx.getExtension('WEBGL_lose_context')?.loseContext();
       } catch {
-        ctx = null;
+        // Ignore release errors
       }
-      candidate.removeEventListener('webglcontextcreationerror', onCreateErr, false);
+    };
 
-      if (ctx && !ctx.isContextLost()) {
-        canvas = candidate;
-        gl = ctx;
-        usingAntialias = attempt.aa;
-        break;
-      }
-      if (/blocked/i.test(creationReason)) {
-        break;
+    // Always allocate a fresh <canvas> per attempt per HTML5 Canvas getContext spec.
+    // Try WebGL2 first, then fall back cleanly to WebGL1 if WebGL2 is unavailable.
+    const contextTypes: Array<'webgl2' | 'webgl'> = ['webgl2', 'webgl'];
+    outer: for (const ctxType of contextTypes) {
+      for (const attempt of attempts) {
+        const candidate = document.createElement('canvas');
+        const onCreateErr = (ev: Event) => {
+          const status = (ev as WebGLContextEvent).statusMessage;
+          if (status) creationReason = status;
+        };
+        candidate.addEventListener('webglcontextcreationerror', onCreateErr, false);
+        let ctx: WebGLRenderingContext | WebGL2RenderingContext | null = null;
+        try {
+          ctx = candidate.getContext(ctxType, attempt.attrs) as
+            | WebGLRenderingContext
+            | WebGL2RenderingContext
+            | null;
+        } catch {
+          ctx = null;
+        }
+        candidate.removeEventListener('webglcontextcreationerror', onCreateErr, false);
+
+        if (ctx && !ctx.isContextLost()) {
+          canvas = candidate;
+          gl = ctx;
+          usingAntialias = attempt.aa;
+          this.isWebGL2 = ctxType === 'webgl2';
+          break outer;
+        }
+        releaseCtx(ctx);
+        if (/blocked/i.test(creationReason)) {
+          break outer;
+        }
       }
     }
 
@@ -1015,11 +1110,11 @@ export class KidapawanGameEngine {
       const reasonSuffix = creationReason ? ` (${creationReason})` : '';
       if (/blocked|context loss/i.test(creationReason)) {
         throw new Error(
-          `WebGL2 graphics context is blocked by the browser${reasonSuffix}. Refresh the main browser tab (or open in a new tab) to reset browser graphics.`
+          `WebGL graphics context is blocked by the browser${reasonSuffix}. Refresh the main browser tab (or open in a new tab) to reset browser graphics.`
         );
       }
       throw new Error(
-        `WebGL2 graphics context is unavailable${reasonSuffix}. Try Low-Power Mode or reload the browser tab.`
+        `WebGL graphics context is unavailable${reasonSuffix}. Try Low-Power Mode or reload the browser tab.`
       );
     }
 
@@ -1046,6 +1141,34 @@ export class KidapawanGameEngine {
       this.renderer.outputColorSpace = THREE.SRGBColorSpace;
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
       this.renderer.toneMappingExposure = 1.04;
+      this.renderer.debug.onShaderError = (errGl, program, glVert, glFrag) => {
+        if (this.disposed || this.contextLost || errGl.isContextLost()) {
+          return;
+        }
+        const programLog = (errGl.getProgramInfoLog(program) || '').trim();
+        const vertLog = (errGl.getShaderInfoLog(glVert) || '').trim();
+        const fragLog = (errGl.getShaderInfoLog(glFrag) || '').trim();
+        const hasDiagnostics = Boolean(programLog || vertLog || fragLog);
+
+        // If multi-pass post-processing is active, fall back cleanly to direct ACES + sRGB rendering
+        // on either empty driver link logs OR explicit post-processing/validation errors.
+        if (this.composer && !this.shaderErrorFallbackPending) {
+          this.postProcessingUnavailable = true;
+          this.shaderErrorFallbackPending = true;
+        }
+        if (!hasDiagnostics) {
+          this.emptyShaderErrorCount++;
+          if (this.emptyShaderErrorCount === 1) {
+            console.warn(
+              'WebGL shader program link failed with empty diagnostics; falling back to direct rendering.'
+            );
+          }
+          return;
+        }
+        console.warn(
+          `WebGL shader warning (fallback=${this.shaderErrorFallbackPending ? 'direct' : 'none'}): ${errGl.getError()}\n${programLog}\n${vertLog}\n${fragLog}`
+        );
+      };
       if (isTouchDevice && !this.qualityTierExplicitlySet) {
         this.qualityTier = 'medium';
         this.drs.setScale(0.85);
@@ -1218,89 +1341,7 @@ export class KidapawanGameEngine {
       this.fountainCamera.lookAt(5.2, 3.2, 0.0);
       this.fountainCamera.updateProjectionMatrix();
 
-      // Post-Processing EffectComposer with decoupled LayerBloomPass (Characters vs Attack FX) and OutputPass
-      const composerDpr = Math.min(window.devicePixelRatio || 1, this.getMaxDpr());
-      const rtW = Math.max(16, Math.round(width * composerDpr));
-      const rtH = Math.max(16, Math.round(height * composerDpr));
-      const depthTex = new THREE.DepthTexture(rtW, rtH);
-      depthTex.format = THREE.DepthFormat;
-      depthTex.type = THREE.UnsignedIntType;
-      const composerTarget = new THREE.WebGLRenderTarget(rtW, rtH, {
-        type: THREE.HalfFloatType,
-        depthBuffer: true,
-        depthTexture: depthTex,
-      });
-      composerTarget.texture.name = 'EffectComposer.rt1';
-      this.composer = new EffectComposer(this.renderer, composerTarget);
-      this.composer.setPixelRatio(composerDpr);
-      this.composer.setSize(width, height);
-
-      this.renderPass = new RenderPass(this.scene, this.camera);
-      this.composer.addPass(this.renderPass);
-
-      const effW = Math.max(16, Math.round((width * composerDpr) / 2));
-      const effH = Math.max(16, Math.round((height * composerDpr) / 2));
-      this.bloomSharedTarget = new THREE.WebGLRenderTarget(effW, effH, {
-        type: THREE.HalfFloatType,
-        depthBuffer: true,
-      });
-      this.bloomSharedTarget.texture.generateMipmaps = false;
-
-      // Characters Bloom: plain white aura, softer strength 0.25, wider radius 1.0, threshold 1.0
-      this.charBloomPass = new LayerBloomPass(
-        new THREE.Vector2(width * composerDpr, height * composerDpr),
-        0.25,
-        1.0,
-        1.0,
-        RENDER_LAYERS.CHARACTERS,
-        this.scene,
-        this.camera,
-        this.bloomSharedTarget,
-        true
-      );
-      this.charBloomPass.setUserEnabled(false);
-      this.composer.addPass(this.charBloomPass);
-
-      // Attack FX, Fountain Jets, Portals, Drops & Crystals Bloom: strength 0.42, radius 0.55, threshold 0.90
-      this.fxBloomPass = new LayerBloomPass(
-        new THREE.Vector2(width * composerDpr, height * composerDpr),
-        0.42,
-        0.55,
-        0.90,
-        RENDER_LAYERS.ATTACK_FX,
-        this.scene,
-        this.camera,
-        this.bloomSharedTarget
-      );
-      this.composer.addPass(this.fxBloomPass);
-
-      // Rolling mist cloud ring masking unloaded areas outside the 0.7x streamed window (depth-tested in 3D mode)
-      const mistPass = new ShaderPass(createRollingMistOverlayShader());
-      const baseMistRender = mistPass.render.bind(mistPass);
-      mistPass.render = (renderer, writeBuffer, readBuffer, deltaTime, maskActive) => {
-        const depth = readBuffer.depthTexture ?? null;
-        if (mistPass.uniforms.tDepth) {
-          mistPass.uniforms.tDepth.value = depth;
-        }
-        if (mistPass.uniforms.uHasDepth) {
-          mistPass.uniforms.uHasDepth.value = depth ? 1.0 : 0.0;
-        }
-        baseMistRender(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
-      };
-      this.mistOverlayPass = mistPass;
-      this.composer.addPass(this.mistOverlayPass);
-
-      // Lightweight diorama tilt-shift & depth framing pass
-      this.tiltShiftPass = new ShaderPass(createDioramaTiltShiftShader());
-      (this.tiltShiftPass.uniforms.uResolution.value as THREE.Vector2).set(
-        width * composerDpr,
-        height * composerDpr
-      );
-      this.composer.addPass(this.tiltShiftPass);
-
-      // OutputPass handles sRGB output and ACES tone mapping
-      this.outputPass = new OutputPass();
-      this.composer.addPass(this.outputPass);
+      this.setupPostProcessing(width, height);
       this.hemiLight = new THREE.HemisphereLight(
         REALISTIC_VISUAL_CONFIG.hemiSkyColor,
         REALISTIC_VISUAL_CONFIG.hemiGroundColor,
@@ -1464,7 +1505,7 @@ export class KidapawanGameEngine {
       topMesh.castShadow = true;
       this.summonStageGroup.add(topMesh);
 
-      const elemHex = ELEMENTS[this.loadout.element].hex;
+      const elemHex = this.getPrimaryElementHex();
       this.summonRingInnerMat = this.registry.trackMat(
         new THREE.MeshBasicMaterial({
           color: elemHex,
@@ -1574,9 +1615,6 @@ export class KidapawanGameEngine {
       this.applyAtmosphereVisuals(0);
       this.worldCtrl.setActiveZone('combat_zone', COMBAT_SPAWN_POS.x, COMBAT_SPAWN_POS.z, aspect);
       this.realisticVisuals?.applyToSubtree(this.scene);
-      if (useShadows) {
-        this.prewarmPipelineShaders(false);
-      }
       this.emitLoadProgress('shadersCombat', 1, 'Combat District shaders ready');
 
       this.emitLoadProgress(
@@ -1592,8 +1630,12 @@ export class KidapawanGameEngine {
 
       this.worldCtrl.setActiveZone('park_lobby', PLAZA_SPAWN_X, PLAZA_SPAWN_Z, aspect);
       this.realisticVisuals?.applyToSubtree(this.scene);
-      if (useShadows) {
-        this.prewarmPipelineShaders(true);
+      if (useShadows && !this.isSoftwareGl && !this.safeMode) {
+        this.prewarmPipelineShaders(false);
+      }
+      // Disable synchronous shader-error polling after warm-up for smooth runtime frame times
+      if (this.renderer && !this.shaderErrorFallbackPending) {
+        this.renderer.debug.checkShaderErrors = false;
       }
 
       if (this.qualityTierExplicitlySet) {
@@ -1630,9 +1672,119 @@ export class KidapawanGameEngine {
       this.lastTime = performance.now();
       this.scheduleNextFrame();
     } catch (err) {
+      if (!this.renderer) {
+        releaseCtx(gl);
+      }
       this.dispose();
       throw err;
     }
+  }
+
+  private setupPostProcessing(width: number, height: number): void {
+    if (!this.renderer || !this.scene || !this.camera) return;
+    const gl = this.renderer.getContext();
+    if (gl.isContextLost()) return;
+    const supportsFloatRt = Boolean(
+      gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')
+    );
+    const usePostProcessing =
+      !this.isSoftwareGl &&
+      !this.safeMode &&
+      !this.postProcessingUnavailable &&
+      supportsFloatRt;
+    if (!usePostProcessing) return;
+
+    const composerDpr = Math.min(window.devicePixelRatio || 1, this.getMaxDpr()) * this.drs.getScale();
+    const rtW = Math.max(16, Math.round(width * composerDpr));
+    const rtH = Math.max(16, Math.round(height * composerDpr));
+    const supportsDepthTex = this.isWebGL2 || Boolean(gl.getExtension('WEBGL_depth_texture'));
+
+    const rtOpts: THREE.RenderTargetOptions = {
+      type: THREE.HalfFloatType,
+      depthBuffer: true,
+    };
+    if (supportsDepthTex) {
+      const depthTex = new THREE.DepthTexture(rtW, rtH);
+      depthTex.format = THREE.DepthFormat;
+      depthTex.type = THREE.UnsignedIntType;
+      rtOpts.depthTexture = depthTex;
+    }
+    const composerTarget = new THREE.WebGLRenderTarget(rtW, rtH, rtOpts);
+    composerTarget.texture.name = 'EffectComposer.rt1';
+    this.composer = new EffectComposer(this.renderer, composerTarget);
+    this.composer.setPixelRatio(composerDpr);
+    this.composer.setSize(width, height);
+
+    this.renderPass = new RenderPass(this.scene, this.camera);
+    this.composer.addPass(this.renderPass);
+
+    const effW = Math.max(16, Math.round((width * composerDpr) / 2));
+    const effH = Math.max(16, Math.round((height * composerDpr) / 2));
+    this.bloomSharedTarget = new THREE.WebGLRenderTarget(effW, effH, {
+      type: THREE.HalfFloatType,
+      depthBuffer: true,
+    });
+    this.bloomSharedTarget.texture.generateMipmaps = false;
+
+    // Only allocate secondary character bloom pass on capable non-low-memory hardware
+    if (!this.isLowMemoryDevice && this.qualityTier !== 'low') {
+      this.charBloomPass = new LayerBloomPass(
+        new THREE.Vector2(width * composerDpr, height * composerDpr),
+        0.25,
+        1.0,
+        1.0,
+        RENDER_LAYERS.CHARACTERS,
+        this.scene,
+        this.camera,
+        this.bloomSharedTarget,
+        true
+      );
+      this.charBloomPass.setQualityTier(this.qualityTier);
+      this.charBloomPass.setUserEnabled(this.activeZone !== 'park_lobby');
+      this.composer.addPass(this.charBloomPass);
+    }
+
+    // Attack FX, Fountain Jets, Portals, Drops & Crystals Bloom
+    this.fxBloomPass = new LayerBloomPass(
+      new THREE.Vector2(width * composerDpr, height * composerDpr),
+      0.42,
+      0.55,
+      0.90,
+      RENDER_LAYERS.ATTACK_FX,
+      this.scene,
+      this.camera,
+      this.bloomSharedTarget
+    );
+    this.fxBloomPass.setQualityTier(this.qualityTier);
+    this.composer.addPass(this.fxBloomPass);
+
+    // Rolling mist cloud ring masking unloaded areas outside the 0.7x streamed window
+    const mistPass = new ShaderPass(createRollingMistOverlayShader());
+    const baseMistRender = mistPass.render.bind(mistPass);
+    mistPass.render = (renderer, writeBuffer, readBuffer, deltaTime, maskActive) => {
+      const depth = readBuffer.depthTexture ?? null;
+      if (mistPass.uniforms.tDepth) {
+        mistPass.uniforms.tDepth.value = depth;
+      }
+      if (mistPass.uniforms.uHasDepth) {
+        mistPass.uniforms.uHasDepth.value = depth ? 1.0 : 0.0;
+      }
+      baseMistRender(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
+    };
+    this.mistOverlayPass = mistPass;
+    this.composer.addPass(this.mistOverlayPass);
+
+    // Lightweight diorama tilt-shift & depth framing pass
+    this.tiltShiftPass = new ShaderPass(createDioramaTiltShiftShader());
+    (this.tiltShiftPass.uniforms.uResolution.value as THREE.Vector2).set(
+      width * composerDpr,
+      height * composerDpr
+    );
+    this.composer.addPass(this.tiltShiftPass);
+
+    // OutputPass handles sRGB output and ACES tone mapping
+    this.outputPass = new OutputPass();
+    this.composer.addPass(this.outputPass);
   }
 
   private attachEvents(): void {
@@ -1715,20 +1867,13 @@ export class KidapawanGameEngine {
       if (this.weaponRibbonTrail?.mesh) this.weaponRibbonTrail.mesh.visible = true;
       if (this.dashRibbonTrail?.mesh) this.dashRibbonTrail.mesh.visible = true;
 
+      if (this.renderer.getContext().isContextLost()) return;
       cam.layers.enable(RENDER_LAYERS.CHARACTERS);
       cam.layers.enable(RENDER_LAYERS.ATTACK_FX);
       this.renderer.compile(this.scene, cam);
-      if (lCam) {
+      if (lCam && !this.renderer.getContext().isContextLost()) {
         lCam.layers.enable(RENDER_LAYERS.CHARACTERS);
         lCam.layers.enable(RENDER_LAYERS.ATTACK_FX);
-        this.renderer.compile(this.scene, lCam);
-      }
-
-      // Also compile non-fog variants used during LayerBloomPass isolation
-      this.scene.fog = null;
-      this.scene.background = null;
-      this.renderer.compile(this.scene, cam);
-      if (lCam) {
         this.renderer.compile(this.scene, lCam);
       }
     } catch {
@@ -1821,9 +1966,9 @@ export class KidapawanGameEngine {
       const gl = this.renderer.getContext();
       if (!gl.isContextLost()) {
         const activeCam = this.getActiveRenderCamera();
-        if (this.composer) {
+        if (this.composer && this.renderPass && this.fxBloomPass) {
           this.renderPass.camera = activeCam;
-          this.charBloomPass.targetCamera = activeCam;
+          if (this.charBloomPass) this.charBloomPass.targetCamera = activeCam;
           this.fxBloomPass.targetCamera = activeCam;
           this.composer.render();
         } else {
@@ -1837,7 +1982,7 @@ export class KidapawanGameEngine {
     this.keys = {};
     this.joyVec.x = 0;
     this.joyVec.y = 0;
-    this.attackHeld = false;
+    this.cancelChargeAndParryLoops();
     this.activePointers.clear();
     this.lastPinchDist = null;
   }
@@ -1896,7 +2041,7 @@ export class KidapawanGameEngine {
   private handleKeyUp(e: KeyboardEvent): void {
     this.keys[e.code] = false;
     if (e.code === 'Space' || e.code === 'KeyJ') {
-      this.attackHeld = false;
+      this.releaseAttackHold();
     }
   }
 
@@ -2045,7 +2190,7 @@ export class KidapawanGameEngine {
   public setFountainFocus(focused: boolean): void {
     if (this.fountainFocus === focused) return;
     this.fountainFocus = focused;
-    this.attackHeld = false;
+    this.cancelChargeAndParryLoops();
     this.inputBuffer.clear();
     this.joyVec.x = 0;
     this.joyVec.y = 0;
@@ -2120,7 +2265,7 @@ export class KidapawanGameEngine {
   public triggerUpgradeEffect(): void {
     if (!this.playerRig) return;
     const pos = this.playerRig.group.position;
-    const elemHex = ELEMENTS[this.loadout.element]?.hex ?? 0xfbbf24;
+    const elemHex = this.getPrimaryElementHex();
     this.particles.burst(pos.x, pos.y + 1.1, pos.z, 0xfbbf24, 24, 5.5);
     this.particles.burst(pos.x, pos.y + 0.8, pos.z, elemHex, 16, 4.2);
     if (this.fountainFocus) {
@@ -2156,7 +2301,7 @@ export class KidapawanGameEngine {
         const pickedUid = this.remotePlayers?.pickRemotePlayer(this.pickRaycaster);
         if (pickedUid) {
           this.callbacks.onSelectRemotePlayer?.(pickedUid);
-          if (e.pointerType === 'mouse' && e.button === 0) this.attackHeld = false;
+          if (e.pointerType === 'mouse' && e.button === 0) this.cancelChargeAndParryLoops();
           if (this.activePointers.size < 2) this.lastPinchDist = null;
           return;
         }
@@ -2168,7 +2313,7 @@ export class KidapawanGameEngine {
       this.attackHeld = true;
     }
     if (e.pointerType === 'mouse' && e.button === 0) {
-      this.attackHeld = false;
+      this.releaseAttackHold();
     }
     if (this.activePointers.size < 2) {
       this.lastPinchDist = null;
@@ -2196,7 +2341,7 @@ export class KidapawanGameEngine {
     if (this.worldCtrl) {
       this.worldCtrl.setFountainVisualTier(this.fountainBonuses.visualTier);
       if (triggerPulse) {
-        this.worldCtrl.triggerFountainPulse(this.fountainFocus ? 0x38bdf8 : ELEMENTS[this.loadout.element].hex);
+        this.worldCtrl.triggerFountainPulse(this.fountainFocus ? 0x38bdf8 : this.getPrimaryElementHex());
         this.triggerUpgradeEffect();
       }
     }
@@ -2208,6 +2353,48 @@ export class KidapawanGameEngine {
     if (runeRanks) {
       this.runeRanks = { ...runeRanks };
     }
+  }
+
+  public setTalentLevels(levels: Record<TalentSlot, number>): void {
+    this.talentLevels = { ...createEmptyTalentLevels(), ...levels };
+  }
+
+  public setEquippedStones(stones: Record<TalentSlot, ElementType | null>): void {
+    this.equippedStones = { ...createEmptyEquippedStones(), ...stones };
+    this.applyLoadout();
+  }
+
+  private getSkillElement(slot: TalentSlot): ElementType | null {
+    return this.equippedStones[slot] ?? null;
+  }
+
+  private getSkillVisual(slot: TalentSlot): { name: string; color: string; hex: number } {
+    const el = this.getSkillElement(slot);
+    return el ? ELEMENTS[el] : PLAIN_ELEMENT_VISUAL;
+  }
+
+  private getPrimaryElement(): ElementType | null {
+    return (
+      this.equippedStones.normal ??
+      this.equippedStones.skill ??
+      this.equippedStones.burst ??
+      this.equippedStones.charge ??
+      this.equippedStones.parry ??
+      null
+    );
+  }
+
+  private getPrimaryElementHex(): number {
+    const el = this.getPrimaryElement();
+    return el ? ELEMENTS[el].hex : PLAIN_ELEMENT_VISUAL.hex;
+  }
+
+  private getTalentDmg(slot: TalentSlot): number {
+    return getTalentDamageMult(this.talentLevels[slot] ?? 1);
+  }
+
+  private getTalentPoise(slot: TalentSlot): number {
+    return getTalentPoiseMult(this.talentLevels[slot] ?? 1);
   }
 
   public setActiveRunBuffs(buffs: ActiveRunBuff[]): void {
@@ -2274,7 +2461,7 @@ export class KidapawanGameEngine {
         this.playerRig.playAttackClip(firstStep.animClip, Math.max(0.32, firstStep.dur));
       }
       const pp = this.playerRig.group.position;
-      this.particles?.burst(pp.x, pp.y + 0.9, pp.z, ELEMENTS[loadout.element].hex, 12, 5.5);
+      this.particles?.burst(pp.x, pp.y + 0.9, pp.z, this.getPrimaryElementHex(), 12, 5.5);
     }
   }
 
@@ -2298,9 +2485,10 @@ export class KidapawanGameEngine {
     if (!this.playerRig) {
       return;
     }
-    const elemHex = ELEMENTS[this.loadout.element].hex;
+    const primaryEl = this.getPrimaryElement();
+    const elemHex = primaryEl ? ELEMENTS[primaryEl].hex : PLAIN_ELEMENT_VISUAL.hex;
     this.playerRig.slashMat.uniforms.uColor.value.setHex(elemHex);
-    this.playerRig.setWeaponClass(this.loadout.servantClass, elemHex, this.loadout.element);
+    this.playerRig.setWeaponClass(this.loadout.servantClass, elemHex, primaryEl ?? undefined);
     if (this.summonSphereMat) {
       this.summonSphereMat.uniforms.uAccentColor.value.setHex(elemHex);
     }
@@ -2759,9 +2947,9 @@ export class KidapawanGameEngine {
     if (clip) {
       this.playerRig.playAttackClip(clip.animClip, 0.52);
     }
-    this.sound.playSlash(chain.length - 1, this.loadout.element);
+    this.sound.playSlash(chain.length - 1, this.getPrimaryElement() ?? undefined);
 
-    const elemHex = ELEMENTS[this.loadout.element].hex;
+    const elemHex = this.getPrimaryElementHex();
     const spawnY = getGroundElevation(PLAZA_SPAWN_X, PLAZA_SPAWN_Z);
     this.particles.burst(PLAZA_SPAWN_X, spawnY + 1.3, PLAZA_SPAWN_Z, elemHex, 36, 9.5);
     this.particles.burst(PLAZA_SPAWN_X, spawnY + 1.1, PLAZA_SPAWN_Z, 0xe0f2fe, 20, 7.0);
@@ -2843,10 +3031,70 @@ export class KidapawanGameEngine {
 
   public setAttackHeld(held: boolean): void {
     this.sound.unlock();
-    this.attackHeld = held;
-    if (held && this.phase === 'playing') {
-      this.bufferInput('attack');
+    if (held) {
+      this.attackHeld = true;
+      if (this.phase === 'playing') {
+        this.bufferInput('attack');
+      }
+    } else {
+      this.releaseAttackHold();
     }
+  }
+
+  private cancelChargeAndParryLoops(): void {
+    this.attackHeld = false;
+    this.attackChargeTimer = 0;
+    this.chargeVfxTimer = 0;
+    this.chargeHoldVisualActive = false;
+    this.isChannelingCharge = false;
+    this.chargeChannelTickTimer = 0;
+    this.chargeTier1Cued = false;
+    this.parryActiveTimer = 0;
+    this.parryElapsedSec = 0;
+    this.playerRig?.setCombatLoopState('none');
+  }
+
+  private releaseAttackHold(): void {
+    const wasHeld = this.attackHeld;
+    const heldSec = this.attackChargeTimer;
+    this.attackHeld = false;
+    if (this.chargeHoldVisualActive) {
+      this.chargeHoldVisualActive = false;
+      this.playerRig?.setCombatLoopState('none');
+    }
+    if (this.isChannelingCharge) {
+      this.isChannelingCharge = false;
+      this.chargeChannelTickTimer = 0;
+      this.playerRig?.setCombatLoopState('none');
+      if (wasHeld && this.phase === 'playing') {
+        const msSet = CHARACTER_MOVESETS[this.loadout.servantClass];
+        const ovAtkCdMult = this.playerState.overdriveTimer > 0 ? 1 / (1 + OVERDRIVE_ATK_SPEED_BONUS) : 1;
+        this.playerRig?.playClip(msSet.chargeReleaseClip, 0.36 * ovAtkCdMult);
+      }
+    } else if (
+      wasHeld &&
+      this.phase === 'playing' &&
+      this.playerState.attackCd <= 0 &&
+      this.playerState.dashTimer <= 0
+    ) {
+      const chargeDef = CHARGE_ATTACKS[this.loadout.servantClass];
+      if (chargeDef.mode === 'two_tier') {
+        const ovAtkCdMult = this.playerState.overdriveTimer > 0 ? 1 / (1 + OVERDRIVE_ATK_SPEED_BONUS) : 1;
+        const rune = this.getResolvedRune('charge');
+        const tier1Sec = (chargeDef.tier1Sec ?? 0.38) * (rune?.cdMult ?? 1) * ovAtkCdMult;
+        if (heldSec >= tier1Sec) {
+          const msSet = CHARACTER_MOVESETS[this.loadout.servantClass];
+          this.inputBuffer.clear();
+          this.castChargeAttack(
+            chargeDef.tier1Mult ?? chargeDef.mult,
+            msSet.chargeAltClip ?? msSet.chargeReleaseClip
+          );
+        }
+      }
+    }
+    this.attackChargeTimer = 0;
+    this.chargeVfxTimer = 0;
+    this.chargeTier1Cued = false;
   }
 
   public toggleLockOn(): void {
@@ -2981,7 +3229,7 @@ export class KidapawanGameEngine {
       this.framePacing.reset();
       this.resetPhysicsPoseSnapshot();
     } else {
-      this.attackHeld = false;
+      this.cancelChargeAndParryLoops();
       this.inputBuffer.clear();
     }
     this.callbacks.onPhaseChange(next);
@@ -3054,12 +3302,10 @@ export class KidapawanGameEngine {
     this.hitstopTimer = 0;
     this.lastHitStopMs = 0;
     this.hitStopHistoryMs.length = 0;
-    this.parryActiveTimer = 0;
-    this.parryElapsedSec = 0;
     this.classResource = createClassResourceState(this.loadout.servantClass);
 
     this.playerRig.group.visible = true;
-    this.attackHeld = false;
+    this.cancelChargeAndParryLoops();
     this.cameraController.resetEffects();
     this.mods = combineMods(this.loadout);
 
@@ -3885,9 +4131,10 @@ export class KidapawanGameEngine {
     // Sigils cannot be accumulated while Overdrive Mode is active
     if (ps.overdriveTimer > 0) return;
     const cr = this.classResource;
-    cr.stacks = Math.min(SIGIL_MAX_COUNT, cr.stacks + amount);
+    const cap = cr.maxStacks > 0 ? cr.maxStacks : SIGIL_MAX_COUNT;
+    cr.stacks = Math.min(cap, cr.stacks + amount);
     cr.timer = 0;
-    if (cr.stacks >= SIGIL_MAX_COUNT) {
+    if (cr.stacks >= cap) {
       this.activateOverdrive();
     } else {
       this.syncHud(true);
@@ -3985,13 +4232,18 @@ export class KidapawanGameEngine {
       if (!isCounterStrike) {
         this.consumeStamina(STAMINA_NORMAL_ATTACK_COST);
       }
+      const msSet = CHARACTER_MOVESETS[this.loadout.servantClass];
       const fx = target.group.position.x - this.playerRig.group.position.x;
       const fz = target.group.position.z - this.playerRig.group.position.z;
       const d = Math.hypot(fx, fz) || 1;
-      const finMult = 1.85 + this.fountainBonuses.poiseBreakerRank * 0.25;
+      const execSlot: TalentSlot = isCounterStrike ? 'parry' : 'normal';
+      const execEl = this.getSkillElement(execSlot);
+      const finMult =
+        (msSet.execCounterMvPercent / 100 + this.fountainBonuses.poiseBreakerRank * 0.25) *
+        this.getTalentDmg(execSlot);
       const finDmg = this.applyDamageAndStagger(
         target,
-        this.stats.atk * finMult * (1 + this.stats.elemDmg),
+        this.stats.atk * finMult * (execEl ? 1 + this.stats.elemDmg : 1),
         0,
         fx / d,
         fz / d,
@@ -4003,8 +4255,10 @@ export class KidapawanGameEngine {
       const ovAtkCdMult = ps.overdriveTimer > 0 ? 1 / (1 + OVERDRIVE_ATK_SPEED_BONUS) : 1;
       ps.attackCd = 0.36 * ovAtkCdMult;
       ps.slashTimer = 0.32 * ovAtkCdMult;
-      this.playerRig.playAttackClip('finisher', 0.36 * ovAtkCdMult);
-      this.sound.playFinisher(this.loadout.element);
+      this.playerRig.playExecCounter(0.38 * ovAtkCdMult);
+      const energyResonanceMult = 1 + this.fountainBonuses.overdriveRank * 0.15;
+      this.gainEnergy(msSet.execCounterEnergyGain * energyResonanceMult);
+      this.sound.playFinisher(execEl ?? undefined);
       this.addTrauma(0.65);
       this.triggerHitStop(
         computeHitStopSec({
@@ -4066,11 +4320,16 @@ export class KidapawanGameEngine {
     this.playerRig.playAttackClip(step.animClip, swingDur);
     this.playerRig.slashMesh.visible = false;
 
-    const movesetSteps = Object.values(CHARACTER_MOVESETS[this.loadout.servantClass].steps);
-    const ms = movesetSteps.find((s) => s.animClip === step.animClip);
-    const windupSec = Math.min(0.085, (ms ? ms.windupMs / 1000 : swingDur * 0.22) * 0.45 * ovAtkCdMult);
-    const activeSec = Math.max(0.06, (ms ? ms.activeMs / 1000 : swingDur * 0.34) * ovAtkCdMult);
+    const windupSec = Math.max(0.035, (step.windupMs / 1000) * ovAtkCdMult);
+    const activeSec = Math.max(0.06, (step.activeMs / 1000) * ovAtkCdMult);
     const recoverySec = Math.max(0.06, swingDur - windupSec - activeSec);
+    const splitCount =
+      step.hitSplits &&
+      step.hitSplits.length > 1 &&
+      step.spawnProjectile !== 'arrow' &&
+      step.spawnProjectile !== 'magic_orb'
+        ? step.hitSplits.length
+        : 1;
     this.activeAttackState = {
       step,
       stepIndex: chainAdvance.stepIndex,
@@ -4080,80 +4339,93 @@ export class KidapawanGameEngine {
       recoverySec,
       elapsedSec: 0,
       impactFired: false,
+      splitCount,
+      splitsFired: 0,
     };
     this.playerRig.setAttackPhase('windup', 0);
   }
 
-  private fireAttackImpact(state: NonNullable<typeof this.activeAttackState>): void {
+  private fireAttackImpact(state: NonNullable<typeof this.activeAttackState>, splitIndex = 0): void {
     const ps = this.playerState;
     const { step, stepIndex, isCounterStrike } = state;
+    const isPrimarySplit = splitIndex === 0;
+    const splitDmgRatio =
+      state.splitCount > 1 && step.hitSplits
+        ? (step.hitSplits[splitIndex] ?? step.dmg / state.splitCount)
+        : step.dmg;
     const target = this.aimTowardTarget();
 
-    this.emitFloatText(
-      this.playerRig.group.position.x,
-      4.4,
-      this.playerRig.group.position.z,
-      isCounterStrike ? 'TWILIGHT COUNTER!' : step.name,
-      isCounterStrike ? '#38bdf8' : ELEMENTS[this.loadout.element].color,
-      isCounterStrike ? 1.35 : step.isFinisher ? 1.25 : 0.85
-    );
+    if (isPrimarySplit) {
+      const impactSlot: TalentSlot = isCounterStrike ? 'parry' : 'normal';
+      const impactVis = this.getSkillVisual(impactSlot);
+      this.emitFloatText(
+        this.playerRig.group.position.x,
+        4.4,
+        this.playerRig.group.position.z,
+        isCounterStrike ? 'TWILIGHT COUNTER!' : step.name,
+        isCounterStrike ? '#38bdf8' : impactVis.color,
+        isCounterStrike ? 1.35 : step.isFinisher ? 1.25 : 0.85
+      );
 
-    if (step.lunge !== 0 || isCounterStrike) {
-      const kitingAway = this.moveDir.dot(ps.facing) < -0.35;
-      const lungeMult = kitingAway ? 0.25 : isCounterStrike ? 1.35 : 1.0;
-      if (this.afterimages && (step.isFinisher || isCounterStrike || ps.overdriveTimer > 0)) {
-        this.afterimages.spawn(
-          this.playerRig.group.position.x,
-          this.playerRig.group.position.y,
-          this.playerRig.group.position.z,
-          this.playerRig.group.rotation.y,
-          isCounterStrike ? 0x38bdf8 : ELEMENTS[this.loadout.element].hex,
-          1.08,
-          0.26
-        );
-      }
-      let lungeDist = (step.lunge > 0 || isCounterStrike ? Math.max(1.0, step.lunge) : step.lunge) * lungeMult;
-      if (lungeDist > 0 && target) {
-        const curDist = Math.hypot(
-          target.group.position.x - this.playerRig.group.position.x,
-          target.group.position.z - this.playerRig.group.position.z
-        );
-        const stopDist = target.radius + PLAYER_RADIUS + 0.35;
-        if (curDist <= lungeDist + stopDist) {
-          lungeDist = Math.max(0, curDist - stopDist);
+      if (step.lunge !== 0 || isCounterStrike) {
+        const kitingAway = this.moveDir.dot(ps.facing) < -0.35;
+        const lungeMult = kitingAway ? 0.25 : isCounterStrike ? 1.35 : 1.0;
+        if (this.afterimages && (step.isFinisher || isCounterStrike || ps.overdriveTimer > 0)) {
+          this.afterimages.spawn(
+            this.playerRig.group.position.x,
+            this.playerRig.group.position.y,
+            this.playerRig.group.position.z,
+            this.playerRig.group.rotation.y,
+            isCounterStrike ? 0x38bdf8 : impactVis.hex,
+            1.08,
+            0.26
+          );
         }
+        let lungeDist = (step.lunge > 0 || isCounterStrike ? Math.max(1.0, step.lunge) : step.lunge) * lungeMult;
+        if (lungeDist > 0 && target) {
+          const curDist = Math.hypot(
+            target.group.position.x - this.playerRig.group.position.x,
+            target.group.position.z - this.playerRig.group.position.z
+          );
+          const stopDist = target.radius + PLAYER_RADIUS + 0.35;
+          if (curDist <= lungeDist + stopDist) {
+            lungeDist = Math.max(0, curDist - stopDist);
+          }
+        }
+        this.playerRig.group.position.x += ps.facing.x * lungeDist;
+        this.playerRig.group.position.z += ps.facing.z * lungeDist;
+        this.resolveCollisions(this.playerRig.group.position, PLAYER_RADIUS, false);
       }
-      this.playerRig.group.position.x += ps.facing.x * lungeDist;
-      this.playerRig.group.position.z += ps.facing.z * lungeDist;
-      this.resolveCollisions(this.playerRig.group.position, PLAYER_RADIUS, false);
     }
     this.cameraController.addDirectionalPunch(
       ps.facing.x,
       ps.facing.z,
-      step.isFinisher || isCounterStrike ? 0.56 : 0.24
+      isPrimarySplit && (step.isFinisher || isCounterStrike) ? 0.56 : 0.24
     );
     const fxSwatch = CLASS_FX_PALETTE[this.loadout.servantClass];
     const slashHex = isCounterStrike ? 0x38bdf8 : ps.overdriveTimer > 0 ? 0xfbbf24 : fxSwatch.primary;
     const slashSecondaryHex = isCounterStrike ? 0xe0f2fe : ps.overdriveTimer > 0 ? 0xfef9c3 : fxSwatch.core;
-    this.playerRig.slashMat.uniforms.uOpacity.value = step.slash.opacity;
-    this.playerRig.slashMat.uniforms.uProgress.value = 0;
-    this.playerRig.slashMat.uniforms.uTime.value = this.elapsed;
-    this.playerRig.slashMat.uniforms.uColor.value.setHex(slashHex);
-    if (this.playerRig.slashMat.uniforms.uSecondaryColor) {
-      this.playerRig.slashMat.uniforms.uSecondaryColor.value.setHex(slashSecondaryHex);
+    if (isPrimarySplit) {
+      this.playerRig.slashMat.uniforms.uOpacity.value = step.slash.opacity;
+      this.playerRig.slashMat.uniforms.uProgress.value = 0;
+      this.playerRig.slashMat.uniforms.uTime.value = this.elapsed;
+      this.playerRig.slashMat.uniforms.uColor.value.setHex(slashHex);
+      if (this.playerRig.slashMat.uniforms.uSecondaryColor) {
+        this.playerRig.slashMat.uniforms.uSecondaryColor.value.setHex(slashSecondaryHex);
+      }
+      this.playerRig.slashCoreMat.color.setHex(slashSecondaryHex);
+      this.playerRig.slashCoreMat.opacity = step.slash.opacity;
+      this.playerRig.slashMesh.visible = true;
+      const slashTiltX = step.slash.tilt?.[0] ?? 0;
+      const slashTiltZ = step.slash.tilt?.[1] ?? 0;
+      this.playerRig.slashMesh.rotation.set(slashTiltX, -Math.PI * 0.5 + step.slash.rot[0], slashTiltZ, 'YXZ');
     }
-    this.playerRig.slashCoreMat.color.setHex(slashSecondaryHex);
-    this.playerRig.slashCoreMat.opacity = step.slash.opacity;
-    this.playerRig.slashMesh.visible = true;
-    const slashTiltX = step.slash.tilt?.[0] ?? 0;
-    const slashTiltZ = step.slash.tilt?.[1] ?? 0;
-    this.playerRig.slashMesh.rotation.set(slashTiltX, -Math.PI * 0.5 + step.slash.rot[0], slashTiltZ, 'YXZ');
 
     const atkYaw = Math.atan2(ps.facing.x, ps.facing.z);
     const atkPos = this.playerRig.group.position;
     const clip = step.animClip;
     const casterLock = this.getCasterHardLockedTarget();
-    if (clip === 'Saber_Slash_L2R_Up') {
+    if (isPrimarySplit && clip === 'saber_12') {
       this.spawnFxExt({
         kind: 'slashArc',
         x: atkPos.x + ps.facing.x * 1.1,
@@ -4168,9 +4440,9 @@ export class KidapawanGameEngine {
         life: 0.22,
         delaySec: 0.035,
       });
-    } else if (clip === 'Saber_Gauntlet_Bash') {
+    } else if (isPrimarySplit && clip === 'saber_lunge_thrust') {
       this.spawnFx('ring', atkPos.x + ps.facing.x * 1.4, atkPos.z + ps.facing.z * 1.4, 0, 0.4, 2.3, fxSwatch.secondary, 0.24);
-    } else if (clip === 'Saber_Overhead_Slam') {
+    } else if (isPrimarySplit && clip === 'Saber_Overhead_Slam') {
       const impX = atkPos.x + ps.facing.x * 2.0;
       const impZ = atkPos.z + ps.facing.z * 2.0;
       this.spawnFx('ring', impX, impZ, 0, 0.6, 3.8, fxSwatch.secondary, 0.34);
@@ -4185,7 +4457,9 @@ export class KidapawanGameEngine {
         secondaryHex: fxSwatch.core,
         life: 0.3,
       });
-    } else if (clip === 'Archer_BackflipShot') {
+    } else if (isPrimarySplit && clip === 'Archer_BackflipShot') {
+      // Archer L3 backflip grants 120ms evade window
+      ps.invulnTimer = Math.max(ps.invulnTimer, 0.12);
       this.spawnFx('ring', atkPos.x, atkPos.z, 0, 0.6, 2.6, fxSwatch.secondary, 0.28);
       this.spawnFxExt({
         kind: 'slashArc',
@@ -4200,26 +4474,71 @@ export class KidapawanGameEngine {
         secondaryHex: fxSwatch.core,
         life: 0.26,
       });
+    } else if (isPrimarySplit && clip === 'archer_piercing_shot') {
+      this.spawnFx('ring', atkPos.x + ps.facing.x * 0.8, atkPos.z + ps.facing.z * 0.8, 0, 0.7, 3.4, fxSwatch.accent, 0.32);
+      this.spawnFxExt({
+        kind: 'slashArc',
+        x: atkPos.x + ps.facing.x * 1.1,
+        y: atkPos.y + 1.35,
+        z: atkPos.z + ps.facing.z * 1.1,
+        rotY: atkYaw - Math.PI * 0.5,
+        tiltZ: 0.08,
+        s0: 1.6,
+        s1: 3.8,
+        hex: fxSwatch.secondary,
+        secondaryHex: fxSwatch.core,
+        life: 0.28,
+      });
     } else if (clip === 'Lancer_TripleJab') {
       const latX = -ps.facing.z;
       const latZ = ps.facing.x;
-      for (let f = -1; f <= 1; f++) {
-        this.spawnFxExt({
-          kind: 'beam',
-          x: atkPos.x + latX * f * 0.45,
-          y: atkPos.y + 1.15 + Math.abs(f) * 0.14,
-          z: atkPos.z + latZ * f * 0.45,
-          rotY: atkYaw,
-          s0: 1.4,
-          s1: 4.6,
-          width: 0.42,
-          hex: fxSwatch.primary,
-          secondaryHex: fxSwatch.core,
-          life: 0.2,
-          delaySec: Math.abs(f) * 0.03,
-        });
-      }
-    } else if (clip === 'Lancer_SpiralPierce') {
+      const f = splitIndex - 1;
+      this.spawnFxExt({
+        kind: 'beam',
+        x: atkPos.x + latX * f * 0.38,
+        y: atkPos.y + 1.15 + Math.abs(f) * 0.14,
+        z: atkPos.z + latZ * f * 0.38,
+        rotY: atkYaw,
+        s0: 1.4,
+        s1: 4.6,
+        width: 0.42,
+        hex: fxSwatch.primary,
+        secondaryHex: fxSwatch.core,
+        life: 0.2,
+      });
+    } else if (isPrimarySplit && clip === 'Lancer_HookPull') {
+      this.spawnFxExt({
+        kind: 'slashArc',
+        x: atkPos.x + ps.facing.x * 1.6,
+        y: atkPos.y + 1.18,
+        z: atkPos.z + ps.facing.z * 1.6,
+        rotY: atkYaw - Math.PI * 0.5,
+        tiltZ: -0.42,
+        s0: 1.8,
+        s1: 4.0,
+        hex: fxSwatch.primary,
+        secondaryHex: fxSwatch.core,
+        life: 0.24,
+      });
+    } else if (isPrimarySplit && clip === 'lancer_13') {
+      this.lancerVelocityStacks = Math.min(5, this.lancerVelocityStacks + 1);
+      this.lancerVelocityTimer = 5.0;
+      this.spawnFx('ring', atkPos.x + ps.facing.x * 1.5, atkPos.z + ps.facing.z * 1.5, 0, 0.45, 2.2, fxSwatch.secondary, 0.24);
+    } else if (isPrimarySplit && clip === 'lancer_sweep_step') {
+      this.spawnFxExt({
+        kind: 'slashArc',
+        x: atkPos.x + ps.facing.x * 1.3,
+        y: atkPos.y + 1.15,
+        z: atkPos.z + ps.facing.z * 1.3,
+        rotY: atkYaw - Math.PI * 0.5,
+        tiltZ: 0.16,
+        s0: 2.0,
+        s1: 4.4,
+        hex: fxSwatch.secondary,
+        secondaryHex: fxSwatch.core,
+        life: 0.26,
+      });
+    } else if (isPrimarySplit && clip === 'Lancer_SpiralPierce') {
       this.spawnFxExt({
         kind: 'beam',
         x: atkPos.x,
@@ -4234,37 +4553,21 @@ export class KidapawanGameEngine {
         life: 0.28,
       });
       this.spawnFx('ring', atkPos.x + ps.facing.x * 2.2, atkPos.z + ps.facing.z * 2.2, 0, 0.4, 2.1, fxSwatch.secondary, 0.24);
-    } else if (clip === 'Lancer_HookPull') {
-      this.spawnFxExt({
-        kind: 'slashArc',
-        x: atkPos.x + ps.facing.x * 1.6,
-        y: atkPos.y + 1.18,
-        z: atkPos.z + ps.facing.z * 1.6,
-        rotY: atkYaw - Math.PI * 0.5,
-        tiltZ: -0.42,
-        s0: 1.8,
-        s1: 4.0,
-        hex: fxSwatch.primary,
-        secondaryHex: fxSwatch.core,
-        life: 0.24,
-      });
-    } else if (clip === 'Rider_CloakWhip') {
+    } else if (clip === 'rider_12') {
       this.spawnFxExt({
         kind: 'slashArc',
         x: atkPos.x,
         y: atkPos.y + 1.15,
         z: atkPos.z,
         rotY: atkYaw - Math.PI * 0.5,
-        tiltZ: 0.18,
+        tiltZ: splitIndex === 0 ? 0.24 : -0.34,
         s0: 1.8,
         s1: 4.1,
         hex: fxSwatch.secondary,
         secondaryHex: fxSwatch.core,
-        life: 0.25,
+        life: 0.24,
       });
-    } else if (clip === 'Rider_VaultKnee') {
-      this.spawnFx('ring', atkPos.x + ps.facing.x * 1.2, atkPos.z + ps.facing.z * 1.2, 0, 0.4, 2.4, fxSwatch.secondary, 0.22);
-    } else if (clip === 'Rider_LowSlide') {
+    } else if (isPrimarySplit && clip === 'Rider_LowSlide') {
       this.spawnFxExt({
         kind: 'beam',
         x: atkPos.x,
@@ -4279,11 +4582,13 @@ export class KidapawanGameEngine {
         life: 0.26,
       });
     } else if (clip === 'Rider_PouchDetonate') {
-      const impX = atkPos.x + ps.facing.x * 1.8;
-      const impZ = atkPos.z + ps.facing.z * 1.8;
-      this.spawnFx('ring', impX, impZ, 0, 0.5, 3.2, fxSwatch.secondary, 0.32);
-      this.spawnFxExt({ kind: 'dome', x: impX, z: impZ, s0: 0.6, s1: 2.3, hex: fxSwatch.primary, life: 0.28 });
-    } else if (clip === 'Caster_StaffPulse') {
+      const impX = atkPos.x + ps.facing.x * 1.6;
+      const impZ = atkPos.z + ps.facing.z * 1.6;
+      this.spawnFx('ring', impX, impZ, 0, 0.45, isPrimarySplit ? 2.4 : 3.3, fxSwatch.secondary, 0.28);
+      if (!isPrimarySplit) {
+        this.spawnFxExt({ kind: 'dome', x: impX, z: impZ, s0: 0.6, s1: 2.3, hex: fxSwatch.primary, life: 0.28 });
+      }
+    } else if (isPrimarySplit && (clip === 'Caster_StaffPulse' || clip === 'caster_12')) {
       if (casterLock) {
         const lx = casterLock.group.position.x;
         const ly = casterLock.group.position.y;
@@ -4296,7 +4601,7 @@ export class KidapawanGameEngine {
         this.spawnFxExt({ kind: 'rune', x: atkPos.x, z: atkPos.z, s0: 0.8, s1: 3.1, hex: fxSwatch.secondary, life: 0.34, spinY: 2.8 });
         this.spawnFx('ring', atkPos.x, atkPos.z, 0, 0.6, 3.4, fxSwatch.primary, 0.28);
       }
-    } else if (clip === 'Caster_PillarDetonate') {
+    } else if (isPrimarySplit && clip === 'Caster_PillarDetonate') {
       const cx = casterLock ? casterLock.group.position.x : atkPos.x + ps.facing.x * 3.8;
       const cz = casterLock ? casterLock.group.position.z : atkPos.z + ps.facing.z * 3.8;
       const cy = casterLock ? casterLock.group.position.y : atkPos.y;
@@ -4311,65 +4616,96 @@ export class KidapawanGameEngine {
         this.sparkStreaks.burstImplode(cx, cy + 1.3, cz, 3.0, fxSwatch.core, 12, 0.28);
       }
     } else if (clip === 'Assassin_Dagger_Cross' || clip === 'Assassin_ScissorFlurry') {
-      for (let xDir = -1; xDir <= 1; xDir += 2) {
-        this.spawnFxExt({
-          kind: 'slashArc',
-          x: atkPos.x + ps.facing.x * 1.0,
-          y: atkPos.y + 1.22,
-          z: atkPos.z + ps.facing.z * 1.0,
-          rotY: atkYaw - Math.PI * 0.5,
-          tiltZ: xDir * 0.72,
-          s0: 1.4,
-          s1: 2.9,
-          hex: xDir > 0 ? fxSwatch.accent : fxSwatch.primary,
-          secondaryHex: fxSwatch.core,
-          life: 0.2,
-          delaySec: xDir > 0 ? 0.03 : 0,
-        });
+      const xDir = splitIndex % 2 === 0 ? -1 : 1;
+      this.spawnFxExt({
+        kind: 'slashArc',
+        x: atkPos.x + ps.facing.x * 1.0,
+        y: atkPos.y + 1.22,
+        z: atkPos.z + ps.facing.z * 1.0,
+        rotY: atkYaw - Math.PI * 0.5,
+        tiltZ: xDir * 0.72,
+        s0: 1.4,
+        s1: 2.9,
+        hex: xDir > 0 ? fxSwatch.accent : fxSwatch.primary,
+        secondaryHex: fxSwatch.core,
+        life: 0.2,
+      });
+    } else if (isPrimarySplit && clip === 'assassin_pivot_jab') {
+      // Shift player 45° laterally around target toward flank
+      if (target) {
+        const dx = atkPos.x - target.group.position.x;
+        const dz = atkPos.z - target.group.position.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.2 && dist < 5.5) {
+          const ang = Math.atan2(dx, dz) + Math.PI * 0.25;
+          atkPos.x = target.group.position.x + Math.sin(ang) * dist;
+          atkPos.z = target.group.position.z + Math.cos(ang) * dist;
+          this.resolveCollisions(atkPos, PLAYER_RADIUS, false, false);
+        }
       }
+      this.spawnFx('ring', atkPos.x, atkPos.z, 0, 0.5, 2.5, fxSwatch.secondary, 0.22);
+      this.spawnFxExt({
+        kind: 'slashArc',
+        x: atkPos.x + ps.facing.x * 0.9,
+        y: atkPos.y + 1.1,
+        z: atkPos.z + ps.facing.z * 0.9,
+        rotY: atkYaw + 0.78,
+        tiltZ: 0.14,
+        s0: 1.4,
+        s1: 3.0,
+        hex: fxSwatch.accent,
+        secondaryHex: fxSwatch.core,
+        life: 0.22,
+      });
     } else if (clip === 'Assassin_Eviscerate') {
-      this.spawnFx('ring', atkPos.x + ps.facing.x * 1.3, atkPos.z + ps.facing.z * 1.3, 0, 0.5, 3.2, fxSwatch.accent, 0.28);
+      this.spawnFx('ring', atkPos.x + ps.facing.x * 1.3, atkPos.z + ps.facing.z * 1.3, 0, 0.5, isPrimarySplit ? 2.6 : 3.4, fxSwatch.accent, 0.26);
       this.spawnFxExt({
         kind: 'slashArc',
         x: atkPos.x,
-        y: atkPos.y + 0.55,
+        y: atkPos.y + (isPrimarySplit ? 0.85 : 0.55),
         z: atkPos.z,
         rotY: atkYaw,
-        tiltZ: 0.08,
+        tiltZ: isPrimarySplit ? 0.36 : -0.36,
         s0: 1.7,
         s1: 3.7,
         hex: fxSwatch.primary,
         secondaryHex: fxSwatch.core,
-        life: 0.25,
+        life: 0.24,
       });
-    } else if (clip === 'Berserker_Whirlwind') {
+    } else if (isPrimarySplit && clip === 'Berserker_Whirlwind') {
       this.spawnFx('ring', atkPos.x, atkPos.z, 0, 0.8, 3.8, fxSwatch.secondary, 0.32);
       this.spawnFxExt({
         kind: 'slashArc',
         x: atkPos.x,
         y: atkPos.y + 1.25,
         z: atkPos.z,
-        rotY: atkYaw + 1.2,
-        tiltZ: 0.14,
+        rotY: atkYaw,
+        tiltZ: 0.1,
         s0: 2.0,
-        s1: 4.3,
+        s1: 4.4,
         hex: fxSwatch.primary,
         secondaryHex: fxSwatch.core,
-        life: 0.28,
+        life: 0.3,
       });
     } else if (clip === 'Berserker_Earthshatter') {
       const impX = atkPos.x + ps.facing.x * 2.2;
       const impZ = atkPos.z + ps.facing.z * 2.2;
       const latX = -ps.facing.z * 1.2;
       const latZ = ps.facing.x * 1.2;
-      this.spawnFx('ring', impX, impZ, 0, 0.7, 4.1, fxSwatch.secondary, 0.36);
-      this.spawnFxExt({ kind: 'magmaSpike', x: impX, z: impZ, s0: 0.4, s1: 1.35, width: 1.2, hex: fxSwatch.secondary, secondaryHex: fxSwatch.core, life: 0.52 });
-      this.spawnFxExt({ kind: 'magmaSpike', x: impX + latX, z: impZ + latZ, rotY: 1.1, s0: 0.3, s1: 0.95, width: 0.9, hex: fxSwatch.accent, secondaryHex: fxSwatch.core, life: 0.46, delaySec: 0.04 });
-      this.spawnFxExt({ kind: 'magmaSpike', x: impX - latX, z: impZ - latZ, rotY: -0.9, s0: 0.3, s1: 0.95, width: 0.9, hex: fxSwatch.accent, secondaryHex: fxSwatch.core, life: 0.46, delaySec: 0.05 });
+      this.spawnFx('ring', impX, impZ, 0, 0.7, isPrimarySplit ? 3.8 : 4.8, fxSwatch.secondary, 0.34);
+      if (isPrimarySplit) {
+        this.spawnFxExt({ kind: 'magmaSpike', x: impX, z: impZ, s0: 0.4, s1: 1.35, width: 1.2, hex: fxSwatch.secondary, secondaryHex: fxSwatch.core, life: 0.52 });
+      } else {
+        this.spawnFxExt({ kind: 'magmaSpike', x: impX + latX, z: impZ + latZ, rotY: 1.1, s0: 0.3, s1: 0.95, width: 0.9, hex: fxSwatch.accent, secondaryHex: fxSwatch.core, life: 0.46 });
+        this.spawnFxExt({ kind: 'magmaSpike', x: impX - latX, z: impZ - latZ, rotY: -0.9, s0: 0.3, s1: 0.95, width: 0.9, hex: fxSwatch.accent, secondaryHex: fxSwatch.core, life: 0.46 });
+      }
     }
 
+    const atkSlot: TalentSlot = isCounterStrike ? 'parry' : 'normal';
+    const el: ElementType | null = this.getSkillElement(atkSlot);
+    const atkVis = el ? ELEMENTS[el] : PLAIN_ELEMENT_VISUAL;
     if (step.isFinisher || isCounterStrike) {
-      this.sound.playFinisher(this.loadout.element);
+      this.sound.playFinisher(el ?? undefined);
       if (casterLock) {
         const lx = casterLock.group.position.x;
         const ly = casterLock.group.position.y + 1.25;
@@ -4402,7 +4738,7 @@ export class KidapawanGameEngine {
       }
       this.cameraController.addZoomPunch(FINISHER_ZOOM_PUNCH);
     } else {
-      this.sound.playSlash(stepIndex, this.loadout.element);
+      this.sound.playSlash(stepIndex, el ?? undefined);
       if (casterLock) {
         const lx = casterLock.group.position.x;
         const ly = casterLock.group.position.y + 1.2;
@@ -4426,7 +4762,6 @@ export class KidapawanGameEngine {
     }
 
     const cls = CLASSES[this.loadout.servantClass];
-    const el: ElementType = this.loadout.element;
     const potency = (cls.elementPotency ?? 1) + (this.mods.elementPotencyBonus ?? 0);
     const range = ATTACK_RANGE * this.mods.range * step.range * (isCounterStrike ? 1.25 : 1);
     const arcCos = step.arcCos ?? cls.arcCos ?? ATTACK_ARC_COS;
@@ -4438,18 +4773,21 @@ export class KidapawanGameEngine {
       isMoving: this.moveDir.lengthSq() > 0.1,
     });
 
+    const saberAtkBonus = this.loadout.servantClass === 'saber' && this.saberDefAtkBuffTimer > 0 ? this.saberDefAtkBonus : 0;
+    const effectiveAtk = this.stats.atk + saberAtkBonus;
     const baseMult =
-      (this.stats.atk / ATTACK_BASE_DAMAGE) *
-      (1 + this.stats.elemDmg) *
+      (effectiveAtk / ATTACK_BASE_DAMAGE) *
+      (el ? 1 + this.stats.elemDmg : 1) *
       (this.rageTimer > 0 ? 1.5 : 1) *
-      step.dmg *
+      splitDmgRatio *
       counterMult *
       classRes.multiplier *
+      this.getTalentDmg(atkSlot) *
       0.9;
     const dmgBase = ATTACK_BASE_DAMAGE * baseMult;
 
     // Spawn Projectiles for ranged classes or wave attacks
-    if (step.spawnProjectile) {
+    if (isPrimarySplit && step.spawnProjectile) {
       const count = step.projectileCount ?? 1;
       const spread = step.projectileSpread ?? 0;
       const baseAngle = Math.atan2(ps.facing.x, ps.facing.z);
@@ -4460,14 +4798,17 @@ export class KidapawanGameEngine {
           : step.spawnProjectile === 'pierce_wave' || step.spawnProjectile === 'earth_crack'
           ? 'wave'
           : 'arrow';
-      const projSpeed = pKind === 'arrow' ? 28 : pKind === 'wave' ? 12 : 14;
-      const projHex =
-        this.loadout.servantClass === 'archer' ||
-        this.loadout.servantClass === 'caster' ||
-        this.loadout.servantClass === 'saber' ||
-        this.loadout.servantClass === 'assassin'
-          ? fxSwatch.accent
-          : ELEMENTS[this.loadout.element].hex;
+      const projSpeed =
+        pKind === 'arrow'
+          ? step.id === 'archer_l4'
+            ? 34
+            : 32
+          : pKind === 'wave'
+          ? this.loadout.servantClass === 'berserker'
+            ? 12
+            : 14
+          : 15;
+      const projHex = el ? ELEMENTS[el].hex : PLAIN_ELEMENT_VISUAL.hex;
 
       const isCasterProj = this.loadout.servantClass === 'caster';
       const casterAssigned = this.casterAssignedTargetScratch;
@@ -4543,6 +4884,7 @@ export class KidapawanGameEngine {
           pKind,
           projHex
         );
+        proj.element = el;
         if (isCasterProj) {
           proj.autoTarget = true;
           proj.targetZombieId = targetZombieId;
@@ -4562,7 +4904,7 @@ export class KidapawanGameEngine {
     }
 
     // Finisher Shockwave perk / Berserker slam in 360 degrees
-    if ((step.isFinisher || isCounterStrike) && this.loadout.servantClass === 'berserker') {
+    if (isPrimarySplit && (step.isFinisher || isCounterStrike) && this.loadout.servantClass === 'berserker') {
       const shockRange = 4.8;
       for (let i = this.zombies.length - 1; i >= 0; i--) {
         const z = this.zombies[i];
@@ -4579,8 +4921,8 @@ export class KidapawanGameEngine {
             1.4,
             false
           );
-          this.particles.burst(z.group.position.x, 1.4, z.group.position.z, ELEMENTS[this.loadout.element].hex, 6, 6);
-          this.emitFloatText(z.group.position.x, 3.2, z.group.position.z, `SHOCK -${sDmg}`, '#fde047', 0.9);
+          this.particles.burst(z.group.position.x, 1.4, z.group.position.z, atkVis.hex, 6, 6);
+          this.emitFloatText(z.group.position.x, 3.2, z.group.position.z, `SHOCK -${sDmg}`, el ? '#fde047' : '#e2e8f0', 0.9);
           if (z.hp <= 0) this.killZombie(z, i);
         }
       }
@@ -4590,7 +4932,7 @@ export class KidapawanGameEngine {
     let killCount = 0;
     let critCount = 0;
     let poiseBreakCount = 0;
-    const poiseMult = 1 + this.fountainBonuses.poiseBreakerRank * 0.2;
+    const poiseMult = (1 + this.fountainBonuses.poiseBreakerRank * 0.2) * this.getTalentPoise(atkSlot);
 
     const zTotal = this.zombies.length;
     const zCount = Math.min(zTotal, wasmKernels.maxZombies);
@@ -4622,16 +4964,41 @@ export class KidapawanGameEngine {
       _dirVec.set(cHitDirX[h], 0, cHitDirZ[h]);
 
       hitCount++;
-      const critChance = isCounterStrike ? 1 : Math.min(1, this.stats.critRate);
+      const zSt = this.statuses.get(z) ?? { burn: 0, slow: 0, baseSpeed: z.baseSpeed };
+      this.statuses.set(z, zSt);
+
+      // Assassin — Shadow Mark: rear hits apply 1 Mark; at 3 Marks next hit consumes all for guaranteed CRIT (+60% ATK) + 12 Energy
+      let shadowMarkDetonated = false;
+      if (this.loadout.servantClass === 'assassin') {
+        const tFwdX = Math.sin(z.group.rotation.y);
+        const tFwdZ = Math.cos(z.group.rotation.y);
+        const dotRear = tFwdX * _dirVec.x + tFwdZ * _dirVec.z;
+        if ((zSt.shadowMarks ?? 0) >= 3) {
+          shadowMarkDetonated = true;
+          zSt.shadowMarks = 0;
+          this.gainEnergy(12);
+          this.emitFloatText(z.group.position.x, 4.1, z.group.position.z, 'SHADOW MARK!', '#c084fc', 1.25);
+        } else if (dotRear > 0.2) {
+          zSt.shadowMarks = (zSt.shadowMarks ?? 0) + 1;
+        }
+      }
+
+      const critChance = isCounterStrike || shadowMarkDetonated ? 1 : Math.min(1, this.stats.critRate);
       const crit = critChance > 0 && Math.random() < critChance;
       if (crit) critCount++;
       const critMult = 1 + this.stats.critDmg;
-      const rawDmg = dmgBase * (crit ? critMult : 1);
-      const staggerHit = resolveAttackStepPoiseDamage(step, {
-        servantClass: this.loadout.servantClass,
-        isCounter: isCounterStrike,
-        poiseBreakerMult: poiseMult,
-      });
+      const markBonusMult = shadowMarkDetonated ? 1.6 : 1.0;
+      const rawDmg = dmgBase * markBonusMult * (crit ? critMult : 1);
+
+      // Berserker — Unstoppable Mass: taking DMG during swing adds +35% Poise DMG
+      const berserkPoiseBonus =
+        this.loadout.servantClass === 'berserker' && this.berserkerHitDuringSwing ? 1.35 : 1.0;
+      const staggerHit =
+        resolveAttackStepPoiseDamage(step, {
+          servantClass: this.loadout.servantClass,
+          isCounter: isCounterStrike,
+          poiseBreakerMult: poiseMult,
+        }) * berserkPoiseBonus;
       const kbForce = 1.15 * (el === 'anemo' ? 1 + 0.8 * potency : 1) * (step.isFinisher || isCounterStrike ? 1.55 : 1);
       const wasStaggered = z.state === 'staggered';
       const dmg = this.applyDamageAndStagger(z, rawDmg, staggerHit, _dirVec.x, _dirVec.z, kbForce, false);
@@ -4639,9 +5006,21 @@ export class KidapawanGameEngine {
         poiseBreakCount++;
       }
 
-      const zSt = this.statuses.get(z) ?? { burn: 0, slow: 0, baseSpeed: z.baseSpeed };
-      this.statuses.set(z, zSt);
+      // Lancer L2 — Hook Pull inward 1.2m
+      if (clip === 'Lancer_HookPull' && z.hp > 0) {
+        const pullX = atkPos.x - z.group.position.x;
+        const pullZ = atkPos.z - z.group.position.z;
+        const pullDist = Math.hypot(pullX, pullZ);
+        if (pullDist > 0.6) {
+          const stepPull = Math.min(1.2, pullDist - 0.5);
+          z.group.position.x += (pullX / pullDist) * stepPull;
+          z.group.position.z += (pullZ / pullDist) * stepPull;
+          this.resolveCollisions(z.group.position, z.radius, true);
+        }
+      }
+
       if (
+        el !== null &&
         (step.elementalAction === 'detonate' || step.elementalAction === 'prime_and_detonate') &&
         zSt.primedTimer &&
         zSt.primedTimer > 0 &&
@@ -4649,9 +5028,22 @@ export class KidapawanGameEngine {
       ) {
         const detHex = ELEMENTS[zSt.primedElement].hex;
         const detMult = z.state === 'staggered' ? 1.25 : 1.0;
+        // Caster — Prismatic Lock: hard-lock adds +12% Detonation DMG per active orb (up to +48%)
+        let prismaticAmp = 1.0;
+        if (this.loadout.servantClass === 'caster' && casterLock) {
+          let activeOrbs = 0;
+          for (let oi = 0; oi < this.projectiles.length; oi++) {
+            const pr = this.projectiles[oi];
+            if (!pr.fromEnemy && pr.kind === 'orb') activeOrbs++;
+          }
+          prismaticAmp = 1 + Math.min(4, activeOrbs) * 0.12;
+        }
         const reactionResult = resolveElementalReaction(zSt.primedElement, el);
         const reactionMult = reactionResult ? reactionResult.multiplier : 1.0;
-        const detDmg = Math.max(1, Math.round(dmgBase * 0.48 * potency * detMult * reactionMult - ENEMY_FLAT_DEFENSE));
+        const detDmg = Math.max(
+          1,
+          Math.round(dmgBase * 0.48 * potency * detMult * prismaticAmp * reactionMult - ENEMY_FLAT_DEFENSE)
+        );
         z.hp -= detDmg;
         zSt.primedTimer = 0;
         zSt.primedElement = undefined;
@@ -4698,13 +5090,15 @@ export class KidapawanGameEngine {
           this.addTrauma(0.32);
         }
       }
-      if (step.elementalAction === 'prime' || step.elementalAction === 'prime_and_detonate') {
+      if (el !== null && (step.elementalAction === 'prime' || step.elementalAction === 'prime_and_detonate')) {
         zSt.primedElement = el;
         zSt.primedTimer = 6.0;
       }
 
-      this.applyElementOnHit(z, el, potency, dmgBase, ps);
-      const hitHex = crit ? 0xfef08a : ELEMENTS[el].hex;
+      if (el !== null) {
+        this.applyElementOnHit(z, el, potency, dmgBase, ps);
+      }
+      const hitHex = crit ? 0xfef08a : atkVis.hex;
       this.particles.burst(
         z.group.position.x,
         1.5,
@@ -4747,8 +5141,9 @@ export class KidapawanGameEngine {
 
     if (hitCount > 0) {
       if (ps.combo > 0) ps.comboTimer = Math.max(ps.comboTimer, 3.6);
-      this.gainEnergy(Math.min(3, hitCount) * 3 + (isCounterStrike ? 12 : 0));
-      this.sound.playHit(killCount > 0 || step.isFinisher, critCount > 0, ps.combo, this.loadout.element);
+      const splitEnergy = (step.energyGain ?? 4) / state.splitCount;
+      this.gainEnergy(splitEnergy + Math.min(2, hitCount - 1) * 1.5 + (isPrimarySplit && isCounterStrike ? 12 : 0));
+      this.sound.playHit(killCount > 0 || step.isFinisher, critCount > 0, ps.combo, el ?? undefined);
       this.playerRig.group.scale.set(1.16, 0.86, 1.16);
       const hitStopSec = resolveAttackStepHitStopSec(step, {
         isKill: killCount > 0,
@@ -4795,9 +5190,17 @@ export class KidapawanGameEngine {
         ? ZSTATE_STAGGERED
         : ZSTATE_WANDER;
     const isHeavyArmored = z.kind === 'husk' || z.kind === 'boss' ? 1 : 0;
+    const isStaggered = z.state === 'staggered';
+    const lancerShred =
+      this.loadout.servantClass === 'lancer' ? Math.min(0.3, this.lancerVelocityStacks * 0.06) : 0;
+    const totalDefIgnore = Math.min(1, Math.max(lancerShred, this.activeSkillDefIgnore));
+    const effectiveRawDmg =
+      totalDefIgnore > 0
+        ? rawDmg + (ENEMY_FLAT_DEFENSE * totalDefIgnore) / (isStaggered ? 1.35 : 1)
+        : rawDmg;
 
     const dmg = wasmKernels.computeDamageAndStagger(
-      rawDmg,
+      effectiveRawDmg,
       0,
       kbDirX,
       kbDirZ,
@@ -5110,19 +5513,30 @@ export class KidapawanGameEngine {
     knock: number,
     potency: number,
     poiseMult = 1.0,
-    grantsSigil = false
+    grantsSigil = false,
+    slowPercent = 0,
+    primeElement = false,
+    sweetSpotDmgBonus = 0,
+    sweetSpotCritBonus = 0
   ): number {
     const ps = this.playerState;
-    const el = this.loadout.element;
+    const slot = this.activeTalentSlot;
+    const el = this.getSkillElement(slot);
+    const vis = el ? ELEMENTS[el] : PLAIN_ELEMENT_VISUAL;
+    const talentDmg = this.getTalentDmg(slot);
+    const talentPoise = this.getTalentPoise(slot);
     const pp = this.playerRig.group.position;
-    const color = ELEMENTS[el].hex;
-    const dmgBase = this.stats.atk * mult;
-    const base = dmgBase * (1 + this.stats.elemDmg) * (this.rageTimer > 0 ? 1.5 : 1);
+    const color = vis.hex;
+    const saberAtkBonus =
+      this.loadout.servantClass === 'saber' && this.saberDefAtkBuffTimer > 0 ? this.saberDefAtkBonus : 0;
+    const dmgBase = (this.stats.atk + saberAtkBonus) * mult * talentDmg;
+    const base = dmgBase * (el ? 1 + this.stats.elemDmg : 1) * (this.rageTimer > 0 ? 1.5 : 1);
     const critChance = Math.min(1, this.stats.critRate);
     const critMult = 1 + this.stats.critDmg;
-    const poiseBonus = 1 + this.fountainBonuses.poiseBreakerRank * 0.2;
+    const poiseBonus = (1 + this.fountainBonuses.poiseBreakerRank * 0.2) * talentPoise;
     let hits = 0;
     let critHits = 0;
+    let refundedSweetSpotStam = false;
 
     const snap = this.zombieSnapshotScratch;
     snap.length = 0;
@@ -5137,9 +5551,12 @@ export class KidapawanGameEngine {
       const dz = z.group.position.z - pp.z;
       const dist = Math.hypot(dx, dz);
       if (!test(dx, dz, dist)) continue;
-      const crit = critChance > 0 && Math.random() < critChance;
+      const inSweetSpot = (sweetSpotDmgBonus > 0 || sweetSpotCritBonus > 0) && dist >= 8 && dist <= 18;
+      const targetCritChance = inSweetSpot ? Math.min(1, critChance + sweetSpotCritBonus) : critChance;
+      const crit = targetCritChance > 0 && Math.random() < targetCritChance;
       if (crit) critHits++;
-      const rawDmg = base * (crit ? critMult : 1);
+      const sweetDmgMult = inSweetSpot ? 1 + sweetSpotDmgBonus : 1;
+      const rawDmg = base * sweetDmgMult * (crit ? critMult : 1);
       const dmg = this.applyDamageAndStagger(
         z,
         rawDmg,
@@ -5148,6 +5565,12 @@ export class KidapawanGameEngine {
         dist > 0.05 ? dz / dist : 1,
         knock
       );
+      if (inSweetSpot && !refundedSweetSpotStam && this.archerVolleyRefundCd <= 0) {
+        refundedSweetSpotStam = true;
+        this.archerVolleyRefundCd = 0.16;
+        const maxStam = this.stats.maxStamina || STAMINA_BASE_MAX;
+        this.stamina = Math.min(maxStam, this.stamina + 8);
+      }
       hits++;
       z.group.position.y = getGroundElevation(z.group.position.x, z.group.position.z);
       this.particles.burst(z.group.position.x, 1.6, z.group.position.z, crit ? 0xfef08a : color, crit ? 13 : 9, 7.5);
@@ -5172,17 +5595,33 @@ export class KidapawanGameEngine {
         3.2,
         z.group.position.z,
         `${crit ? 'CRIT ' : ''}-${dmg}`,
-        crit ? '#f97316' : ELEMENTS[el].color,
+        crit ? '#f97316' : vis.color,
         crit ? 1.18 : 1.05
       );
-      this.applyElementOnHit(z, el, potency, dmgBase, ps, grantsSigil);
+      if (slowPercent > 0 || (primeElement && el !== null)) {
+        const st = this.statuses.get(z) ?? { burn: 0, slow: 0, baseSpeed: z.speed };
+        if (slowPercent > 0) {
+          st.slow = Math.max(st.slow, 2.5);
+          z.speed = Math.min(z.speed, st.baseSpeed * Math.max(0.3, 1 - slowPercent));
+        }
+        if (primeElement && el !== null) {
+          st.primedElement = el;
+          st.primedTimer = 6.0;
+        }
+        this.statuses.set(z, st);
+      }
+      if (el !== null) {
+        this.applyElementOnHit(z, el, potency, dmgBase, ps, grantsSigil);
+      } else if (grantsSigil) {
+        this.gainSigil(1);
+      }
       if (z.hp <= 0) this.killZombie(z, -1, grantsSigil);
     }
     snap.length = 0;
 
     if (hits > 0) {
       if (ps.combo > 0) ps.comboTimer = Math.max(ps.comboTimer, 3.8);
-      this.sound.playHit(true, critHits > 0, ps.combo, this.loadout.element);
+      this.sound.playHit(true, critHits > 0, ps.combo, el ?? undefined);
       this.playerRig.group.scale.set(1.18, 0.85, 1.18);
     }
     return hits;
@@ -5196,28 +5635,124 @@ export class KidapawanGameEngine {
     if (b.invuln) ps.invulnTimer = Math.max(ps.invulnTimer, b.invuln);
   }
 
-  private castChargeAttack(): void {
+  private castChannelTick(def: (typeof CHARGE_ATTACKS)[keyof typeof CHARGE_ATTACKS]): void {
+    this.activeTalentSlot = 'charge';
     const ps = this.playerState;
-    const maxStam = this.stats.maxStamina || STAMINA_BASE_MAX;
-    const chargeCost = ps.overdriveTimer > 0 ? 70 : STAMINA_CHARGE_COST;
-    if (this.isExhausted || this.stamina < chargeCost) return;
-    this.consumeStamina(chargeCost);
-    this.aimTowardTarget();
-    this.playerRig.playSkillClip('skill1');
-    const def = CHARGE_ATTACKS[this.loadout.servantClass];
+    const cls = this.loadout.servantClass;
     const rune = this.getResolvedRune('charge');
     const runeDmg = rune?.dmgMult ?? 1;
     const runeRad = rune?.radiusMult ?? 1;
     const runePoise = rune?.poiseMult ?? 1;
     const pp = this.playerRig.group.position;
-    const hex = def.color ?? ELEMENTS[this.loadout.element].hex;
     const fx = ps.facing.x;
     const fz = ps.facing.z;
     const yaw = Math.atan2(fx, fz);
-    const potency = (CLASSES[this.loadout.servantClass].elementPotency ?? 1) + (this.mods.elementPotencyBonus ?? 0);
+    const chargeEl = this.getSkillElement('charge');
+    const hex = chargeEl ? ELEMENTS[chargeEl].hex : (def.color ?? PLAIN_ELEMENT_VISUAL.hex);
+    const fxSwatch = CLASS_FX_PALETTE[cls];
+    const potency = (CLASSES[cls].elementPotency ?? 1) + (this.mods.elementPotencyBonus ?? 0);
+    const tickMult = (def.tickMult ?? def.mult) * runeDmg;
+    this.aimTowardTarget();
+
+    let hits = 0;
+    if (cls === 'caster') {
+      const casterLock = this.getCasterHardLockedTarget();
+      let len = (def.len ?? 16) * runeRad;
+      if (casterLock) {
+        const distToLocked = Math.hypot(casterLock.group.position.x - pp.x, casterLock.group.position.z - pp.z);
+        len = Math.max(len, distToLocked + 2.5);
+      }
+      const w = (def.width ?? 2.9) * runeRad;
+      hits = this.hurtZombies(
+        (dx, dz) => {
+          const f = dx * fx + dz * fz;
+          const lat = Math.abs(dx * fz - dz * fx);
+          return f > 0 && f < len && lat < w;
+        },
+        tickMult,
+        def.knock * 0.5,
+        potency * 0.65,
+        runePoise * 0.55,
+        false
+      );
+      this.spawnFxExt({
+        kind: 'beam',
+        x: pp.x,
+        z: pp.z,
+        rotY: yaw,
+        s0: len * 0.25,
+        s1: len,
+        hex,
+        secondaryHex: fxSwatch.core,
+        life: 0.22,
+        width: w * 1.4,
+      });
+      this.sparkStreaks.burstCone(pp.x, pp.y + 1.25, pp.z, fx, fz, 0.55, hex, 6, 18, 0.2, -4);
+    } else {
+      const r = (def.radius ?? 4.6) * runeRad;
+      hits = this.hurtZombies(
+        (dx, dz) => Math.hypot(dx, dz) < r,
+        tickMult,
+        def.knock * 0.55,
+        potency * 0.65,
+        runePoise * 0.7,
+        false
+      );
+      this.spawnFx('ring', pp.x, pp.z, 0, r * 0.35, r, hex, 0.22);
+      this.spawnFxExt({
+        kind: 'slashArc',
+        x: pp.x,
+        y: pp.y + 1.35,
+        z: pp.z,
+        rotY: yaw + this.elapsed * 7.5,
+        tiltZ: 0.14,
+        s0: r * 0.55,
+        s1: r * 1.05,
+        hex,
+        secondaryHex: fxSwatch.core,
+        life: 0.2,
+      });
+    }
+    if (hits > 0) {
+      const energyResonanceMult = 1 + this.fountainBonuses.overdriveRank * 0.15;
+      this.gainEnergy((3.5 + (rune?.energyGainBonus ?? 0) * 0.4) * energyResonanceMult);
+    }
+    this.sound.playSlash(1, this.getSkillElement('charge') ?? undefined);
+    this.cameraController.addTrauma(0.14);
+  }
+
+  private castChargeAttack(overrideMult?: number, overrideClip?: string): void {
+    this.activeTalentSlot = 'charge';
+    const ps = this.playerState;
+    const cls = this.loadout.servantClass;
+    const def = CHARGE_ATTACKS[cls];
+    const isRiderBloodSurge = cls === 'rider' && ps.overdriveTimer > 0;
+    const chargeCost = def.staminaCost ?? (ps.overdriveTimer > 0 ? 70 : STAMINA_CHARGE_COST);
+    if (!isRiderBloodSurge && (this.isExhausted || this.stamina < chargeCost)) return;
+    this.consumeStamina(chargeCost);
+    this.aimTowardTarget();
+    const msSet = CHARACTER_MOVESETS[cls];
+    const ovAtkCdMult = ps.overdriveTimer > 0 ? 1 / (1 + OVERDRIVE_ATK_SPEED_BONUS) : 1;
+    const releaseClip = overrideClip ?? msSet.chargeReleaseClip;
+    this.playerRig.playClip(releaseClip, Math.max(0.32, def.durationSec * 0.78) * ovAtkCdMult);
+    const rune = this.getResolvedRune('charge');
+    const runeDmg = rune?.dmgMult ?? 1;
+    const runeRad = rune?.radiusMult ?? 1;
+    const runePoise = rune?.poiseMult ?? 1;
+    const chargePoiseMult = runePoise * (1 + (def.poiseBonus ?? 0));
+    const pp = this.playerRig.group.position;
+    const chargeEl = this.getSkillElement('charge');
+    const hex = chargeEl ? ELEMENTS[chargeEl].hex : (def.color ?? PLAIN_ELEMENT_VISUAL.hex);
+    const fx = ps.facing.x;
+    const fz = ps.facing.z;
+    const yaw = Math.atan2(fx, fz);
+    const potency = (CLASSES[cls].elementPotency ?? 1) + (this.mods.elementPotencyBonus ?? 0);
+    const isSaberEmpowered = cls === 'saber' && def.mode === 'empower' && this.classResource.stacks >= 3;
+    const ovChargeDmgMult = ps.overdriveTimer > 0 ? 1 + (def.overdriveDmgBonus ?? 0) : 1;
+    const baseChargeMult =
+      (overrideMult ?? (isSaberEmpowered ? (def.empoweredMult ?? def.mult) : def.mult)) * ovChargeDmgMult;
     let hits = 0;
 
-    const cls = this.loadout.servantClass;
     const fxSwatch = CLASS_FX_PALETTE[cls];
     const casterLock = this.getCasterHardLockedTarget();
     switch (def.kind) {
@@ -5234,11 +5769,15 @@ export class KidapawanGameEngine {
             const lat = Math.abs(dx * fz - dz * fx);
             return f > 0 && f < len && lat < w;
           },
-          def.mult * runeDmg,
+          baseChargeMult * runeDmg,
           def.knock,
           potency,
-          runePoise,
-          true
+          chargePoiseMult,
+          true,
+          0,
+          false,
+          cls === 'archer' ? (def.sweetSpotDmgBonus ?? 0.2) : 0,
+          cls === 'archer' ? 0.25 : 0
         );
         this.spawnFxExt({
           kind: 'beam',
@@ -5341,10 +5880,10 @@ export class KidapawanGameEngine {
             const lat = Math.abs(dx * fz - dz * fx);
             return f > -1 && f < dist + 2 && lat < w;
           },
-          def.mult * runeDmg,
+          baseChargeMult * runeDmg,
           def.knock,
           potency,
-          runePoise,
+          chargePoiseMult,
           true
         );
         this.spawnFxExt({
@@ -5390,10 +5929,10 @@ export class KidapawanGameEngine {
         const r = (def.radius ?? 4.5) * runeRad;
         hits = this.hurtZombies(
           (dx, dz) => Math.hypot(dx, dz) < r + 2.5,
-          def.mult * runeDmg,
+          baseChargeMult * runeDmg,
           def.knock,
           potency,
-          runePoise,
+          chargePoiseMult,
           true
         );
         this.spawnFx('ring', pp.x, pp.z, 0, r * 0.35, r, hex, 0.4);
@@ -5431,20 +5970,39 @@ export class KidapawanGameEngine {
       }
       default: {
         const r = (def.radius ?? 6) * runeRad;
-        hits = this.hurtZombies((dx, dz) => Math.hypot(dx, dz) < r, def.mult * runeDmg, def.knock, potency, runePoise, true);
-        this.spawnFx('ring', pp.x, pp.z, 0, r * 0.3, r, hex, 0.42);
-        this.spawnFxExt({ kind: 'dome', x: pp.x, z: pp.z, s0: 0.8, s1: r * 0.72, hex, life: 0.36 });
+        if (cls === 'rider') {
+          this.riderSatchelTimer = 0.36;
+          this.riderSatchelX = pp.x;
+          this.riderSatchelZ = pp.z;
+          this.riderSatchelDmg = baseChargeMult * runeDmg;
+          this.riderSatchelPotency = potency;
+          this.riderSatchelKnock = def.knock;
+          this.riderSatchelPoiseMult = chargePoiseMult;
+          this.riderSatchelRadius = r;
+          this.spawnFx('ring', pp.x, pp.z, 0, r * 0.25, r, hex, 0.42);
+          this.spawnFxExt({ kind: 'rune', x: pp.x, z: pp.z, s0: 0.7, s1: r * 0.85, hex: fxSwatch.accent, life: 0.38, spinY: 4.5 });
+        } else {
+          hits = this.hurtZombies(
+            (dx, dz) => Math.hypot(dx, dz) < r,
+            baseChargeMult * runeDmg,
+            def.knock,
+            potency,
+            chargePoiseMult,
+            true
+          );
+          this.spawnFx('ring', pp.x, pp.z, 0, r * 0.3, r, hex, 0.42);
+          this.spawnFxExt({ kind: 'dome', x: pp.x, z: pp.z, s0: 0.8, s1: r * 0.72, hex, life: 0.36 });
+        }
       }
     }
 
     const energyResonanceMult = 1 + this.fountainBonuses.overdriveRank * 0.15;
     if (hits > 0) {
-      this.gainEnergy((6 + (rune?.energyGainBonus ?? 0)) * energyResonanceMult);
+      this.gainEnergy((6 + (def.energyRefundOnHit ?? 0) + (rune?.energyGainBonus ?? 0)) * energyResonanceMult);
     }
     if (hits > 0 && rune?.id === 'rune_ch_swift') {
       this.stamina = Math.min(this.stats.maxStamina || STAMINA_BASE_MAX, this.stamina + 8);
     }
-    const ovAtkCdMult = ps.overdriveTimer > 0 ? 1 / (1 + OVERDRIVE_ATK_SPEED_BONUS) : 1;
     if (cls === 'caster' && casterLock) {
       this.particles.burstImplode(
         casterLock.group.position.x,
@@ -5461,12 +6019,13 @@ export class KidapawanGameEngine {
     }
     this.cameraController.addTrauma(0.32);
     this.cameraController.addZoomPunch(0.08);
-    ps.attackCd = Math.max(ps.attackCd, 0.36 * ovAtkCdMult);
+    ps.attackCd = Math.max(ps.attackCd, (def.cooldownSec || 0.36) * ovAtkCdMult);
     ps.slashTimer = 0.28 * ovAtkCdMult;
-    this.sound.playSlash(2, this.loadout.element);
+    this.sound.playSlash(2, this.getSkillElement('charge') ?? undefined);
   }
 
   private castSkill(): void {
+    this.activeTalentSlot = 'skill';
     if (this.activeZone === 'pvp_arena' && this.pvpPhase !== 'fighting') return;
     if (this.skillCd > 0) return;
     if (this.activeZone === 'pvp_arena' && this.pvpMatchId) {
@@ -5490,7 +6049,6 @@ export class KidapawanGameEngine {
       });
     }
     this.aimTowardTarget();
-    this.playerRig.playSkillClip('skill1');
     const def = SKILLS[this.loadout.servantClass];
     const rune = this.getResolvedRune('skill');
     const runeDmg = (rune?.dmgMult ?? 1) * this.getPvESkillBurstMult();
@@ -5510,8 +6068,14 @@ export class KidapawanGameEngine {
     let hits = 0;
 
     if (cls === 'saber') {
-      this.parryActiveTimer = 0.35;
+      this.activeAttackState = null;
+      this.berserkerHitDuringSwing = false;
+      this.playerRig.setAttackPhase('none', 0);
+      this.parryActiveTimer = def.parryWindowSec ?? 0.38;
       this.parryElapsedSec = 0;
+      this.playerRig.setCombatLoopState('parry_stance');
+    } else if (def.kind !== 'blink') {
+      this.playerRig.playSkillClip('skill1');
     }
     switch (def.kind) {
       case 'line': {
@@ -5574,7 +6138,9 @@ export class KidapawanGameEngine {
           def.knock,
           potency,
           runePoise,
-          true
+          true,
+          cls === 'archer' ? (def.slowPercent ?? 0.2) : 0,
+          cls === 'archer'
         );
         this.spawnFx('ring', cx, cz, 0, r * 0.3, r, hex, 0.55);
         this.spawnFxExt({ kind: 'rune', x: cx, z: cz, s0: r * 0.6, s1: r * 0.95, hex, life: 0.7, spinY: 2.2 });
@@ -5605,6 +6171,10 @@ export class KidapawanGameEngine {
       case 'dashStrike': {
         const dist = (def.dist ?? 12) * runeRad;
         const w = (def.width ?? 3) * runeRad;
+        if (cls === 'lancer') {
+          this.lancerVelocityStacks = 5;
+          this.lancerVelocityTimer = 5.0;
+        }
         hits = this.hurtZombies(
           (dx, dz) => {
             const f = dx * fx + dz * fz;
@@ -5671,6 +6241,7 @@ export class KidapawanGameEngine {
           }
         }
         if (!target) return; // nothing to blink to; keep cooldown
+        this.playerRig.playSkillClip('skill1');
         const tx = target.group.position.x;
         const tz = target.group.position.z;
         _dirVec.set(tx - pp.x, 0, tz - pp.z);
@@ -5794,9 +6365,11 @@ export class KidapawanGameEngine {
       heal: (def.heal ?? 0) + (rune?.healRatioBonus ?? 0),
     });
     const energyResonanceMult = 1 + this.fountainBonuses.overdriveRank * 0.15;
-    this.gainEnergy((18 + Math.min(4, hits) * 2 + (rune?.energyGainBonus ?? 0)) * energyResonanceMult);
-    this.emitFloatText(pp.x, 4.6, pp.z, def.name, ELEMENTS[this.loadout.element].color, 1.1);
-    this.sound.playSkillCast(this.loadout.element, false);
+    this.gainEnergy((def.energyGain + Math.min(4, hits) * 2 + (rune?.energyGainBonus ?? 0)) * energyResonanceMult);
+    const skillEl = this.getSkillElement('skill');
+    const skillVis = skillEl ? ELEMENTS[skillEl] : PLAIN_ELEMENT_VISUAL;
+    this.emitFloatText(pp.x, 4.6, pp.z, def.name, skillVis.color, 1.1);
+    this.sound.playSkillCast(skillEl ?? undefined, false);
     this.addTrauma(0.4);
     this.cameraController.addZoomPunch(0.06);
     this.cameraController.addDirectionalPunch(fx, fz, 0.42);
@@ -5804,8 +6377,11 @@ export class KidapawanGameEngine {
   }
 
   private castBurst(): void {
+    this.activeTalentSlot = 'burst';
     if (this.activeZone === 'pvp_arena' && this.pvpPhase !== 'fighting') return;
-    if (this.energy < 100) return;
+    const def = BURSTS[this.loadout.servantClass];
+    const burstCost = def.energyCost ?? 100;
+    if (this.energy < burstCost) return;
     if (this.activeZone === 'pvp_arena' && this.pvpMatchId) {
       this.callbacks.onPvpAction?.({
         matchId: this.pvpMatchId,
@@ -5816,7 +6392,6 @@ export class KidapawanGameEngine {
     }
     this.aimTowardTarget();
     this.playerRig.playSkillClip('skill2');
-    const def = BURSTS[this.loadout.servantClass];
     const rune = this.getResolvedRune('burst');
     const runeDmg = (rune?.dmgMult ?? 1) * this.getPvESkillBurstMult();
     const runeRad = rune?.radiusMult ?? 1;
@@ -5835,8 +6410,9 @@ export class KidapawanGameEngine {
     const potency =
       def.potency *
       ((CLASSES[cls].elementPotency ? 1.2 : 1) + (this.mods.elementPotencyBonus ?? 0) * 0.5);
-    this.energy = rune?.energyGainBonus ?? 0;
+    this.energy = Math.min(100, Math.max(0, this.energy - burstCost) + (rune?.energyGainBonus ?? 0));
     const radius = def.radius * runeRad;
+    this.activeSkillDefIgnore = def.defIgnore ?? 0;
     const hits = this.hurtZombies(
       (dx, dz) => Math.hypot(pp.x + dx - cx, pp.z + dz - cz) < radius,
       def.mult * runeDmg,
@@ -5845,6 +6421,7 @@ export class KidapawanGameEngine {
       runePoise,
       true
     );
+    this.activeSkillDefIgnore = 0;
 
     this.spawnFx('ring', cx, cz, 0, 1, radius, hex, 0.8);
     this.spawnFx('ring', cx, cz, 0, 1, radius * 0.6, fxSwatch.core, 0.55);
@@ -6048,15 +6625,17 @@ export class KidapawanGameEngine {
       ...def,
       heal: (def.heal ?? 0) + (rune?.healRatioBonus ?? 0),
     });
+    const burstEl = this.getSkillElement('burst');
+    const burstVis = burstEl ? ELEMENTS[burstEl] : PLAIN_ELEMENT_VISUAL;
     this.emitFloatText(
       pp.x,
       5.2,
       pp.z,
-      `${ELEMENTS[this.loadout.element].name} ${def.name.replace('Noble Phantasm: ', '')}!`,
-      ELEMENTS[this.loadout.element].color,
+      burstEl ? `${burstVis.name} ${def.name.replace('Noble Phantasm: ', '')}!` : `${def.name.replace('Noble Phantasm: ', '')}!`,
+      burstVis.color,
       1.4
     );
-    this.sound.playSkillCast(this.loadout.element, true);
+    this.sound.playSkillCast(burstEl ?? undefined, true);
     this.sound.playFinisher();
     this.triggerHitStop(
       computeHitStopSec({
@@ -6079,6 +6658,7 @@ export class KidapawanGameEngine {
 
     this.activeAttackState = null;
     this.playerRig.setAttackPhase('none', 0);
+    this.cancelChargeAndParryLoops();
     ps.slashTimer = 0;
     this.playerRig.slashMesh.visible = false;
 
@@ -6100,7 +6680,7 @@ export class KidapawanGameEngine {
     ps.invulnTimer = PLAYER_DASH_DURATION + 0.08 + (CLASSES[this.loadout.servantClass].dashInvulnBonus ?? 0);
     this.dashTrailTimer = 0.03;
     this.sound.playDash();
-    const elemHex = ELEMENTS[this.loadout.element].hex;
+    const elemHex = this.getPrimaryElementHex();
     const dp = this.playerRig.group.position;
     this.particles.burst(dp.x, 0.5, dp.z, elemHex, 8, 5);
     this.sparkStreaks.burstCone(dp.x, dp.y + 0.9, dp.z, -this.moveDir.x, -this.moveDir.z, 0.95, elemHex, 9, 12, 0.24, -4);
@@ -6189,8 +6769,54 @@ export class KidapawanGameEngine {
     if (this.parryActiveTimer > 0) {
       this.parryActiveTimer = Math.max(0, this.parryActiveTimer - dt);
       this.parryElapsedSec += dt;
+      if (this.parryActiveTimer <= 0) {
+        this.parryElapsedSec = 0;
+        this.playerRig.setCombatLoopState('none');
+      }
     } else {
       this.parryElapsedSec = 0;
+    }
+    if (this.saberDefAtkBuffTimer > 0) {
+      this.saberDefAtkBuffTimer = Math.max(0, this.saberDefAtkBuffTimer - dt);
+      if (this.saberDefAtkBuffTimer <= 0) this.saberDefAtkBonus = 0;
+    }
+    if (this.archerVolleyRefundCd > 0) {
+      this.archerVolleyRefundCd = Math.max(0, this.archerVolleyRefundCd - dt);
+    }
+    if (this.lancerVelocityTimer > 0) {
+      this.lancerVelocityTimer = Math.max(0, this.lancerVelocityTimer - dt);
+      if (this.lancerVelocityTimer <= 0) {
+        this.lancerVelocityStacks = 0;
+        this.lancerTravelAccumM = 0;
+      }
+    }
+    if (this.riderSatchelTimer > 0) {
+      this.riderSatchelTimer = Math.max(0, this.riderSatchelTimer - dt);
+      if (this.riderSatchelTimer <= 0) {
+        this.activeTalentSlot = 'charge';
+        const sx = this.riderSatchelX;
+        const sz = this.riderSatchelZ;
+        const sr = this.riderSatchelRadius;
+        const ppNow = this.playerRig.group.position;
+        const satHits = this.hurtZombies(
+          (dx, dz) => Math.hypot(ppNow.x + dx - sx, ppNow.z + dz - sz) < sr,
+          this.riderSatchelDmg,
+          this.riderSatchelKnock,
+          this.riderSatchelPotency,
+          this.riderSatchelPoiseMult,
+          true,
+          0,
+          true
+        );
+        const rSwatch = CLASS_FX_PALETTE.rider;
+        this.spawnFx('ring', sx, sz, 0, sr * 0.3, sr, rSwatch.secondary, 0.42);
+        this.spawnFxExt({ kind: 'dome', x: sx, z: sz, s0: 0.8, s1: sr * 0.72, hex: rSwatch.secondary, life: 0.36 });
+        this.particles.burst(sx, getGroundElevation(sx, sz) + 1.1, sz, rSwatch.secondary, 22, 10);
+        this.addTrauma(satHits > 0 ? 0.38 : 0.22);
+        if (satHits > 0) {
+          this.gainEnergy(6 * (1 + this.fountainBonuses.overdriveRank * 0.15));
+        }
+      }
     }
 
     const maxStam = this.stats.maxStamina || STAMINA_BASE_MAX;
@@ -6209,7 +6835,7 @@ export class KidapawanGameEngine {
     if (this.hasteTimer > 0) this.hasteTimer = Math.max(0, this.hasteTimer - dt);
     if (this.rageTimer > 0) this.rageTimer = Math.max(0, this.rageTimer - dt);
     if (ps.overdriveTimer <= 0) {
-      if (this.loadout.element === 'dendro' && ps.hp < ps.maxHp) {
+      if (this.getPrimaryElement() === 'dendro' && ps.hp < ps.maxHp) {
         ps.hp = Math.min(ps.maxHp, ps.hp + 0.8 * (CLASSES[this.loadout.servantClass].elementPotency ?? 1) * this.stats.healingMult * dt);
       }
       if (this.activeZone === 'combat_zone' && this.stats.combatHpRegen > 0 && ps.hp < ps.maxHp) {
@@ -6230,7 +6856,7 @@ export class KidapawanGameEngine {
           this.playerRig.group.position.y,
           this.playerRig.group.position.z,
           this.playerRig.group.rotation.y,
-          this.counterReadySec > 0 ? 0x38bdf8 : ELEMENTS[this.loadout.element].hex,
+          this.counterReadySec > 0 ? 0x38bdf8 : this.getPrimaryElementHex(),
           0.92,
           0.22
         );
@@ -6400,19 +7026,47 @@ export class KidapawanGameEngine {
         p.hitZombieIds.add(z.id);
         p.pierceLeft--;
         this.gainEnergy(2);
-        const dmg = this.applyDamageAndStagger(z, p.damage, 16, 0, 0, 0);
-        this.applyElementOnHit(
-          z,
-          this.loadout.element,
-          (CLASSES[this.loadout.servantClass].elementPotency ?? 1) + (this.mods.elementPotencyBonus ?? 0),
-          p.damage,
-          ps
-        );
-        this.particles.burst(p.x, p.y, p.z, p.colorHex, 8, 7);
+        let projDmg = p.damage;
+        let isSweetCrit = false;
+        if (p.kind === 'arrow' && this.loadout.servantClass === 'archer') {
+          const ppNow = this.playerRig.group.position;
+          const distFromPlayer = Math.hypot(z.group.position.x - ppNow.x, z.group.position.z - ppNow.z);
+          if (distFromPlayer >= 8 && distFromPlayer <= 18) {
+            const sweetCritChance = Math.min(1, this.stats.critRate + 0.25);
+            if (Math.random() < sweetCritChance) {
+              isSweetCrit = true;
+              projDmg = p.damage * (1 + this.stats.critDmg);
+            }
+            if (this.archerVolleyRefundCd <= 0) {
+              this.archerVolleyRefundCd = 0.16;
+              const maxStam = this.stats.maxStamina || STAMINA_BASE_MAX;
+              this.stamina = Math.min(maxStam, this.stamina + 8);
+            }
+          }
+        }
+        const dmg = this.applyDamageAndStagger(z, projDmg, 16, 0, 0, 0);
+        const projEl = p.element !== undefined ? p.element : this.getSkillElement('normal');
+        if (projEl !== null) {
+          this.applyElementOnHit(
+            z,
+            projEl,
+            (CLASSES[this.loadout.servantClass].elementPotency ?? 1) + (this.mods.elementPotencyBonus ?? 0),
+            projDmg,
+            ps
+          );
+        }
+        this.particles.burst(p.x, p.y, p.z, isSweetCrit ? 0xfef08a : p.colorHex, isSweetCrit ? 12 : 8, 7);
         const pSpd = Math.hypot(p.vx, p.vz) || 1;
-        this.sparkStreaks.burstCone(p.x, p.y, p.z, p.vx / pSpd, p.vz / pSpd, 1.25, p.colorHex, 6, 15, 0.22, -8);
-        this.spawnFx('ring', p.x, p.z, 0, 0.25, 1.35, p.colorHex, 0.2);
-        this.emitFloatText(z.group.position.x, z.kind === 'boss' ? 4.4 : 3.2, z.group.position.z, `-${dmg}`, '#facc15', 0.95);
+        this.sparkStreaks.burstCone(p.x, p.y, p.z, p.vx / pSpd, p.vz / pSpd, 1.25, isSweetCrit ? 0xfef08a : p.colorHex, 6, 15, 0.22, -8);
+        this.spawnFx('ring', p.x, p.z, 0, 0.25, 1.35, isSweetCrit ? 0xfbbf24 : p.colorHex, 0.2);
+        this.emitFloatText(
+          z.group.position.x,
+          z.kind === 'boss' ? 4.4 : 3.2,
+          z.group.position.z,
+          `${isSweetCrit ? 'CRIT ' : ''}-${dmg}`,
+          isSweetCrit ? '#f97316' : '#facc15',
+          isSweetCrit ? 1.12 : 0.95
+        );
         if (z.hp <= 0) {
           this.killZombie(z);
         }
@@ -6490,7 +7144,13 @@ export class KidapawanGameEngine {
             continue;
           }
           if ((evt & PR_EVT_HIT_PLAYER) !== 0) {
-            if (ps.invulnTimer <= 0) {
+            const riderLowSlideEvade =
+              this.loadout.servantClass === 'rider' &&
+              this.activeAttackState?.step.id === 'rider_l3' &&
+              !p.spawnBilePool;
+            if (riderLowSlideEvade) {
+              this.emitFloatText(this.playerRig.group.position.x, 3.6, this.playerRig.group.position.z, 'LOW SLIDE!', '#38bdf8', 0.95);
+            } else if (ps.invulnTimer <= 0) {
               this.damagePlayer(p.damage);
             }
             if (p.spawnBilePool && this.bilePools.length < 6) {
@@ -6625,18 +7285,40 @@ export class KidapawanGameEngine {
       if (st.elapsedSec < st.windupSec) {
         this.playerRig.setAttackPhase('windup', st.elapsedSec / Math.max(0.001, st.windupSec));
       } else if (st.elapsedSec < st.windupSec + st.activeSec) {
-        if (!st.impactFired) {
+        if (st.splitsFired === 0) {
           st.impactFired = true;
-          this.fireAttackImpact(st);
+          st.splitsFired = 1;
+          this.fireAttackImpact(st, 0);
+        }
+        while (st.splitsFired < st.splitCount) {
+          const splitTime =
+            st.windupSec + (st.activeSec * 0.78 * st.splitsFired) / Math.max(1, st.splitCount - 1);
+          if (st.elapsedSec < splitTime) break;
+          const nextIdx = st.splitsFired;
+          st.splitsFired++;
+          this.fireAttackImpact(st, nextIdx);
         }
         this.playerRig.setAttackPhase('active', (st.elapsedSec - st.windupSec) / Math.max(0.001, st.activeSec));
       } else if (st.elapsedSec < st.windupSec + st.activeSec + st.recoverySec) {
+        while (st.splitsFired < st.splitCount) {
+          const nextIdx = st.splitsFired;
+          st.impactFired = true;
+          st.splitsFired++;
+          this.fireAttackImpact(st, nextIdx);
+        }
         this.playerRig.setAttackPhase(
           'recovery',
           (st.elapsedSec - st.windupSec - st.activeSec) / Math.max(0.001, st.recoverySec)
         );
       } else {
+        while (st.splitsFired < st.splitCount) {
+          const nextIdx = st.splitsFired;
+          st.impactFired = true;
+          st.splitsFired++;
+          this.fireAttackImpact(st, nextIdx);
+        }
         this.activeAttackState = null;
+        this.berserkerHitDuringSwing = false;
         this.playerRig.setAttackPhase('none', 0);
       }
     }
@@ -6645,18 +7327,89 @@ export class KidapawanGameEngine {
       const chargeDef = CHARGE_ATTACKS[this.loadout.servantClass];
       const chargeRune = this.getResolvedRune('charge');
       const ovAtkCdMult = ps.overdriveTimer > 0 ? 1 / (1 + OVERDRIVE_ATK_SPEED_BONUS) : 1;
-      const holdSec = chargeDef.holdSec * (chargeRune?.cdMult ?? 1) * ovAtkCdMult;
+      const chargeHoldScale = (chargeRune?.cdMult ?? 1) * ovAtkCdMult;
+      const holdSec = chargeDef.holdSec * chargeHoldScale;
       this.attackChargeTimer += dt;
-      if (this.attackChargeTimer >= holdSec && ps.attackCd <= 0) {
-        this.attackChargeTimer = 0;
-        this.chargeVfxTimer = 0;
-        this.inputBuffer.clear();
-        this.castChargeAttack();
-      } else if (ps.attackCd <= 0 && this.attackChargeTimer < 0.16) {
-        if (this.inputBuffer.peekLatest(performance.now()) !== 'attack') {
-          this.bufferInput('attack');
+
+      if (chargeDef.mode === 'channel') {
+        if (this.isChannelingCharge) {
+          this.chargeChannelTickTimer -= dt;
+          if (this.chargeChannelTickTimer <= 0) {
+            const tickCost = ps.overdriveTimer > 0 ? 7 : 12;
+            if (this.isExhausted || this.stamina < tickCost) {
+              this.isChannelingCharge = false;
+              this.chargeHoldVisualActive = false;
+              this.attackHeld = false;
+              this.attackChargeTimer = 0;
+              this.playerRig.setCombatLoopState('none');
+            } else {
+              this.consumeStamina(tickCost);
+              this.castChannelTick(chargeDef);
+              this.chargeChannelTickTimer = Math.max(0.12, (chargeDef.tickSec ?? 0.2) * ovAtkCdMult);
+            }
+          }
+        } else if (this.attackChargeTimer >= holdSec && ps.attackCd <= 0) {
+          const tickCost = ps.overdriveTimer > 0 ? 7 : 12;
+          if (!this.isExhausted && this.stamina >= tickCost) {
+            this.isChannelingCharge = true;
+            this.chargeHoldVisualActive = true;
+            this.playerRig.setCombatLoopState('channel');
+            this.consumeStamina(tickCost);
+            this.castChannelTick(chargeDef);
+            this.chargeChannelTickTimer = Math.max(0.12, (chargeDef.tickSec ?? 0.2) * ovAtkCdMult);
+          } else {
+            this.attackHeld = false;
+            this.attackChargeTimer = 0;
+            this.playerRig.setCombatLoopState('none');
+          }
+        } else if (this.attackChargeTimer > 0.16 && !this.chargeHoldVisualActive) {
+          this.chargeHoldVisualActive = true;
+          this.playerRig.setCombatLoopState('charge_hold');
         }
-      } else if (this.attackChargeTimer > 0.16) {
+      } else if (chargeDef.mode === 'two_tier') {
+        const tier1Sec = (chargeDef.tier1Sec ?? 0.38) * chargeHoldScale;
+        const tier2Sec = (chargeDef.tier2Sec ?? 0.72) * chargeHoldScale;
+        if (!this.chargeTier1Cued && this.attackChargeTimer >= tier1Sec) {
+          this.chargeTier1Cued = true;
+          const pp = this.playerRig.group.position;
+          this.spawnFx('ring', pp.x, pp.z, 0, 0.35, 1.8, chargeDef.color, 0.2);
+          this.sound.playSlash(0, this.loadout.element);
+        }
+        if (this.attackChargeTimer >= tier2Sec && ps.attackCd <= 0) {
+          this.attackChargeTimer = 0;
+          this.chargeVfxTimer = 0;
+          this.chargeTier1Cued = false;
+          this.chargeHoldVisualActive = false;
+          this.playerRig.setCombatLoopState('none');
+          this.inputBuffer.clear();
+          this.castChargeAttack(chargeDef.tier2Mult ?? chargeDef.mult, CHARACTER_MOVESETS[this.loadout.servantClass].chargeReleaseClip);
+        } else if (ps.attackCd <= 0 && this.attackChargeTimer < 0.16) {
+          if (this.inputBuffer.peekLatest(performance.now()) !== 'attack') {
+            this.bufferInput('attack');
+          }
+        } else if (this.attackChargeTimer > 0.16 && !this.chargeHoldVisualActive) {
+          this.chargeHoldVisualActive = true;
+          this.playerRig.setCombatLoopState('charge_hold');
+        }
+      } else {
+        if (this.attackChargeTimer >= holdSec && ps.attackCd <= 0) {
+          this.attackChargeTimer = 0;
+          this.chargeVfxTimer = 0;
+          this.chargeHoldVisualActive = false;
+          this.playerRig.setCombatLoopState('none');
+          this.inputBuffer.clear();
+          this.castChargeAttack();
+        } else if (ps.attackCd <= 0 && this.attackChargeTimer < 0.16) {
+          if (this.inputBuffer.peekLatest(performance.now()) !== 'attack') {
+            this.bufferInput('attack');
+          }
+        } else if (this.attackChargeTimer > 0.16 && !this.chargeHoldVisualActive) {
+          this.chargeHoldVisualActive = true;
+          this.playerRig.setCombatLoopState('charge_hold');
+        }
+      }
+
+      if (this.attackHeld && this.attackChargeTimer > 0.16 && !this.isChannelingCharge) {
         this.chargeVfxTimer -= dt;
         if (this.chargeVfxTimer <= 0) {
           this.chargeVfxTimer = 0.085;
@@ -6689,10 +7442,11 @@ export class KidapawanGameEngine {
       this.chargeVfxTimer = 0;
     }
 
+    const burstCost = BURSTS[this.loadout.servantClass].energyCost ?? 100;
     const allowedActions = this.allowedActionsScratch;
     allowedActions.length = 0;
     if (ps.dashCd <= 0 && ps.dashTimer <= 0) allowedActions.push('dodge');
-    if (this.energy >= 100 && ps.dashTimer <= 0) allowedActions.push('ultimate');
+    if (this.energy >= burstCost && ps.dashTimer <= 0) allowedActions.push('ultimate');
     if (this.skillCd <= 0 && ps.dashTimer <= 0) allowedActions.push('skill1');
     if (ps.attackCd <= 0 && ps.dashTimer <= 0 && (!this.attackHeld || this.attackChargeTimer < 0.16)) {
       allowedActions.push('attack');
@@ -6768,10 +7522,11 @@ export class KidapawanGameEngine {
 
     const pvpFrozen = this.activeZone === 'pvp_arena' && this.pvpPhase !== 'fighting';
     const ovMoveMult = ps.overdriveTimer > 0 ? 1 + OVERDRIVE_MOVE_SPEED_BONUS : 1;
+    const riderOvDashMult = ps.overdriveTimer > 0 && this.loadout.servantClass === 'rider' ? 1.4 : 1;
     const moveSpeed = pvpFrozen
       ? 0
       : ps.dashTimer > 0
-      ? PLAYER_DASH_SPEED * Math.min(1.25, this.mods.speed * this.stats.moveSpeedMult * ovMoveMult)
+      ? PLAYER_DASH_SPEED * Math.min(1.25, this.mods.speed * this.stats.moveSpeedMult * ovMoveMult) * riderOvDashMult
       : moving
       ? PLAYER_SPEED *
         this.mods.speed *
@@ -6782,8 +7537,18 @@ export class KidapawanGameEngine {
       : 0;
     const playerPos = this.playerRig.group.position;
     if (moveSpeed > 0) {
-      playerPos.x += this.moveDir.x * moveSpeed * dt;
-      playerPos.z += this.moveDir.z * moveSpeed * dt;
+      const stepDist = moveSpeed * dt;
+      playerPos.x += this.moveDir.x * stepDist;
+      playerPos.z += this.moveDir.z * stepDist;
+      if (this.loadout.servantClass === 'lancer' && this.activeZone === 'combat_zone') {
+        this.lancerTravelAccumM += stepDist;
+        if (this.lancerTravelAccumM >= 1.5) {
+          const gained = Math.floor(this.lancerTravelAccumM / 1.5);
+          this.lancerTravelAccumM -= gained * 1.5;
+          this.lancerVelocityStacks = Math.min(5, this.lancerVelocityStacks + gained);
+          this.lancerVelocityTimer = 5.0;
+        }
+      }
     }
     if (ps.dashTimer > 0) {
       this.isRecoveringObstacleOverlap = true;
@@ -6836,7 +7601,7 @@ export class KidapawanGameEngine {
           ps.overdriveTimer > 0
             ? 0xfbbf24
             : this.activeZone === 'combat_zone'
-            ? ELEMENTS[this.loadout.element].hex
+            ? this.getPrimaryElementHex()
             : 0xe2e8f0;
         if (casterLockFrame) {
           const tx = casterLockFrame.group.position.x;
@@ -6893,7 +7658,7 @@ export class KidapawanGameEngine {
       this.weaponRibbonTrail?.pushEdge(this.ribbonBaseScratch, this.ribbonTipScratch, 0.14);
     }
     if (ps.dashTimer > 0 && this.dashRibbonTrail) {
-      const dashHex = this.counterReadySec > 0 ? 0x38bdf8 : ELEMENTS[this.loadout.element].hex;
+      const dashHex = this.counterReadySec > 0 ? 0x38bdf8 : this.getPrimaryElementHex();
       this.dashRibbonTrail.setColors(dashHex, 0xe0f2fe);
       this.ribbonBaseScratch.copy(this.playerRig.group.position);
       this.ribbonBaseScratch.y += 1.05;
@@ -6968,7 +7733,7 @@ export class KidapawanGameEngine {
           ? 0xfbbf24
           : this.counterReadySec > 0
           ? 0x38bdf8
-          : ELEMENTS[this.loadout.element].hex;
+          : this.getPrimaryElementHex();
       this.playerRig.battleAuraMat.uniforms.uColor.value.setHex(auraColor);
       this.playerRig.battleAuraMat.uniforms.uTime.value = this.elapsed;
       this.playerRig.battleAuraMat.uniforms.uProgress.value = 0.28;
@@ -7480,6 +8245,17 @@ export class KidapawanGameEngine {
 
   private damagePlayer(amount: number, attacker?: ZombieEntity): void {
     const ps = this.playerState;
+    if (this.loadout.servantClass === 'rider' && this.activeAttackState?.step.id === 'rider_l3') {
+      this.emitFloatText(
+        this.playerRig.group.position.x,
+        3.6,
+        this.playerRig.group.position.z,
+        'LOW SLIDE!',
+        '#38bdf8',
+        0.95
+      );
+      return;
+    }
     if (this.parryActiveTimer > 0) {
       const attackerInSwingOrWindup = Boolean(
         attacker &&
@@ -7488,9 +8264,11 @@ export class KidapawanGameEngine {
             attacker.state === 'charge' ||
             attacker.state === 'attack')
       );
+      const skillDefForParry = SKILLS[this.loadout.servantClass];
       const parryRes = evaluateParryWindow({
         parryActiveSec: this.parryActiveTimer,
         parryElapsedSec: this.parryElapsedSec,
+        perfectParryWindowSec: skillDefForParry.perfectParryWindowSec ?? 0.15,
         attackerInSwingOrWindup,
         incomingDamage: amount,
         attackerPoiseMax: attacker?.maxStagger ?? 100,
@@ -7498,11 +8276,63 @@ export class KidapawanGameEngine {
       if (parryRes.parried) {
         this.parryActiveTimer = 0;
         this.parryElapsedSec = 0;
+        this.playerRig.setCombatLoopState('none');
+        const cls = this.loadout.servantClass;
+        const skillDef = SKILLS[cls];
+        const msSet = CHARACTER_MOVESETS[cls];
+        if (msSet.skills.skill1.altAnimClip) {
+          this.playerRig.playClip(msSet.skills.skill1.altAnimClip, 0.38);
+        }
+        if (cls === 'saber' && parryRes.isPerfectParry) {
+          this.gainSigil(3);
+          const maxStam = this.stats.maxStamina || STAMINA_BASE_MAX;
+          this.stamina = Math.min(maxStam, this.stamina + 15);
+          this.saberDefAtkBuffTimer = 6.0;
+          this.saberDefAtkBonus = this.stats.def * 0.35;
+          this.chainIdx = 3;
+          this.chainTimer = 2.0;
+        }
         this.counterReadySec = Math.max(this.counterReadySec, parryRes.counterWindowSec);
-        this.gainEnergy(parryRes.energyGain);
+        const riposteEnergy = skillDef.altEnergyGain ?? parryRes.energyGain;
+        this.gainEnergy(riposteEnergy);
         this.triggerHitStop(parryRes.hitStopSec);
         this.sound.playPerfectDodge();
         const pp = this.playerRig.group.position;
+        const fx = ps.facing.x;
+        const fz = ps.facing.z;
+        const yaw = Math.atan2(fx, fz);
+        const riposteMult = skillDef.altMult ?? 1.1;
+        const waveLen = cls === 'saber' ? (skillDef.len ?? 10) : 14;
+        const waveWidth = cls === 'saber' ? (skillDef.width ?? 2.6) : 3.6;
+        const potency = (CLASSES[cls].elementPotency ?? 1) + (this.mods.elementPotencyBonus ?? 0);
+        this.activeTalentSlot = 'parry';
+        this.hurtZombies(
+          (dx, dz) => {
+            const f = dx * fx + dz * fz;
+            const lat = Math.abs(dx * fz - dz * fx);
+            return f > -0.5 && f < waveLen && lat < waveWidth;
+          },
+          riposteMult,
+          5.5,
+          potency,
+          1.4,
+          true
+        );
+        const fxSwatch = CLASS_FX_PALETTE[cls];
+        this.spawnFxExt({
+          kind: 'slashArc',
+          x: pp.x + fx * 1.6,
+          y: pp.y + 1.3,
+          z: pp.z + fz * 1.6,
+          rotY: yaw - Math.PI * 0.5,
+          tiltX: 0.14,
+          tiltZ: -0.45,
+          s0: 2.2,
+          s1: 5.0,
+          hex: parryRes.isPerfectParry ? 0xfbbf24 : fxSwatch.secondary,
+          secondaryHex: fxSwatch.core,
+          life: 0.32,
+        });
         this.spawnFx(
           'ring',
           pp.x,
@@ -7518,7 +8348,7 @@ export class KidapawanGameEngine {
           pp.x,
           4.5,
           pp.z,
-          parryRes.isPerfectParry ? 'PERFECT PARRY!' : 'PARRY!',
+          parryRes.isPerfectParry ? 'PERFECT PARRY · RIPOSTE!' : 'PARRY · RIPOSTE!',
           parryRes.isPerfectParry ? '#fbbf24' : '#38bdf8',
           1.3
         );
@@ -7559,15 +8389,21 @@ export class KidapawanGameEngine {
     ps.hitFlash = 0.18;
     ps.combo = 0;
     this.setPlayerFlash(true);
-    this.playerRig.playHitReact();
-    this.addTrauma(0.62);
+    const berserkerHyperArmor =
+      this.loadout.servantClass === 'berserker' && this.activeAttackState !== null;
+    if (berserkerHyperArmor) {
+      this.berserkerHitDuringSwing = true;
+    } else {
+      this.playerRig.playHitReact();
+    }
+    this.addTrauma(berserkerHyperArmor ? 0.38 : 0.62);
     this.sound.playPlayerHurt();
     this.emitFloatText(
       this.playerRig.group.position.x,
       3.5,
       this.playerRig.group.position.z,
-      `-${amount}`,
-      '#ef4444',
+      berserkerHyperArmor ? `-${amount} (ARMOR)` : `-${amount}`,
+      berserkerHyperArmor ? '#fb923c' : '#ef4444',
       1.15
     );
     this.particles.burst(this.playerRig.group.position.x, 1.4, this.playerRig.group.position.z, 0xef4444, 9, 6);
@@ -7676,7 +8512,8 @@ export class KidapawanGameEngine {
       Math.max(0.1, ATTACK_COOLDOWN * this.stats.attackSpeedMult * this.mods.cooldown * ovAtkCdMult);
     const skillRatio = this.skillCd / Math.max(0.5, effectiveSkillCd);
     const comboRatio = Math.max(0, Math.min(1, ps.comboTimer / 3.8));
-    const energyRatio = this.energy / 100;
+    const burstCost = BURSTS[this.loadout.servantClass].energyCost ?? 100;
+    const energyRatio = Math.min(1, this.energy / Math.max(1, burstCost));
     const zoneLabel =
       this.activeZone === 'pvp_arena'
         ? 'FLOATING SKY ARENA · 1V1 WAGER DUEL'
@@ -7859,6 +8696,14 @@ export class KidapawanGameEngine {
     }
 
     // Apply any queued failsafe FX/post-FX or DRS scale changes strictly BEFORE rendering (zero mid-frame flash)
+    if (this.shaderErrorFallbackPending) {
+      this.shaderErrorFallbackPending = false;
+      this.postProcessingUnavailable = true;
+      this.disposePostProcessing();
+      if (this.renderer) {
+        this.renderer.debug.checkShaderErrors = false;
+      }
+    }
     if (this.pendingFailsafeSync) {
       this.pendingFailsafeSync = false;
       this.applyFailsafeBudget();
@@ -8410,9 +9255,9 @@ export class KidapawanGameEngine {
           }
         }
         const rendStart = performance.now();
-        if (this.composer) {
+        if (this.composer && this.renderPass && this.fxBloomPass) {
           this.renderPass.camera = activeCam;
-          this.charBloomPass.targetCamera = activeCam;
+          if (this.charBloomPass) this.charBloomPass.targetCamera = activeCam;
           this.fxBloomPass.targetCamera = activeCam;
           this.composer.render();
         } else {
@@ -8496,6 +9341,32 @@ export class KidapawanGameEngine {
     }
   }
 
+  private disposePostProcessing(): void {
+    if (!this.composer) return;
+    this.charBloomPass?.dispose();
+    this.charBloomPass = null;
+    this.fxBloomPass?.dispose();
+    this.fxBloomPass = null;
+    this.mistOverlayPass?.dispose();
+    this.mistOverlayPass = null;
+    this.tiltShiftPass?.dispose();
+    this.tiltShiftPass = null;
+    this.bloomSharedTarget?.dispose();
+    this.bloomSharedTarget = null;
+    this.outputPass?.dispose();
+    this.outputPass = null;
+    this.renderPass?.dispose();
+    this.renderPass = null;
+    const dt1 = this.composer.renderTarget1.depthTexture;
+    const dt2 = this.composer.renderTarget2.depthTexture;
+    dt1?.dispose();
+    if (dt2 && dt2 !== dt1) {
+      dt2.dispose();
+    }
+    this.composer.dispose();
+    this.composer = null;
+  }
+
   public dispose(): void {
     this.disposed = true;
     cancelAnimationFrame(this.frameId);
@@ -8524,20 +9395,7 @@ export class KidapawanGameEngine {
     if (this.remotePlayers) {
       this.remotePlayers.dispose();
     }
-    if (this.composer) {
-      this.charBloomPass?.dispose();
-      this.fxBloomPass?.dispose();
-      this.mistOverlayPass?.dispose();
-      this.mistOverlayPass = null;
-      this.tiltShiftPass?.dispose();
-      this.tiltShiftPass = null;
-      this.bloomSharedTarget?.dispose();
-      this.outputPass?.dispose();
-      this.composer.renderTarget1.depthTexture?.dispose();
-      this.composer.renderTarget2.depthTexture?.dispose();
-      this.composer.dispose();
-      this.composer = null;
-    }
+    this.disposePostProcessing();
     this.entityLightPool?.dispose();
     this.worldCtrl?.dispose();
     this.sound.dispose();
@@ -8551,7 +9409,15 @@ export class KidapawanGameEngine {
     }
     if (this.renderer) {
       const dom = this.renderer.domElement;
+      const gl = this.renderer.getContext();
       this.renderer.dispose();
+      if (gl && !gl.isContextLost()) {
+        try {
+          gl.getExtension('WEBGL_lose_context')?.loseContext();
+        } catch {
+          // Ignore release errors during unmount
+        }
+      }
       if (dom.parentNode === this.container) {
         this.container.removeChild(dom);
       }

@@ -139,6 +139,9 @@ export class LayerBloomPass extends UnrealBloomPass {
   public override setSize(width: number, height: number): void {
     this.lastWidth = width;
     this.lastHeight = height;
+    if (this.qualityTier === 'low') {
+      return;
+    }
     super.setSize(width, height);
     if (!this.isSharedTarget) {
       const divisor = this.qualityTier === 'medium' ? 4 : 2;
@@ -167,10 +170,15 @@ export class LayerBloomPass extends UnrealBloomPass {
     maskActive: boolean
   ): void {
     if (!this.enabled || !this.userEnabled || this.qualityTier === 'low' || this.strength <= 0.001) return;
+    if (renderer.getContext().isContextLost()) return;
 
     const oldAutoClear = renderer.autoClear;
+    const oldShadowAutoUpdate = renderer.shadowMap.autoUpdate;
     renderer.getClearColor(this._savedClearColor);
     const oldClearAlpha = renderer.getClearAlpha();
+
+    // Prevent isolated bloom render from re-rendering the directional shadow map
+    renderer.shadowMap.autoUpdate = false;
 
     // 1. Isolate the target layer into the half-res render target with black background
     const prevBg = this.targetScene.background;
@@ -186,10 +194,11 @@ export class LayerBloomPass extends UnrealBloomPass {
     renderer.clear();
     renderer.render(this.targetScene, this.targetCamera);
 
-    // Restore camera layer mask, background, and fog immediately
+    // Restore camera layer mask, background, fog, and shadow autoUpdate immediately
     this.targetCamera.layers.mask = prevMask;
     this.targetScene.background = prevBg;
     this.targetScene.fog = prevFog;
+    renderer.shadowMap.autoUpdate = oldShadowAutoUpdate;
 
     renderer.autoClear = false;
     if (maskActive) renderer.state.buffers.stencil.setTest(false);

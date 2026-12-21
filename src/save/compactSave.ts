@@ -13,6 +13,12 @@ import {
   generateDailyQuests,
 } from '../game/rpg';
 import {
+  TALENT_SLOTS,
+  createEmptyElementalStones,
+  createEmptyEquippedStones,
+  createEmptyTalentLevels,
+} from '../game/talents';
+import {
   ALL_ELEMENTS,
   ALL_SERVANT_CLASSES,
   OfflineSaveState,
@@ -206,6 +212,14 @@ export interface CompactOfflineSavePayload {
     cc?: number;
     ach?: Record<string, [number, 0 | 1]>;
     sk?: string[];
+    /** Gold wallet */
+    g?: number;
+    /** Talent levels [normal, charge, skill, parry, burst] */
+    tl?: [number, number, number, number, number];
+    /** Owned Elemental Stones by element index */
+    es?: Record<string, number>;
+    /** Equipped Elemental Stone per talent slot (-1 = empty) */
+    eqs?: [number, number, number, number, number];
     u: number;
   };
 }
@@ -385,6 +399,29 @@ export function compactSaveState(state: OfflineSaveState): CompactOfflineSavePay
   if (rpg.catchUpCharges > 0) payload.r.cc = rpg.catchUpCharges;
   if (Object.keys(compactAchievements).length > 0) payload.r.ach = compactAchievements;
   if (rpg.unlockedSkills && rpg.unlockedSkills.length > 0) payload.r.sk = rpg.unlockedSkills;
+  payload.r.g = Math.max(0, Math.floor(rpg.gold ?? 0));
+  const tlTuple: [number, number, number, number, number] = [
+    rpg.talentLevels?.normal ?? 1,
+    rpg.talentLevels?.charge ?? 1,
+    rpg.talentLevels?.skill ?? 1,
+    rpg.talentLevels?.parry ?? 1,
+    rpg.talentLevels?.burst ?? 1,
+  ];
+  if (tlTuple.some((n) => n > 1)) payload.r.tl = tlTuple;
+  const esClean: Record<string, number> = {};
+  for (const elKey of ALL_ELEMENTS) {
+    const cnt = Math.max(0, Math.floor(rpg.elementalStones?.[elKey] ?? 0));
+    if (cnt > 0) esClean[elKey] = cnt;
+  }
+  if (Object.keys(esClean).length > 0) payload.r.es = esClean;
+  const eqsTuple: [number, number, number, number, number] = [
+    rpg.equippedStones?.normal ? ALL_ELEMENTS.indexOf(rpg.equippedStones.normal) : -1,
+    rpg.equippedStones?.charge ? ALL_ELEMENTS.indexOf(rpg.equippedStones.charge) : -1,
+    rpg.equippedStones?.skill ? ALL_ELEMENTS.indexOf(rpg.equippedStones.skill) : -1,
+    rpg.equippedStones?.parry ? ALL_ELEMENTS.indexOf(rpg.equippedStones.parry) : -1,
+    rpg.equippedStones?.burst ? ALL_ELEMENTS.indexOf(rpg.equippedStones.burst) : -1,
+  ];
+  if (eqsTuple.some((idx) => idx >= 0)) payload.r.eqs = eqsTuple;
 
   return payload;
 }
@@ -627,6 +664,39 @@ export function expandCompactSavePayload(
       catchUpCharges: r.cc ?? 0,
       achievements,
       unlockedSkills: r.sk ?? [],
+      gold: typeof r.g === 'number' ? Math.max(0, Math.floor(r.g)) : 200,
+      talentLevels: (() => {
+        const base = createEmptyTalentLevels();
+        if (Array.isArray(r.tl)) {
+          TALENT_SLOTS.forEach((slot, idx) => {
+            const v = Number(r.tl?.[idx]);
+            if (Number.isFinite(v) && v >= 1) base[slot] = Math.min(10, Math.floor(v));
+          });
+        }
+        return base;
+      })(),
+      elementalStones: (() => {
+        const base = createEmptyElementalStones();
+        if (r.es && typeof r.es === 'object') {
+          for (const elKey of ALL_ELEMENTS) {
+            const v = Number(r.es[elKey]);
+            if (Number.isFinite(v) && v > 0) base[elKey] = Math.floor(v);
+          }
+        }
+        return base;
+      })(),
+      equippedStones: (() => {
+        const base = createEmptyEquippedStones();
+        if (Array.isArray(r.eqs)) {
+          TALENT_SLOTS.forEach((slot, idx) => {
+            const elIdx = Number(r.eqs?.[idx]);
+            if (Number.isInteger(elIdx) && elIdx >= 0 && ALL_ELEMENTS[elIdx]) {
+              base[slot] = ALL_ELEMENTS[elIdx];
+            }
+          });
+        }
+        return base;
+      })(),
       updatedAtMs: Number(r.u) || (Number(c.t) || Math.floor(Date.now() / 1000)) * 1000,
     },
   };

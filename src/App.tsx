@@ -40,7 +40,6 @@ import {
   loadCloudUserProfile,
   loadMyPvpHistory,
   recordPvpMatchHistory,
-  saveCloudBuildPreset,
   saveCloudUserProfile,
   signInWithGoogle,
   signOutAccount,
@@ -92,7 +91,6 @@ import {
   updateLoadTask,
 } from './game/loadingProgress';
 import {
-  BuildPreset,
   LootToastItem,
   RpgState,
   addMasteryXp,
@@ -111,6 +109,7 @@ import {
   tickRunBuffsOnWaveClear,
   updateAchievementProgress,
 } from './game/rpg';
+import { PLAIN_ELEMENT_VISUAL, TALENT_SLOTS } from './game/talents';
 import {
   ActiveBountyState,
   ActiveWorldEventState,
@@ -1407,6 +1406,7 @@ function GameViewport() {
               const bonusExp = Math.round(reward.bonusExp * expMult);
               let next: RpgState = {
                 ...prev,
+                gold: (prev.gold ?? 0) + 80 + reward.wave * 15,
                 bankedExp: prev.bankedExp + bonusExp,
                 apoShards: prev.apoShards + reward.apoShards,
                 radiantShards: prev.radiantShards + reward.radiantShards,
@@ -1640,6 +1640,8 @@ function GameViewport() {
   useEffect(() => {
     engineRef.current?.setFountainRanks(rpg.fountainRanks, false, rpg.fountainStatueLevel);
     engineRef.current?.setEquippedRunes(rpg.equippedRunes, rpg.runeRanks);
+    engineRef.current?.setTalentLevels(rpg.talentLevels);
+    engineRef.current?.setEquippedStones(rpg.equippedStones);
     engineRef.current?.setActiveRunBuffs(rpg.activeRunBuffs ?? []);
     engineRef.current?.setSavedResources(rpg.bankedExp, rpg.apoShards, rpg.radiantShards);
   }, [
@@ -1647,6 +1649,8 @@ function GameViewport() {
     rpg.fountainStatueLevel,
     rpg.equippedRunes,
     rpg.runeRanks,
+    rpg.talentLevels,
+    rpg.equippedStones,
     rpg.activeRunBuffs,
     rpg.bankedExp,
     rpg.apoShards,
@@ -1695,6 +1699,8 @@ function GameViewport() {
     engineRef.current?.setStats(stats);
     engineRef.current?.setFountainRanks(rpg.fountainRanks, false, rpg.fountainStatueLevel);
     engineRef.current?.setEquippedRunes(rpg.equippedRunes, rpg.runeRanks);
+    engineRef.current?.setTalentLevels(rpg.talentLevels);
+    engineRef.current?.setEquippedStones(rpg.equippedStones);
     engineRef.current?.setActiveRunBuffs(rpg.activeRunBuffs ?? []);
     engineRef.current?.setSavedResources(rpg.bankedExp, rpg.apoShards, rpg.radiantShards);
     engineRef.current?.setSavedWave(currentWave);
@@ -1853,6 +1859,8 @@ function GameViewport() {
       restored.audioSettings.isMusicMuted ? 0 : restored.audioSettings.musicVolume
     );
     engineRef.current?.setEquippedRunes(restored.rpg.equippedRunes, restored.rpg.runeRanks);
+    engineRef.current?.setTalentLevels(restored.rpg.talentLevels);
+    engineRef.current?.setEquippedStones(restored.rpg.equippedStones);
     engineRef.current?.setActiveRunBuffs(restored.rpg.activeRunBuffs ?? []);
     engineRef.current?.setSavedResources(
       restored.rpg.bankedExp,
@@ -1942,7 +1950,9 @@ function GameViewport() {
   }, []);
 
   const cls = CLASSES[servantClass];
-  const el = ELEMENTS[element];
+  const primaryEquippedElement: ElementType | null =
+    TALENT_SLOTS.map((s) => rpg.equippedStones?.[s] ?? null).find((e) => e !== null) ?? null;
+  const el = primaryEquippedElement ? ELEMENTS[primaryEquippedElement] : PLAIN_ELEMENT_VISUAL;
   const accent = el.color;
   const inLobby = hud.activeZone === 'park_lobby';
 
@@ -2523,11 +2533,6 @@ function GameViewport() {
               : undefined
           }
           lockedItemIds={lockedItemIds}
-          onPresetSaved={(preset: BuildPreset) => {
-            if (authUser) {
-              void saveCloudBuildPreset(authUser, preset);
-            }
-          }}
         />
       )}
 
@@ -2645,7 +2650,7 @@ function GameViewport() {
       {phase === 'playing' && !anyModalOpen && (
         <TouchControls
           servantClass={activeLoadout.servantClass}
-          element={activeLoadout.element}
+          element={primaryEquippedElement}
           onJoystickMove={handleJoystickMove}
           onAttackHeldChange={handleAttackHeldChange}
           onDash={handleDash}
