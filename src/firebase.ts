@@ -26,6 +26,7 @@ import firebaseConfig from '../firebase-applet-config.json';
 import { AccessibilitySettings } from './game/constants';
 import { ElementType, ServantClass } from './game/loadout';
 import { BuildPreset, RpgState, mergeRpgWithDefaults } from './game/rpg';
+import { TALENT_SLOTS, createEmptyElementalStones, createEmptyEquippedStones, createEmptyTalentLevels } from './game/talents';
 import { ALL_ELEMENTS, ALL_SERVANT_CLASSES } from './save/saveTypes';
 
 export const app = initializeApp(firebaseConfig);
@@ -328,6 +329,7 @@ export interface CloudLoadedData {
   pvpWins: number;
   pvpLosses: number;
   friendUids: string[];
+  defeatedBosses?: Record<string, number>;
 }
 
 /**
@@ -400,12 +402,35 @@ export async function loadCloudUserProfile(user: User): Promise<CloudLoadedData 
       masteryXp: Number(data.masteryXp ?? 0),
       masteryRank: Number(data.masteryRank ?? 1),
       fountainRanks: (data.fountainRanks as Record<string, number>) ?? {},
+      fountainStatueLevel:
+        typeof data.fountainStatueLevel === 'number' ? data.fountainStatueLevel : undefined,
+      fountainOfferingProgress:
+        typeof data.fountainOfferingProgress === 'number' ? data.fountainOfferingProgress : undefined,
       materials: data.materials as RpgState['materials'],
       equippedWeapon: data.equippedWeapon ? String(data.equippedWeapon) : null,
       equippedArtifacts: data.equippedArtifacts as RpgState['equippedArtifacts'],
       unlockedRunes: Array.isArray(data.unlockedRunes) ? (data.unlockedRunes as string[]) : undefined,
+      runeRanks:
+        data.runeRanks && typeof data.runeRanks === 'object' && !Array.isArray(data.runeRanks)
+          ? (data.runeRanks as Record<string, number>)
+          : undefined,
       unlockedSkills: Array.isArray(data.unlockedSkills) ? (data.unlockedSkills as string[]) : undefined,
       equippedRunes: data.equippedRunes as RpgState['equippedRunes'],
+      activeRunBuffs: Array.isArray(data.activeRunBuffs)
+        ? (data.activeRunBuffs as RpgState['activeRunBuffs'])
+        : undefined,
+      talentLevels:
+        data.talentLevels && typeof data.talentLevels === 'object' && !Array.isArray(data.talentLevels)
+          ? (data.talentLevels as RpgState['talentLevels'])
+          : undefined,
+      elementalStones:
+        data.elementalStones && typeof data.elementalStones === 'object' && !Array.isArray(data.elementalStones)
+          ? (data.elementalStones as RpgState['elementalStones'])
+          : undefined,
+      equippedStones:
+        data.equippedStones && typeof data.equippedStones === 'object' && !Array.isArray(data.equippedStones)
+          ? (data.equippedStones as RpgState['equippedStones'])
+          : undefined,
       weapons: Array.isArray(data.weapons) ? (data.weapons as RpgState['weapons']) : undefined,
       artifacts: Array.isArray(data.artifacts) ? (data.artifacts as RpgState['artifacts']) : undefined,
       dailyQuestDate: typeof data.dailyQuestDate === 'string' ? data.dailyQuestDate : undefined,
@@ -453,6 +478,17 @@ export async function loadCloudUserProfile(user: User): Promise<CloudLoadedData 
       friendUids: Array.isArray(data.friendUids)
         ? (data.friendUids.filter((u): u is string => typeof u === 'string').slice(0, 100))
         : [],
+      defeatedBosses: (() => {
+        const clean: Record<string, number> = {};
+        if (data.defeatedBosses && typeof data.defeatedBosses === 'object' && !Array.isArray(data.defeatedBosses)) {
+          for (const [k, v] of Object.entries(data.defeatedBosses as Record<string, unknown>)) {
+            if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
+              clean[k.slice(0, 64)] = Math.min(1000000, Math.floor(v));
+            }
+          }
+        }
+        return clean;
+      })(),
     };
   } catch (err) {
     handleFirestoreError(err, OperationType.GET, userPath);
@@ -474,11 +510,69 @@ function buildUserProfilePayload(
     currentWave?: number;
     servantClass?: ServantClass;
     element?: ElementType;
+    defeatedBosses?: Record<string, number>;
   }
 ) {
   const sortedArtifacts = [...rpg.artifacts]
     .sort((a, b) => b.rarity - a.rarity || b.level - a.level)
     .slice(0, 60);
+
+  const safeTalentLevels = createEmptyTalentLevels();
+  for (const s of TALENT_SLOTS) {
+    const raw = rpg.talentLevels?.[s];
+    safeTalentLevels[s] =
+      typeof raw === 'number' && Number.isFinite(raw) ? Math.max(1, Math.min(40, Math.floor(raw))) : 1;
+  }
+
+  const safeElementalStones = createEmptyElementalStones();
+  for (const elKey of ALL_ELEMENTS) {
+    const raw = rpg.elementalStones?.[elKey];
+    safeElementalStones[elKey] =
+      typeof raw === 'number' && Number.isFinite(raw) ? Math.max(0, Math.min(1000000, Math.floor(raw))) : 0;
+  }
+
+  const safeEquippedStones = createEmptyEquippedStones();
+  for (const s of TALENT_SLOTS) {
+    const raw = rpg.equippedStones?.[s];
+    safeEquippedStones[s] =
+      typeof raw === 'string' && (ALL_ELEMENTS as readonly string[]).includes(raw)
+        ? (raw as ElementType)
+        : null;
+  }
+
+  const safeRuneRanks: Record<string, number> = {};
+  if (rpg.runeRanks && typeof rpg.runeRanks === 'object') {
+    const entries = Object.entries(rpg.runeRanks).slice(0, 64);
+    for (const [k, v] of entries) {
+      if (typeof v === 'number' && Number.isFinite(v)) {
+        safeRuneRanks[k.slice(0, 48)] = Math.max(1, Math.min(20, Math.floor(v)));
+      }
+    }
+  }
+
+  const safeActiveRunBuffs = (Array.isArray(rpg.activeRunBuffs) ? rpg.activeRunBuffs : [])
+    .filter((b) => b && typeof b.id === 'string' && typeof b.wavesRemaining === 'number' && b.wavesRemaining > 0)
+    .slice(0, 8)
+    .map((b) => ({
+      id: b.id.slice(0, 40),
+      wavesRemaining: Math.max(1, Math.min(50, Math.floor(b.wavesRemaining))),
+      ...(typeof b.extendsUsed === 'number' && Number.isFinite(b.extendsUsed) && b.extendsUsed > 0
+        ? { extendsUsed: Math.max(0, Math.min(10, Math.floor(b.extendsUsed))) }
+        : {}),
+    }));
+
+  const safeDefeatedBosses: Record<string, number> = {};
+  if (pvpStats?.defeatedBosses && typeof pvpStats.defeatedBosses === 'object') {
+    const entries = Object.entries(pvpStats.defeatedBosses).slice(0, 100);
+    for (const [k, v] of entries) {
+      if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
+        safeDefeatedBosses[k.slice(0, 64)] = Math.min(1000000, Math.floor(v));
+      }
+    }
+  }
+
+  const safeStatueLevel = Math.max(1, Math.min(60, Math.floor(rpg.fountainStatueLevel ?? 1)));
+  const safeOfferingProgress = Math.max(0, Math.min(100000, Math.floor(rpg.fountainOfferingProgress ?? 0)));
 
   return {
     ownerId: user.uid,
@@ -492,19 +586,27 @@ function buildUserProfilePayload(
     charLevel: Math.max(1, Math.min(50, Math.floor(rpg.charLevel ?? 1))),
     totalKills: Math.max(0, Math.min(1000000000, Math.floor(rpg.totalKills ?? 0))),
     masteryXp: Math.max(0, Math.min(1000000, Math.floor(rpg.masteryXp))),
-    masteryRank: Math.max(1, Math.min(50, Math.floor(rpg.masteryRank))),
+    masteryRank: Math.max(1, Math.min(100, Math.floor(rpg.masteryRank))),
     bountiesCompleted: Math.max(0, Math.min(1000000, Math.floor(rpg.bountiesCompleted))),
     fountainRanks: {
       ...rpg.fountainRanks,
-      __statueLevel: Math.max(1, Math.floor(rpg.fountainStatueLevel ?? 1)),
-      __offeringProgress: Math.max(0, Math.floor(rpg.fountainOfferingProgress ?? 0)),
+      __statueLevel: safeStatueLevel,
+      __offeringProgress: safeOfferingProgress,
     },
+    fountainStatueLevel: safeStatueLevel,
+    fountainOfferingProgress: safeOfferingProgress,
     materials: rpg.materials,
     equippedWeapon: (rpg.equippedWeapon ?? '').slice(0, 64),
     equippedArtifacts: rpg.equippedArtifacts,
     unlockedRunes: rpg.unlockedRunes.slice(0, 42),
+    runeRanks: safeRuneRanks,
     unlockedSkills: (rpg.unlockedSkills ?? []).slice(0, 24),
     equippedRunes: rpg.equippedRunes,
+    activeRunBuffs: safeActiveRunBuffs,
+    talentLevels: safeTalentLevels,
+    elementalStones: safeElementalStones,
+    equippedStones: safeEquippedStones,
+    defeatedBosses: safeDefeatedBosses,
     ...(pvpStats?.servantClass ? { selectedServantClass: pvpStats.servantClass.slice(0, 24) } : {}),
     ...(pvpStats?.element ? { selectedElement: pvpStats.element.slice(0, 24) } : {}),
     weapons: rpg.weapons.slice(0, 32),
@@ -542,6 +644,7 @@ export async function saveCloudUserProfile(
     currentWave?: number;
     servantClass?: ServantClass;
     element?: ElementType;
+    defeatedBosses?: Record<string, number>;
   }
 ): Promise<boolean> {
   const userPath = `users/${user.uid}`;
@@ -643,7 +746,7 @@ export async function upsertPublicProfile(
     displayName: sanitizeDisplayName(user.displayName).slice(0, 40),
     servantClass: String(info.servantClass).slice(0, 24),
     element: String(info.element).slice(0, 24),
-    masteryRank: Math.max(1, Math.min(50, Math.round(info.masteryRank))),
+    masteryRank: Math.max(1, Math.min(100, Math.round(info.masteryRank))),
     pvpRating: Math.max(0, Math.min(10000, Math.round(info.pvpRating))),
     pvpWins: Math.max(0, Math.min(100000, Math.round(info.pvpWins))),
     pvpLosses: Math.max(0, Math.min(100000, Math.round(info.pvpLosses))),

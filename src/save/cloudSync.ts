@@ -9,6 +9,7 @@ export interface LocalAccountSnapshot {
   bestWave: number;
   currentWave: number;
   hasLocalSavedProgress: boolean;
+  defeatedBosses?: Record<string, number>;
 }
 
 export interface CloudMergeResolution {
@@ -20,6 +21,7 @@ export interface CloudMergeResolution {
   selectedServantClass?: ServantClass;
   selectedElement?: ElementType;
   accessibility?: AccessibilitySettings;
+  defeatedBosses?: Record<string, number>;
 }
 
 export interface CloudFingerprintInput {
@@ -34,6 +36,7 @@ export interface CloudFingerprintInput {
   savedFriendUids: string[];
   servantClass: ServantClass;
   element: ElementType;
+  defeatedBosses?: Record<string, number>;
 }
 
 export function normalizeWaveNumber(value: unknown, fallback = 1): number {
@@ -58,6 +61,7 @@ export function computeCloudProfileFingerprint(input: CloudFingerprintInput): st
     savedFriendUids: input.savedFriendUids,
     servantClass: input.servantClass,
     element: input.element,
+    defeatedBosses: input.defeatedBosses ?? {},
   });
 }
 
@@ -131,6 +135,15 @@ export function resolveCloudAccountMerge(
     ? loaded.bestScore
     : Math.max(local.bestScore, loaded.bestScore);
 
+  const mergedBosses: Record<string, number> = { ...(local.defeatedBosses ?? {}) };
+  if (loaded.defeatedBosses) {
+    for (const [bossId, cnt] of Object.entries(loaded.defeatedBosses)) {
+      if (typeof cnt === 'number' && Number.isFinite(cnt) && cnt > 0) {
+        mergedBosses[bossId] = Math.max(mergedBosses[bossId] ?? 0, Math.floor(cnt));
+      }
+    }
+  }
+
   return {
     shouldApplyCloud: true,
     rpg: {
@@ -144,5 +157,6 @@ export function resolveCloudAccountMerge(
     selectedServantClass: loaded.selectedServantClass,
     selectedElement: loaded.selectedElement,
     accessibility: loaded.accessibility,
+    defeatedBosses: mergedBosses,
   };
 }

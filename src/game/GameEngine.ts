@@ -191,6 +191,7 @@ import {
   getTalentDamageMult,
   getTalentPoiseMult,
 } from './talents';
+import { GemEffectSpec, getGemEffectSpec } from './gemEffects';
 
 function createParkSkyTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -407,6 +408,7 @@ import {
   StatBlock,
   computeStats,
   createInitialRpg,
+  getMaxTalentLevel,
   getScaledRuneStats,
 } from './rpg';
 import { BURSTS, CHARGE_ATTACKS, SKILLS } from './skills';
@@ -714,6 +716,7 @@ export class KidapawanGameEngine {
   private characterMenuTab: string | null = null;
   private fountainFocus = false;
   private safeZoneThirdPerson = true;
+  private battlefieldCameraMode: 'isometric' | 'third_person' = 'isometric';
   private lobbyOrbitYaw = Math.atan2(-PLAZA_SPAWN_X, -PLAZA_SPAWN_Z);
   private lobbyOrbitPitch = 0.34;
   private lobbyOrbitDist = 7.4;
@@ -789,6 +792,32 @@ export class KidapawanGameEngine {
   private riderSatchelPoiseMult = 1;
   private riderSatchelRadius = 6;
   private activeSkillDefIgnore = 0;
+  private activeGemDefIgnore = 0;
+  private hydroGemProcCd = 0;
+  private anemoCastStamGained = 0;
+  private anemoFloatCd = 0;
+  private gemHealFloatAccum = 0;
+  private gemHealFloatCd = 0;
+  private casterMissileToggle = 1;
+  private readonly pendingLightningStrikes: Array<{
+    delay: number;
+    zombieId: number;
+    fallbackX: number;
+    fallbackY: number;
+    fallbackZ: number;
+    mult: number;
+    knock: number;
+    potency: number;
+    poiseMult: number;
+    defIgnore: number;
+    hex: number;
+    coreHex: number;
+    el: ElementType | null;
+    originSlot?: TalentSlot;
+    talentDmg: number;
+    talentPoise: number;
+    playSound: boolean;
+  }> = [];
 
   private triggerHitStop(sec: number): void {
     const clamped = Math.min(HITSTOP_MAX_SEC, Math.max(HITSTOP_MIN_SEC, sec));
@@ -2027,6 +2056,10 @@ export class KidapawanGameEngine {
         this.bufferInput('ultimate');
         return;
       }
+      if (e.code === 'KeyV' && this.activeZone !== 'park_lobby') {
+        this.toggleBattlefieldCameraMode();
+        return;
+      }
       if (e.code === 'Space' || e.code === 'KeyJ') {
         e.preventDefault();
         this.bufferInput('attack');
@@ -2046,9 +2079,12 @@ export class KidapawanGameEngine {
   }
 
   private isLobbyPerspectiveMode(): boolean {
+    const wantsThirdPerson =
+      this.activeZone === 'park_lobby'
+        ? this.safeZoneThirdPerson
+        : this.battlefieldCameraMode === 'third_person';
     return (
-      this.safeZoneThirdPerson &&
-      this.activeZone === 'park_lobby' &&
+      wantsThirdPerson &&
       this.phase !== 'title' &&
       !this.characterFocus &&
       !this.fountainFocus
@@ -2063,6 +2099,32 @@ export class KidapawanGameEngine {
       return this.lobbyCamera;
     }
     return this.camera;
+  }
+
+  public getBattlefieldCameraMode(): 'isometric' | 'third_person' {
+    return this.battlefieldCameraMode;
+  }
+
+  public setBattlefieldCameraMode(mode: 'isometric' | 'third_person'): void {
+    const next: 'isometric' | 'third_person' = mode === 'third_person' ? 'third_person' : 'isometric';
+    if (this.battlefieldCameraMode === next) return;
+    this.battlefieldCameraMode = next;
+    if (next === 'third_person' && this.activeZone !== 'park_lobby') {
+      if (this.playerRig) {
+        this.lobbyOrbitYaw = this.playerRig.group.rotation.y;
+      }
+      this.lobbyOrbitPitch = 0.28;
+      this.lobbyOrbitDist = 8.4;
+      this.lobbyCamNeedsSnap = true;
+    }
+    this.syncHud(true);
+  }
+
+  public toggleBattlefieldCameraMode(): 'isometric' | 'third_person' {
+    const next: 'isometric' | 'third_person' =
+      this.battlefieldCameraMode === 'isometric' ? 'third_person' : 'isometric';
+    this.setBattlefieldCameraMode(next);
+    return next;
   }
 
   public setSafeZoneThirdPerson(enabled: boolean): void {
@@ -2086,7 +2148,8 @@ export class KidapawanGameEngine {
 
   private handleWheel(e: WheelEvent): void {
     if (this.isLobbyPerspectiveMode()) {
-      this.lobbyOrbitDist = THREE.MathUtils.clamp(this.lobbyOrbitDist + e.deltaY * 0.007, 4.5, 15.0);
+      const maxDist = this.activeZone === 'park_lobby' ? 15.0 : 17.5;
+      this.lobbyOrbitDist = THREE.MathUtils.clamp(this.lobbyOrbitDist + e.deltaY * 0.007, 4.5, maxDist);
       return;
     }
     const nextZoom = THREE.MathUtils.clamp(this.baseZoom - e.deltaY * 0.001, MIN_ZOOM, MAX_ZOOM);
@@ -2151,7 +2214,8 @@ export class KidapawanGameEngine {
       if (this.lastPinchDist !== null && this.lastPinchDist > 0) {
         const ratio = dist / this.lastPinchDist;
         if (this.isLobbyPerspectiveMode()) {
-          this.lobbyOrbitDist = THREE.MathUtils.clamp(this.lobbyOrbitDist / ratio, 4.5, 15.0);
+          const maxDist = this.activeZone === 'park_lobby' ? 15.0 : 17.5;
+          this.lobbyOrbitDist = THREE.MathUtils.clamp(this.lobbyOrbitDist / ratio, 4.5, maxDist);
         } else {
           this.baseZoom = THREE.MathUtils.clamp(this.baseZoom * ratio, MIN_ZOOM, MAX_ZOOM);
           if (this.phase !== 'title' || this.titleViewMode === 'map') {
@@ -2390,11 +2454,130 @@ export class KidapawanGameEngine {
   }
 
   private getTalentDmg(slot: TalentSlot): number {
-    return getTalentDamageMult(this.talentLevels[slot] ?? 1);
+    const base = getTalentDamageMult(this.talentLevels[slot] ?? 1, getMaxTalentLevel(this.fountainStatueLevel));
+    if (slot === 'normal' || slot === 'charge') {
+      return base * this.getPvENormalChargeMult();
+    }
+    return base;
   }
 
   private getTalentPoise(slot: TalentSlot): number {
-    return getTalentPoiseMult(this.talentLevels[slot] ?? 1);
+    return getTalentPoiseMult(this.talentLevels[slot] ?? 1, getMaxTalentLevel(this.fountainStatueLevel));
+  }
+
+  private getSlotGemSpec(slot: TalentSlot): GemEffectSpec | null {
+    const el = this.equippedStones[slot] ?? null;
+    if (!el) return null;
+    return getGemEffectSpec(el, this.talentLevels[slot] ?? 1);
+  }
+
+  private getSlotElectroCdrMult(slot: TalentSlot): number {
+    const spec = this.getSlotGemSpec(slot);
+    if (!spec || spec.element !== 'electro') return 1;
+    return 1 - spec.electroCdr;
+  }
+
+  private getSlotElectroSpeedMult(slot: TalentSlot): number {
+    const spec = this.getSlotGemSpec(slot);
+    if (!spec || spec.element !== 'electro') return 1;
+    return 1 / (1 + spec.electroAtkSpeedBonus);
+  }
+
+  private gainSlotEnergy(amount: number, slot: TalentSlot, addFlatOnLow = true): void {
+    const spec = this.getSlotGemSpec(slot);
+    if (spec && spec.element === 'pyro' && amount > 0) {
+      const flatBonus = addFlatOnLow && amount <= 4 ? spec.pyroFlatEnergyBonus : 0;
+      const boosted = amount * (1 + spec.pyroEnergyBonusRatio) + flatBonus;
+      this.gainEnergy(boosted);
+      return;
+    }
+    this.gainEnergy(amount);
+  }
+
+  private tryTriggerHydroGemHeal(slot: TalentSlot, isRepeatable: boolean): void {
+    const spec = this.getSlotGemSpec(slot);
+    if (!spec || spec.element !== 'hydro') return;
+    if (isRepeatable && this.hydroGemProcCd > 0) return;
+    const ps = this.playerState;
+    if (isRepeatable) this.hydroGemProcCd = spec.hydroRepeatIcdSec;
+    if (ps.hp >= ps.maxHp) return;
+    const rawHeal = ps.maxHp * spec.hydroCastHealRatio * this.stats.healingMult;
+    const actualHeal = Math.min(ps.maxHp - ps.hp, rawHeal);
+    if (actualHeal <= 0) return;
+    ps.hp += actualHeal;
+    const pp = this.playerRig.group.position;
+    this.particles.burst(pp.x, 1.4, pp.z, ELEMENTS.hydro.hex, 9, 5.5);
+    this.emitFloatText(pp.x, 3.6, pp.z, `+${Math.round(actualHeal)} HP`, '#38bdf8', 0.95);
+  }
+
+  private applyGemEffectsOnHit(
+    slot: TalentSlot,
+    z: ZombieEntity,
+    actualDmg: number,
+    kbDirX: number,
+    kbDirZ: number
+  ): void {
+    const spec = this.getSlotGemSpec(slot);
+    if (!spec) return;
+    const ps = this.playerState;
+    const pp = this.playerRig.group.position;
+
+    if (spec.element === 'anemo') {
+      const remaining = spec.anemoStaminaCapPerCast - this.anemoCastStamGained;
+      if (remaining > 0.05) {
+        const maxStam = this.stats.maxStamina || STAMINA_BASE_MAX;
+        const gain = Math.min(spec.anemoStaminaPerHit, remaining);
+        const before = this.stamina;
+        this.stamina = Math.min(maxStam, this.stamina + gain);
+        const recovered = this.stamina - before;
+        if (recovered > 0) {
+          this.anemoCastStamGained += recovered;
+          if (this.isExhausted && this.stamina >= maxStam * 0.25) {
+            this.isExhausted = false;
+          }
+          if (this.anemoFloatCd <= 0) {
+            this.anemoFloatCd = 0.45;
+            this.emitFloatText(pp.x, 3.25, pp.z, `+${Math.round(recovered)} STAM`, '#5eead4', 0.82);
+          }
+        }
+      }
+    } else if (spec.element === 'geo' && z.hp > 0 && z.group.visible) {
+      let dirX = kbDirX;
+      let dirZ = kbDirZ;
+      if (Math.hypot(dirX, dirZ) < 0.05) {
+        const dx = z.group.position.x - pp.x;
+        const dz = z.group.position.z - pp.z;
+        const d = Math.hypot(dx, dz) || 1;
+        dirX = dx / d;
+        dirZ = dz / d;
+      }
+      const resist = z.kind === 'boss' ? 0.25 : z.kind === 'husk' ? 0.55 : 1.0;
+      const push = spec.geoKnockbackBonus * resist;
+      if (push > 0.05) {
+        z.group.position.x += dirX * push;
+        z.group.position.z += dirZ * push;
+        this.resolveCollisions(z.group.position, z.radius, true);
+        z.group.position.y = getGroundElevation(z.group.position.x, z.group.position.z);
+        this.particles.burst(z.group.position.x, 1.1, z.group.position.z, ELEMENTS.geo.hex, 5, 5);
+      }
+    } else if (spec.element === 'dendro' && actualDmg > 0 && ps.hp < ps.maxHp) {
+      const cappedRaw = Math.min(ps.maxHp * spec.dendroMaxHpCapPerHit, actualDmg * spec.dendroLifestealRatio);
+      const heal = Math.min(ps.maxHp - ps.hp, cappedRaw * this.stats.healingMult);
+      if (heal > 0) {
+        ps.hp += heal;
+        this.gemHealFloatAccum += heal;
+        if (this.gemHealFloatCd <= 0 && this.gemHealFloatAccum >= 2) {
+          this.gemHealFloatCd = 0.38;
+          this.emitFloatText(pp.x, 3.45, pp.z, `+${Math.round(this.gemHealFloatAccum)} HP`, '#84cc16', 0.88);
+          this.gemHealFloatAccum = 0;
+        }
+      }
+    } else if (spec.element === 'cryo' && z.hp > 0 && z.group.visible) {
+      const st = this.statuses.get(z) ?? { burn: 0, slow: 0, baseSpeed: z.speed };
+      st.slow = Math.max(st.slow, spec.cryoSlowDurationSec);
+      z.speed = Math.min(z.speed, st.baseSpeed * Math.max(0.3, 1 - spec.cryoSlowPercent));
+      this.statuses.set(z, st);
+    }
   }
 
   public setActiveRunBuffs(buffs: ActiveRunBuff[]): void {
@@ -2408,13 +2591,23 @@ export class KidapawanGameEngine {
     if (!def) return undefined;
     return {
       id: def.id,
-      ...getScaledRuneStats(def, this.runeRanks[def.id] ?? 1, this.activeZone),
+      ...getScaledRuneStats(def, this.runeRanks[def.id] ?? 1, this.activeZone, this.fountainStatueLevel),
     };
   }
 
   private getPvESkillBurstMult(): number {
     if (this.activeZone !== 'combat_zone') return 1;
     return this.activeRunBuffs.some((b) => b.id === 'ember_surge' && b.wavesRemaining > 0) ? 1.12 : 1;
+  }
+
+  private getPvENormalChargeMult(): number {
+    if (this.activeZone !== 'combat_zone') return 1;
+    return this.activeRunBuffs.some((b) => b.id === 'vanguard_edge' && b.wavesRemaining > 0) ? 1.18 : 1;
+  }
+
+  private getPvEStaminaCostMult(): number {
+    if (this.activeZone !== 'combat_zone') return 1;
+    return this.activeRunBuffs.some((b) => b.id === 'quicksilver_tonic' && b.wavesRemaining > 0) ? 0.75 : 1;
   }
 
   public setSavedResources(bankedExp: number, apoShards: number, radiantShards: number): void {
@@ -2899,6 +3092,11 @@ export class KidapawanGameEngine {
       this.lobbyOrbitYaw = this.playerRig.group.rotation.y;
       this.lobbyOrbitPitch = 0.34;
       this.lobbyOrbitDist = 7.4;
+      this.lobbyCamNeedsSnap = true;
+    } else if (this.battlefieldCameraMode === 'third_person') {
+      this.lobbyOrbitYaw = this.playerRig.group.rotation.y;
+      this.lobbyOrbitPitch = 0.28;
+      this.lobbyOrbitDist = 8.4;
       this.lobbyCamNeedsSnap = true;
     }
     this.cameraController.setTarget(spawnX, spawnY, spawnZ);
@@ -3763,7 +3961,7 @@ export class KidapawanGameEngine {
   }
 
   private emitFloatText(worldX: number, worldY: number, worldZ: number, text: string, color: string, scale = 1): void {
-    _projVec.set(worldX, worldY, worldZ).project(this.camera);
+    _projVec.set(worldX, worldY, worldZ).project(this.getActiveRenderCamera());
     if (_projVec.z > 1 || _projVec.z < -1) return;
     const width = this.container.clientWidth || window.innerWidth;
     const height = this.container.clientHeight || window.innerHeight;
@@ -4079,7 +4277,8 @@ export class KidapawanGameEngine {
   private consumeStamina(amount: number): void {
     const ps = this.playerState;
     const maxStam = this.stats.maxStamina || STAMINA_BASE_MAX;
-    this.stamina = Math.max(0, this.stamina - amount);
+    const scaledAmount = amount * this.getPvEStaminaCostMult();
+    this.stamina = Math.max(0, this.stamina - scaledAmount);
 
     const triggerThreshold = maxStam * 0.30;
     const isRiderUnlimited = this.loadout.servantClass === 'rider';
@@ -4218,7 +4417,8 @@ export class KidapawanGameEngine {
     }
 
     const isCounterStrike = this.counterReadySec > 0 && this.fountainBonuses.perfectDodgeRank >= 1;
-    if (!isCounterStrike && (this.isExhausted || this.stamina < 1)) return;
+    const isCasterNormalFree = this.loadout.servantClass === 'caster';
+    if (!isCounterStrike && !isCasterNormalFree && (this.isExhausted || this.stamina < 1)) return;
 
     const target = this.aimTowardTarget();
 
@@ -4229,7 +4429,7 @@ export class KidapawanGameEngine {
       this.fountainBonuses.poiseBreakerRank >= 1 &&
       target.group.position.distanceTo(this.playerRig.group.position) <= 6.2
     ) {
-      if (!isCounterStrike) {
+      if (!isCounterStrike && !isCasterNormalFree) {
         this.consumeStamina(STAMINA_NORMAL_ATTACK_COST);
       }
       const msSet = CHARACTER_MOVESETS[this.loadout.servantClass];
@@ -4238,9 +4438,12 @@ export class KidapawanGameEngine {
       const d = Math.hypot(fx, fz) || 1;
       const execSlot: TalentSlot = isCounterStrike ? 'parry' : 'normal';
       const execEl = this.getSkillElement(execSlot);
+      const execGem = this.getSlotGemSpec(execSlot);
+      this.anemoCastStamGained = 0;
       const finMult =
         (msSet.execCounterMvPercent / 100 + this.fountainBonuses.poiseBreakerRank * 0.25) *
         this.getTalentDmg(execSlot);
+      this.activeGemDefIgnore = execGem?.element === 'geo' ? execGem.geoDefIgnore : 0;
       const finDmg = this.applyDamageAndStagger(
         target,
         this.stats.atk * finMult * (execEl ? 1 + this.stats.elemDmg : 1),
@@ -4249,15 +4452,18 @@ export class KidapawanGameEngine {
         fz / d,
         2.2
       );
+      this.activeGemDefIgnore = 0;
+      this.applyGemEffectsOnHit(execSlot, target, finDmg, fx / d, fz / d);
+      this.tryTriggerHydroGemHeal(execSlot, execSlot === 'normal');
       target.state = 'recovery';
       target.recoveryTimer = 0.7;
       target.staggerTimer = 0;
-      const ovAtkCdMult = ps.overdriveTimer > 0 ? 1 / (1 + OVERDRIVE_ATK_SPEED_BONUS) : 1;
-      ps.attackCd = 0.36 * ovAtkCdMult;
+      const ovAtkCdMult = (ps.overdriveTimer > 0 ? 1 / (1 + OVERDRIVE_ATK_SPEED_BONUS) : 1) * this.getSlotElectroSpeedMult(execSlot);
+      ps.attackCd = 0.36 * ovAtkCdMult * this.getSlotElectroCdrMult(execSlot);
       ps.slashTimer = 0.32 * ovAtkCdMult;
       this.playerRig.playExecCounter(0.38 * ovAtkCdMult);
       const energyResonanceMult = 1 + this.fountainBonuses.overdriveRank * 0.15;
-      this.gainEnergy(msSet.execCounterEnergyGain * energyResonanceMult);
+      this.gainSlotEnergy(msSet.execCounterEnergyGain * energyResonanceMult, execSlot, false);
       this.sound.playFinisher(execEl ?? undefined);
       this.addTrauma(0.65);
       this.triggerHitStop(
@@ -4302,7 +4508,7 @@ export class KidapawanGameEngine {
 
     if (isCounterStrike) {
       this.counterReadySec = 0;
-    } else {
+    } else if (!isCasterNormalFree) {
       this.consumeStamina(STAMINA_NORMAL_ATTACK_COST);
     }
 
@@ -4311,8 +4517,11 @@ export class KidapawanGameEngine {
     const step = chain[chainAdvance.stepIndex];
     this.curStep = step;
     this.chainIdx = chainAdvance.stepIndex + 1;
-    const ovAtkCdMult = ps.overdriveTimer > 0 ? 1 / (1 + OVERDRIVE_ATK_SPEED_BONUS) : 1;
-    const cdMult = this.stats.attackSpeedMult * this.mods.cooldown * ovAtkCdMult;
+    const swingSlot: TalentSlot = isCounterStrike ? 'parry' : 'normal';
+    const electroSpdMult = this.getSlotElectroSpeedMult(swingSlot);
+    const electroCdrMult = this.getSlotElectroCdrMult(swingSlot);
+    const ovAtkCdMult = (ps.overdriveTimer > 0 ? 1 / (1 + OVERDRIVE_ATK_SPEED_BONUS) : 1) * electroSpdMult;
+    const cdMult = this.stats.attackSpeedMult * this.mods.cooldown * ovAtkCdMult * electroCdrMult;
     const swingDur = step.dur * ovAtkCdMult;
     this.chainTimer = ATTACK_COOLDOWN * cdMult * step.cd + ATTACK_CHAIN_WINDOW;
     ps.attackCd = ATTACK_COOLDOWN * cdMult * step.cd;
@@ -4703,6 +4912,10 @@ export class KidapawanGameEngine {
 
     const atkSlot: TalentSlot = isCounterStrike ? 'parry' : 'normal';
     const el: ElementType | null = this.getSkillElement(atkSlot);
+    this.anemoCastStamGained = 0;
+    if (isPrimarySplit && (step.isFinisher || isCounterStrike)) {
+      this.tryTriggerHydroGemHeal(atkSlot, atkSlot === 'normal');
+    }
     const atkVis = el ? ELEMENTS[el] : PLAIN_ELEMENT_VISUAL;
     if (step.isFinisher || isCounterStrike) {
       this.sound.playFinisher(el ?? undefined);
@@ -4812,7 +5025,12 @@ export class KidapawanGameEngine {
 
       const isCasterProj = this.loadout.servantClass === 'caster';
       const casterAssigned = this.casterAssignedTargetScratch;
+      let existingCasterOrbs = 0;
       if (isCasterProj) {
+        for (let k = 0; k < this.projectiles.length; k++) {
+          const ep = this.projectiles[k];
+          if (!ep.fromEnemy && ep.kind === 'orb') existingCasterOrbs++;
+        }
         if (casterLock) {
           casterAssigned.length = count;
           for (let i = 0; i < count; i++) casterAssigned[i] = casterLock;
@@ -4821,6 +5039,7 @@ export class KidapawanGameEngine {
         }
       }
       const centerIdx = Math.floor((count - 1) / 2);
+      const multiCasterOnField = isCasterProj && (count > 1 || existingCasterOrbs > 0);
 
       for (let i = 0; i < count; i++) {
         const offset = count > 1 ? (i - (count - 1) / 2) * spread : 0;
@@ -4829,7 +5048,19 @@ export class KidapawanGameEngine {
         let dirZ = Math.cos(angle);
         let targetZombieId = -1;
 
+        let missileFanSign = 0;
+        let missileFanMag = 0;
         if (isCasterProj) {
+          if (count === 1) {
+            this.casterMissileToggle *= -1;
+            missileFanSign = this.casterMissileToggle;
+            missileFanMag = 0.78;
+          } else {
+            const norm = (i - (count - 1) / 2) / Math.max(1, (count - 1) / 2);
+            missileFanSign = norm === 0 ? ((i % 2 === 0 ? 1 : -1) * 0.4) : Math.sign(norm);
+            missileFanMag = Math.max(0.36, Math.abs(norm));
+          }
+
           const orbTarget = casterAssigned[i] ?? null;
           if (orbTarget) {
             targetZombieId = orbTarget.id;
@@ -4837,24 +5068,9 @@ export class KidapawanGameEngine {
             const tdz = orbTarget.group.position.z - this.playerRig.group.position.z;
             const tDist = Math.hypot(tdx, tdz);
             if (tDist > 0.05) {
-              // Preserve spread fan when lock-on focuses all orbs on one enemy; otherwise aim straight toward each distinct enemy
-              let perOrbOffset = 0;
-              if (casterLock) {
-                perOrbOffset = offset * 0.45;
-              } else if (count > 1) {
-                let dupTotal = 0;
-                let dupIdx = 0;
-                for (let k = 0; k < count; k++) {
-                  if (casterAssigned[k]?.id === orbTarget.id) {
-                    if (k < i) dupIdx++;
-                    dupTotal++;
-                  }
-                }
-                if (dupTotal > 1) {
-                  perOrbOffset = (dupIdx - (dupTotal - 1) / 2) * 0.24;
-                }
-              }
-              const aimAngle = Math.atan2(tdx, tdz) + perOrbOffset;
+              // Flare outward aggressively on launch so missiles swoop back in like homing ordnance
+              const flareRad = missileFanSign * (0.58 + missileFanMag * 0.56);
+              const aimAngle = Math.atan2(tdx, tdz) + flareRad;
               dirX = Math.sin(aimAngle);
               dirZ = Math.cos(aimAngle);
             }
@@ -4865,32 +5081,69 @@ export class KidapawanGameEngine {
               const tdz = oppPos.z - this.playerRig.group.position.z;
               const tDist = Math.hypot(tdx, tdz);
               if (tDist > 0.05) {
-                const aimAngle = Math.atan2(tdx, tdz) + offset * 0.45;
+                const flareRad = missileFanSign * (0.58 + missileFanMag * 0.56);
+                const aimAngle = Math.atan2(tdx, tdz) + flareRad;
                 dirX = Math.sin(aimAngle);
                 dirZ = Math.cos(aimAngle);
               }
             }
+          } else {
+            const flareRad = missileFanSign * (0.45 + missileFanMag * 0.45);
+            const aimAngle = baseAngle + flareRad;
+            dirX = Math.sin(aimAngle);
+            dirZ = Math.cos(aimAngle);
           }
         }
 
+        let casterBaseSpd = 8.5;
+        let casterMaxSpd = casterLock ? 28 : 26;
+        if (isCasterProj && multiCasterOnField) {
+          const slotIdx = (existingCasterOrbs + i) % 5;
+          const speedFactors = [0.72, 1.24, 0.88, 1.12, 0.96];
+          const factor = speedFactors[slotIdx] + (Math.random() - 0.5) * 0.18;
+          casterBaseSpd = Math.max(5.8, Math.min(12.2, 8.5 * factor));
+          casterMaxSpd = Math.max(17.5, Math.min(34.5, (casterLock ? 28 : 26) * factor));
+        }
+
+        const spawnY = isCasterProj ? 1.78 : 1.5;
+        const launchSpd = isCasterProj ? casterBaseSpd : projSpeed;
         const proj = this.entityPools.acquireProjectile(
           this.playerRig.group.position.x + dirX * 0.9,
-          1.5,
+          spawnY,
           this.playerRig.group.position.z + dirZ * 0.9,
           dirX,
           dirZ,
-          projSpeed,
+          launchSpd,
           projDmg,
           pKind,
           projHex
         );
         proj.element = el;
+        proj.originSlot = atkSlot;
         if (isCasterProj) {
+          proj.group.scale.setScalar(0.56);
+          proj.radius = 0.46;
           proj.autoTarget = true;
           proj.targetZombieId = targetZombieId;
-          proj.homingRate = casterLock ? 18 : 15;
-          proj.life = 2.0;
-          proj.maxLife = 2.0;
+          proj.homingRate = casterLock ? 20 : 17;
+          proj.life = 2.6;
+          proj.maxLife = 2.6;
+          proj.age = 0;
+          proj.baseSpeed = casterBaseSpd;
+          proj.maxSpeed = casterMaxSpd;
+          proj.launchVy = 4.2 + missileFanMag * 2.4 + (Math.random() - 0.5) * 0.7;
+          proj.missileCurve = missileFanSign * (0.55 + missileFanMag * 0.45);
+          this.particles.spawnMote(
+            proj.x,
+            proj.y,
+            proj.z,
+            dirX * 3.5,
+            proj.launchVy * 0.5,
+            dirZ * 3.5,
+            projHex,
+            0.3,
+            0.16
+          );
         } else if (pKind === 'arrow' && i === centerIdx && target) {
           proj.autoTarget = true;
           proj.targetZombieId = target.id;
@@ -5001,7 +5254,11 @@ export class KidapawanGameEngine {
         }) * berserkPoiseBonus;
       const kbForce = 1.15 * (el === 'anemo' ? 1 + 0.8 * potency : 1) * (step.isFinisher || isCounterStrike ? 1.55 : 1);
       const wasStaggered = z.state === 'staggered';
+      const atkGem = this.getSlotGemSpec(atkSlot);
+      this.activeGemDefIgnore = atkGem?.element === 'geo' ? atkGem.geoDefIgnore : 0;
       const dmg = this.applyDamageAndStagger(z, rawDmg, staggerHit, _dirVec.x, _dirVec.z, kbForce, false);
+      this.activeGemDefIgnore = 0;
+      this.applyGemEffectsOnHit(atkSlot, z, dmg, _dirVec.x, _dirVec.z);
       if (!wasStaggered && z.state === 'staggered') {
         poiseBreakCount++;
       }
@@ -5142,7 +5399,10 @@ export class KidapawanGameEngine {
     if (hitCount > 0) {
       if (ps.combo > 0) ps.comboTimer = Math.max(ps.comboTimer, 3.6);
       const splitEnergy = (step.energyGain ?? 4) / state.splitCount;
-      this.gainEnergy(splitEnergy + Math.min(2, hitCount - 1) * 1.5 + (isPrimarySplit && isCounterStrike ? 12 : 0));
+      this.gainSlotEnergy(
+        splitEnergy + Math.min(2, hitCount - 1) * 1.5 + (isPrimarySplit && isCounterStrike ? 12 : 0),
+        atkSlot
+      );
       this.sound.playHit(killCount > 0 || step.isFinisher, critCount > 0, ps.combo, el ?? undefined);
       this.playerRig.group.scale.set(1.16, 0.86, 1.16);
       const hitStopSec = resolveAttackStepHitStopSec(step, {
@@ -5193,10 +5453,15 @@ export class KidapawanGameEngine {
     const isStaggered = z.state === 'staggered';
     const lancerShred =
       this.loadout.servantClass === 'lancer' ? Math.min(0.3, this.lancerVelocityStacks * 0.06) : 0;
-    const totalDefIgnore = Math.min(1, Math.max(lancerShred, this.activeSkillDefIgnore));
+    const totalDefIgnore = Math.min(
+      1,
+      Math.max(lancerShred, this.activeSkillDefIgnore) + this.activeGemDefIgnore
+    );
     const effectiveRawDmg =
       totalDefIgnore > 0
-        ? rawDmg + (ENEMY_FLAT_DEFENSE * totalDefIgnore) / (isStaggered ? 1.35 : 1)
+        ? rawDmg +
+          (ENEMY_FLAT_DEFENSE * totalDefIgnore) / (isStaggered ? 1.35 : 1) +
+          (isHeavyArmored ? rawDmg * this.activeGemDefIgnore * 0.2 : 0)
         : rawDmg;
 
     const dmg = wasmKernels.computeDamageAndStagger(
@@ -5475,6 +5740,7 @@ export class KidapawanGameEngine {
   }
 
   private clearFx(): void {
+    this.pendingLightningStrikes.length = 0;
     if (this.fxPool) this.fxPool.clear();
     if (this.afterimages) this.afterimages.clear();
     if (this.sparkStreaks) this.sparkStreaks.clear();
@@ -5500,7 +5766,154 @@ export class KidapawanGameEngine {
     this.fxPool.spawnExt(opts);
   }
 
+  private spawnCasterLightningBolt(x: number, groundY: number, z: number, hex: number, coreHex: number): void {
+    const segs = 4;
+    const topY = groundY + 13.5 + Math.random() * 2.5;
+    let prevX = x + (Math.random() - 0.5) * 1.4;
+    let prevY = topY;
+    let prevZ = z + (Math.random() - 0.5) * 1.4;
+
+    for (let i = 1; i <= segs; i++) {
+      const f = i / segs;
+      const isLast = i === segs;
+      const jitter = isLast ? 0 : (1 - f) * 1.1 + 0.55;
+      const nx = isLast ? x : x + (Math.random() - 0.5) * 2 * jitter;
+      const ny = topY + (groundY - topY) * f;
+      const nz = isLast ? z : z + (Math.random() - 0.5) * 2 * jitter;
+      const dx = nx - prevX;
+      const dy = ny - prevY;
+      const dz = nz - prevZ;
+      const len = Math.hypot(dx, dy, dz);
+      const horiz = Math.hypot(dx, dz);
+      if (len > 0.05) {
+        const rotY = Math.atan2(dx, dz);
+        const tiltX = -Math.atan2(dy, horiz);
+        const tiltZ = (i % 2 === 0 ? 0.52 : -0.52) + (Math.random() - 0.5) * 0.3;
+        this.spawnFxExt({
+          kind: 'beam',
+          x: prevX,
+          y: prevY,
+          z: prevZ,
+          rotY,
+          tiltX,
+          tiltZ,
+          s0: len,
+          s1: len,
+          width: 0.72 - i * 0.05,
+          hex,
+          secondaryHex: coreHex,
+          life: 0.28,
+        });
+      }
+      prevX = nx;
+      prevY = ny;
+      prevZ = nz;
+    }
+
+    this.spawnFxExt({
+      kind: 'lightPillar',
+      x,
+      y: groundY,
+      z,
+      s0: 1.8,
+      s1: 12.2,
+      width: 0.58,
+      hex,
+      secondaryHex: coreHex,
+      life: 0.24,
+    });
+    this.spawnFxExt({
+      kind: 'impactRing',
+      x,
+      y: groundY + 0.14,
+      z,
+      s0: 0.45,
+      s1: 3.8,
+      hex,
+      secondaryHex: coreHex,
+      life: 0.34,
+    });
+    this.particles.burst(x, groundY + 1.2, z, coreHex, 12, 9.5);
+    this.sparkStreaks.burstRadial(x, groundY + 1.0, z, hex, 12, 16, 0.26, -8);
+  }
+
+  private fireLightningStrike(strike: (typeof this.pendingLightningStrikes)[number]): void {
+    const z = strike.zombieId >= 0 ? this.findLivingZombieById(strike.zombieId) : null;
+    const tx = z ? z.group.position.x : strike.fallbackX;
+    const tz = z ? z.group.position.z : strike.fallbackZ;
+    const ty = z ? getGroundElevation(tx, tz) : strike.fallbackY;
+
+    this.spawnCasterLightningBolt(tx, ty, tz, strike.hex, strike.coreHex);
+
+    if (!z || z.hp <= 0 || !z.group.visible) return;
+
+    const ps = this.playerState;
+    const pp = this.playerRig.group.position;
+    const dx = tx - pp.x;
+    const dz = tz - pp.z;
+    const dist = Math.hypot(dx, dz);
+    const vis = strike.el ? ELEMENTS[strike.el] : PLAIN_ELEMENT_VISUAL;
+    const saberAtkBonus =
+      this.loadout.servantClass === 'saber' && this.saberDefAtkBuffTimer > 0 ? this.saberDefAtkBonus : 0;
+    const dmgBase = (this.stats.atk + saberAtkBonus) * strike.mult * strike.talentDmg;
+    const base = dmgBase * (strike.el ? 1 + this.stats.elemDmg : 1) * (this.rageTimer > 0 ? 1.5 : 1);
+    const critChance = Math.min(1, this.stats.critRate);
+    const critMult = 1 + this.stats.critDmg;
+    const crit = critChance > 0 && Math.random() < critChance;
+    const rawDmg = base * (crit ? critMult : 1);
+    const poiseBonus = (1 + this.fountainBonuses.poiseBreakerRank * 0.2) * strike.talentPoise;
+
+    const strikeSlot: TalentSlot = strike.originSlot ?? 'burst';
+    const strikeGem = this.getSlotGemSpec(strikeSlot);
+    const prevDefIgnore = this.activeSkillDefIgnore;
+    this.activeSkillDefIgnore = strike.defIgnore;
+    this.activeGemDefIgnore = strikeGem?.element === 'geo' ? strikeGem.geoDefIgnore : 0;
+    const dmg = this.applyDamageAndStagger(
+      z,
+      rawDmg,
+      36 * strike.mult * strike.poiseMult * poiseBonus,
+      dist > 0.05 ? dx / dist : 0,
+      dist > 0.05 ? dz / dist : 1,
+      strike.knock
+    );
+    this.activeSkillDefIgnore = prevDefIgnore;
+    this.activeGemDefIgnore = 0;
+
+    z.group.position.y = getGroundElevation(z.group.position.x, z.group.position.z);
+    if (crit) {
+      this.spawnFx('ring', tx, tz, 0, 0.35, 2.2, 0xfbbf24, 0.22);
+    }
+    this.emitFloatText(
+      tx,
+      z.kind === 'boss' ? 4.4 : 3.4,
+      tz,
+      `${crit ? 'CRIT ' : ''}-${dmg}`,
+      crit ? '#f97316' : vis.color,
+      crit ? 1.24 : 1.08
+    );
+    if (strike.el !== null) {
+      this.applyElementOnHit(z, strike.el, strike.potency, dmgBase, ps, true);
+    } else {
+      this.gainSigil(1);
+    }
+    this.applyGemEffectsOnHit(strikeSlot, z, dmg, dist > 0.05 ? dx / dist : 0, dist > 0.05 ? dz / dist : 1);
+    if (z.hp <= 0) this.killZombie(z, -1, true);
+    if (ps.combo > 0) ps.comboTimer = Math.max(ps.comboTimer, 3.8);
+    if (strike.playSound) {
+      this.sound.playHit(true, crit, ps.combo, strike.el ?? undefined);
+    }
+    this.addTrauma(0.14);
+  }
+
   private updateFx(dt: number): void {
+    for (let i = this.pendingLightningStrikes.length - 1; i >= 0; i--) {
+      const s = this.pendingLightningStrikes[i];
+      s.delay -= dt;
+      if (s.delay <= 0) {
+        this.pendingLightningStrikes.splice(i, 1);
+        this.fireLightningStrike(s);
+      }
+    }
     this.fxPool.update(dt);
     this.weaponRibbonTrail?.update(dt);
     this.dashRibbonTrail?.update(dt);
@@ -5557,6 +5970,8 @@ export class KidapawanGameEngine {
       if (crit) critHits++;
       const sweetDmgMult = inSweetSpot ? 1 + sweetSpotDmgBonus : 1;
       const rawDmg = base * sweetDmgMult * (crit ? critMult : 1);
+      const slotGem = this.getSlotGemSpec(slot);
+      this.activeGemDefIgnore = slotGem?.element === 'geo' ? slotGem.geoDefIgnore : 0;
       const dmg = this.applyDamageAndStagger(
         z,
         rawDmg,
@@ -5565,6 +5980,7 @@ export class KidapawanGameEngine {
         dist > 0.05 ? dz / dist : 1,
         knock
       );
+      this.activeGemDefIgnore = 0;
       if (inSweetSpot && !refundedSweetSpotStam && this.archerVolleyRefundCd <= 0) {
         refundedSweetSpotStam = true;
         this.archerVolleyRefundCd = 0.16;
@@ -5615,6 +6031,7 @@ export class KidapawanGameEngine {
       } else if (grantsSigil) {
         this.gainSigil(1);
       }
+      this.applyGemEffectsOnHit(slot, z, dmg, dist > 0.05 ? dx / dist : ps.facing.x, dist > 0.05 ? dz / dist : ps.facing.z);
       if (z.hp <= 0) this.killZombie(z, -1, grantsSigil);
     }
     snap.length = 0;
@@ -5715,7 +6132,7 @@ export class KidapawanGameEngine {
     }
     if (hits > 0) {
       const energyResonanceMult = 1 + this.fountainBonuses.overdriveRank * 0.15;
-      this.gainEnergy((3.5 + (rune?.energyGainBonus ?? 0) * 0.4) * energyResonanceMult);
+      this.gainSlotEnergy((3.5 + (rune?.energyGainBonus ?? 0) * 0.4) * energyResonanceMult, 'charge');
     }
     this.sound.playSlash(1, this.getSkillElement('charge') ?? undefined);
     this.cameraController.addTrauma(0.14);
@@ -5723,6 +6140,7 @@ export class KidapawanGameEngine {
 
   private castChargeAttack(overrideMult?: number, overrideClip?: string): void {
     this.activeTalentSlot = 'charge';
+    this.anemoCastStamGained = 0;
     const ps = this.playerState;
     const cls = this.loadout.servantClass;
     const def = CHARGE_ATTACKS[cls];
@@ -5730,9 +6148,10 @@ export class KidapawanGameEngine {
     const chargeCost = def.staminaCost ?? (ps.overdriveTimer > 0 ? 70 : STAMINA_CHARGE_COST);
     if (!isRiderBloodSurge && (this.isExhausted || this.stamina < chargeCost)) return;
     this.consumeStamina(chargeCost);
+    this.tryTriggerHydroGemHeal('charge', true);
     this.aimTowardTarget();
     const msSet = CHARACTER_MOVESETS[cls];
-    const ovAtkCdMult = ps.overdriveTimer > 0 ? 1 / (1 + OVERDRIVE_ATK_SPEED_BONUS) : 1;
+    const ovAtkCdMult = (ps.overdriveTimer > 0 ? 1 / (1 + OVERDRIVE_ATK_SPEED_BONUS) : 1) * this.getSlotElectroSpeedMult('charge');
     const releaseClip = overrideClip ?? msSet.chargeReleaseClip;
     this.playerRig.playClip(releaseClip, Math.max(0.32, def.durationSec * 0.78) * ovAtkCdMult);
     const rune = this.getResolvedRune('charge');
@@ -5998,7 +6417,7 @@ export class KidapawanGameEngine {
 
     const energyResonanceMult = 1 + this.fountainBonuses.overdriveRank * 0.15;
     if (hits > 0) {
-      this.gainEnergy((6 + (def.energyRefundOnHit ?? 0) + (rune?.energyGainBonus ?? 0)) * energyResonanceMult);
+      this.gainSlotEnergy((6 + (def.energyRefundOnHit ?? 0) + (rune?.energyGainBonus ?? 0)) * energyResonanceMult, 'charge', false);
     }
     if (hits > 0 && rune?.id === 'rune_ch_swift') {
       this.stamina = Math.min(this.stats.maxStamina || STAMINA_BASE_MAX, this.stamina + 8);
@@ -6019,7 +6438,7 @@ export class KidapawanGameEngine {
     }
     this.cameraController.addTrauma(0.32);
     this.cameraController.addZoomPunch(0.08);
-    ps.attackCd = Math.max(ps.attackCd, (def.cooldownSec || 0.36) * ovAtkCdMult);
+    ps.attackCd = Math.max(ps.attackCd, (def.cooldownSec || 0.36) * ovAtkCdMult * this.getSlotElectroCdrMult('charge'));
     ps.slashTimer = 0.28 * ovAtkCdMult;
     this.sound.playSlash(2, this.getSkillElement('charge') ?? undefined);
   }
@@ -6067,6 +6486,8 @@ export class KidapawanGameEngine {
     const potency = (CLASSES[this.loadout.servantClass].elementPotency ?? 1) + (this.mods.elementPotencyBonus ?? 0);
     let hits = 0;
 
+    this.anemoCastStamGained = 0;
+    const skillSpdMult = this.getSlotElectroSpeedMult('skill');
     if (cls === 'saber') {
       this.activeAttackState = null;
       this.berserkerHitDuringSwing = false;
@@ -6075,7 +6496,7 @@ export class KidapawanGameEngine {
       this.parryElapsedSec = 0;
       this.playerRig.setCombatLoopState('parry_stance');
     } else if (def.kind !== 'blink') {
-      this.playerRig.playSkillClip('skill1');
+      this.playerRig.playSkillClip('skill1', undefined, 0.56 * skillSpdMult);
     }
     switch (def.kind) {
       case 'line': {
@@ -6241,7 +6662,7 @@ export class KidapawanGameEngine {
           }
         }
         if (!target) return; // nothing to blink to; keep cooldown
-        this.playerRig.playSkillClip('skill1');
+        this.playerRig.playSkillClip('skill1', undefined, 0.5 * this.getSlotElectroSpeedMult('skill'));
         const tx = target.group.position.x;
         const tz = target.group.position.z;
         _dirVec.set(tx - pp.x, 0, tz - pp.z);
@@ -6358,14 +6779,15 @@ export class KidapawanGameEngine {
       }
     }
 
-    const cdrMult = ps.overdriveTimer > 0 ? 1 - OVERDRIVE_CDR_BONUS : 1;
+    const cdrMult = (ps.overdriveTimer > 0 ? 1 - OVERDRIVE_CDR_BONUS : 1) * this.getSlotElectroCdrMult('skill');
     this.skillCd = def.cd * runeCd * cdrMult;
+    this.tryTriggerHydroGemHeal('skill', false);
     this.applyBuffs({
       ...def,
       heal: (def.heal ?? 0) + (rune?.healRatioBonus ?? 0),
     });
     const energyResonanceMult = 1 + this.fountainBonuses.overdriveRank * 0.15;
-    this.gainEnergy((def.energyGain + Math.min(4, hits) * 2 + (rune?.energyGainBonus ?? 0)) * energyResonanceMult);
+    this.gainSlotEnergy((def.energyGain + Math.min(4, hits) * 2 + (rune?.energyGainBonus ?? 0)) * energyResonanceMult, 'skill', false);
     const skillEl = this.getSkillElement('skill');
     const skillVis = skillEl ? ELEMENTS[skillEl] : PLAIN_ELEMENT_VISUAL;
     this.emitFloatText(pp.x, 4.6, pp.z, def.name, skillVis.color, 1.1);
@@ -6391,7 +6813,9 @@ export class KidapawanGameEngine {
       });
     }
     this.aimTowardTarget();
-    this.playerRig.playSkillClip('skill2');
+    this.anemoCastStamGained = 0;
+    const burstGem = this.getSlotGemSpec('burst');
+    this.playerRig.playSkillClip('skill2', undefined, 0.72 * this.getSlotElectroSpeedMult('burst'));
     const rune = this.getResolvedRune('burst');
     const runeDmg = (rune?.dmgMult ?? 1) * this.getPvESkillBurstMult();
     const runeRad = rune?.radiusMult ?? 1;
@@ -6410,23 +6834,31 @@ export class KidapawanGameEngine {
     const potency =
       def.potency *
       ((CLASSES[cls].elementPotency ? 1.2 : 1) + (this.mods.elementPotencyBonus ?? 0) * 0.5);
-    this.energy = Math.min(100, Math.max(0, this.energy - burstCost) + (rune?.energyGainBonus ?? 0));
-    const radius = def.radius * runeRad;
-    this.activeSkillDefIgnore = def.defIgnore ?? 0;
-    const hits = this.hurtZombies(
-      (dx, dz) => Math.hypot(pp.x + dx - cx, pp.z + dz - cz) < radius,
-      def.mult * runeDmg,
-      def.knock,
-      potency,
-      runePoise,
-      true
+    const burstElectroRefund = burstGem?.element === 'electro' ? burstCost * burstGem.electroBurstRefund : 0;
+    this.energy = Math.min(
+      100,
+      Math.max(0, this.energy - burstCost) + (rune?.energyGainBonus ?? 0) + burstElectroRefund
     );
-    this.activeSkillDefIgnore = 0;
+    this.tryTriggerHydroGemHeal('burst', false);
+    const radius = def.radius * runeRad;
+    let hits = 0;
+    if (cls !== 'caster') {
+      this.activeSkillDefIgnore = def.defIgnore ?? 0;
+      hits = this.hurtZombies(
+        (dx, dz) => Math.hypot(pp.x + dx - cx, pp.z + dz - cz) < radius,
+        def.mult * runeDmg,
+        def.knock,
+        potency,
+        runePoise,
+        true
+      );
+      this.activeSkillDefIgnore = 0;
+    }
 
     this.spawnFx('ring', cx, cz, 0, 1, radius, hex, 0.8);
     this.spawnFx('ring', cx, cz, 0, 1, radius * 0.6, fxSwatch.core, 0.55);
     this.spawnFxExt({ kind: 'rune', x: cx, z: cz, s0: 2.0, s1: radius * 0.82, hex, life: 0.95, spinY: 2.0 });
-    if (cls !== 'assassin') {
+    if (cls !== 'assassin' && cls !== 'caster') {
       this.spawnFxExt({ kind: 'dome', x: cx, z: cz, s0: 1.2, s1: radius * 0.62, hex, life: 0.58 });
     }
     if (casterLock) {
@@ -6528,25 +6960,76 @@ export class KidapawanGameEngine {
       this.spawnFxExt({ kind: 'spectralSteed', x: pp.x + latX, z: pp.z + latZ, rotY: yaw, s0: 1.15, s1: 1.25, hex: fxSwatch.primary, secondaryHex: fxSwatch.core, life: 0.74, speed: 21, delaySec: 0.07 });
       this.spawnFxExt({ kind: 'spectralSteed', x: pp.x - latX, z: pp.z - latZ, rotY: yaw, s0: 1.15, s1: 1.25, hex: fxSwatch.primary, secondaryHex: fxSwatch.core, life: 0.74, speed: 21, delaySec: 0.07 });
     } else if (cls === 'caster') {
-      this.spawnFxExt({ kind: 'rune', x: cx, z: cz, s0: 1.5, s1: radius * 0.56, hex: fxSwatch.core, life: 0.88, spinY: -3.4 });
-      for (let c = 0; c < 6; c++) {
-        const ang = (c * Math.PI * 2) / 6;
-        const dist = radius * 0.44;
-        this.spawnFxExt({
-          kind: 'crystalSpire',
-          x: cx + Math.cos(ang) * dist,
-          z: cz + Math.sin(ang) * dist,
-          rotY: ang,
-          s0: 0.4,
-          s1: 1.7,
-          width: 1.2,
-          hex: fxSwatch.secondary,
-          secondaryHex: fxSwatch.core,
-          life: 0.82,
-          delaySec: c * 0.04,
-        });
+      const burstElNow = this.getSkillElement('burst');
+      const boltHex = burstElNow ? ELEMENTS[burstElNow].hex : 0x67e8f9;
+      const boltCoreHex = burstElNow ? 0xffffff : 0xf5d0fe;
+      const talentDmgNow = this.getTalentDmg('burst');
+      const talentPoiseNow = this.getTalentPoise('burst');
+      this.spawnFxExt({ kind: 'rune', x: cx, z: cz, s0: 1.8, s1: radius * 0.92, hex: boltHex, life: 1.05, spinY: -3.4 });
+      this.spawnFxExt({ kind: 'rune', x: cx, y: cy + 12.8, z: cz, s0: 2.6, s1: radius * 0.72, hex: fxSwatch.secondary, life: 0.95, spinY: 2.8 });
+      this.sparkStreaks.burstImplode(cx, cy + 1.6, cz, radius * 0.75, boltHex, 20, 0.36);
+
+      const targetsInAoe: Array<{ z: ZombieEntity; dist: number }> = [];
+      for (let i = 0; i < this.zombies.length; i++) {
+        const z = this.zombies[i];
+        if (z.hp <= 0 || !z.group.visible) continue;
+        const d = Math.hypot(z.group.position.x - cx, z.group.position.z - cz);
+        if (d < radius) {
+          targetsInAoe.push({ z, dist: d });
+        }
       }
-      this.sparkStreaks.burstImplode(cx, cy + 1.6, cz, radius * 0.75, hex, 18, 0.38);
+      targetsInAoe.sort((a, b) => a.dist - b.dist);
+      hits = targetsInAoe.length;
+
+      if (targetsInAoe.length > 0) {
+        for (let i = 0; i < targetsInAoe.length; i++) {
+          const z = targetsInAoe[i].z;
+          this.pendingLightningStrikes.push({
+            delay: Math.min(0.45, i * 0.045),
+            zombieId: z.id,
+            fallbackX: z.group.position.x,
+            fallbackY: getGroundElevation(z.group.position.x, z.group.position.z),
+            fallbackZ: z.group.position.z,
+            mult: def.mult * runeDmg,
+            knock: def.knock,
+            potency,
+            poiseMult: runePoise,
+            defIgnore: def.defIgnore ?? 0,
+            hex: boltHex,
+            coreHex: boltCoreHex,
+            el: burstElNow,
+            originSlot: 'burst',
+            talentDmg: talentDmgNow,
+            talentPoise: talentPoiseNow,
+            playSound: i < 6 || i % 2 === 0,
+          });
+        }
+      } else {
+        for (let a = 0; a < 5; a++) {
+          const ang = (a * Math.PI * 2) / 5 + Math.random() * 0.3;
+          const rDist = radius * (0.25 + (a % 2) * 0.32);
+          const ax = cx + Math.cos(ang) * rDist;
+          const az = cz + Math.sin(ang) * rDist;
+          this.pendingLightningStrikes.push({
+            delay: a * 0.06,
+            zombieId: -1,
+            fallbackX: ax,
+            fallbackY: getGroundElevation(ax, az),
+            fallbackZ: az,
+            mult: 0,
+            knock: 0,
+            potency: 0,
+            poiseMult: 0,
+            defIgnore: 0,
+            hex: boltHex,
+            coreHex: boltCoreHex,
+            el: null,
+            talentDmg: 1,
+            talentPoise: 1,
+            playSound: false,
+          });
+        }
+      }
     } else if (cls === 'assassin') {
       this.spawnFxExt({ kind: 'shadowDome', x: pp.x, z: pp.z, s0: 1.4, s1: radius * 0.66, hex: fxSwatch.accent, secondaryHex: fxSwatch.core, life: 0.74 });
       for (let s = 0; s < 6; s++) {
@@ -6783,6 +7266,15 @@ export class KidapawanGameEngine {
     if (this.archerVolleyRefundCd > 0) {
       this.archerVolleyRefundCd = Math.max(0, this.archerVolleyRefundCd - dt);
     }
+    if (this.hydroGemProcCd > 0) {
+      this.hydroGemProcCd = Math.max(0, this.hydroGemProcCd - dt);
+    }
+    if (this.anemoFloatCd > 0) {
+      this.anemoFloatCd = Math.max(0, this.anemoFloatCd - dt);
+    }
+    if (this.gemHealFloatCd > 0) {
+      this.gemHealFloatCd = Math.max(0, this.gemHealFloatCd - dt);
+    }
     if (this.lancerVelocityTimer > 0) {
       this.lancerVelocityTimer = Math.max(0, this.lancerVelocityTimer - dt);
       if (this.lancerVelocityTimer <= 0) {
@@ -6975,16 +7467,47 @@ export class KidapawanGameEngine {
               hasTargetPos = true;
             }
           }
+          const isMissile = p.kind === 'orb' && p.maxSpeed !== undefined;
+          if (isMissile) {
+            const age = (p.age ?? 0) + dt;
+            p.age = age;
+            const bSpd = p.baseSpeed ?? 8.5;
+            const mSpd = p.maxSpeed ?? 26;
+            const accelT = Math.min(1, age / 0.42);
+            p.speed = bSpd + (mSpd - bSpd) * accelT * accelT;
+          }
           if (hasTargetPos) {
             const dx = tx - p.x;
             const dz = tz - p.z;
             const dist = Math.hypot(dx, dz);
             if (dist > 0.05) {
               const spd = p.speed > 0 ? p.speed : 14;
-              const desiredVx = (dx / dist) * spd;
-              const desiredVz = (dz / dist) * spd;
+              let desiredDirX = dx / dist;
+              let desiredDirZ = dz / dist;
+              if (isMissile && dist > 3.2) {
+                const age = p.age ?? 0;
+                const curveBias = (p.missileCurve ?? 0) * Math.max(0, 1 - age / 0.52);
+                const sway = Math.sin(age * 16 + p.id) * 0.08 * Math.max(0, 1 - age / 0.9);
+                const perpX = -desiredDirZ;
+                const perpZ = desiredDirX;
+                const mix = curveBias + sway;
+                desiredDirX += perpX * mix;
+                desiredDirZ += perpZ * mix;
+                const dNorm = Math.hypot(desiredDirX, desiredDirZ) || 1;
+                desiredDirX /= dNorm;
+                desiredDirZ /= dNorm;
+              }
+              const desiredVx = desiredDirX * spd;
+              const desiredVz = desiredDirZ * spd;
               const turnRate = p.homingRate > 0 ? p.homingRate : 14;
-              const turnAlpha = dist < 4.0 ? 1 : Math.min(1, dt * turnRate);
+              let turnAlpha: number;
+              if (isMissile) {
+                const age = p.age ?? 0;
+                const ramp = age < 0.09 ? 0.16 : Math.min(1, (age - 0.09) / 0.24);
+                turnAlpha = dist < 3.6 ? 1 : Math.min(1, dt * turnRate * (0.28 + 0.92 * ramp));
+              } else {
+                turnAlpha = dist < 4.0 ? 1 : Math.min(1, dt * turnRate);
+              }
               const nvx = p.vx + (desiredVx - p.vx) * turnAlpha;
               const nvz = p.vz + (desiredVz - p.vz) * turnAlpha;
               const nSpd = Math.hypot(nvx, nvz);
@@ -6997,7 +7520,34 @@ export class KidapawanGameEngine {
               }
               p.group.rotation.y = Math.atan2(p.vx, p.vz);
             }
-            p.y += (ty - p.y) * Math.min(1, dt * 10);
+            if (isMissile) {
+              const age = p.age ?? 0;
+              const vy = (p.launchVy ?? 0) - dt * 11.5;
+              p.launchVy = vy;
+              const arcY = p.y + vy * dt;
+              const pullStrength = dist < 3.6 ? 14 : 3.5 + Math.min(10, age * 18);
+              const diveY = p.y + (ty - p.y) * Math.min(1, dt * pullStrength);
+              const blend = Math.min(1, age / 0.24);
+              const nextY = arcY * (1 - blend) + diveY * blend;
+              const groundFloor = getGroundElevation(p.x, p.z) + 0.55;
+              const clampedY = nextY < groundFloor ? groundFloor : nextY;
+              const horizSpd = Math.hypot(p.vx, p.vz) || 1;
+              p.group.rotation.x = Math.max(-0.55, Math.min(0.55, -Math.atan2((clampedY - p.y) / Math.max(dt, 0.008), horizSpd)));
+              p.y = clampedY;
+            } else {
+              p.y += (ty - p.y) * Math.min(1, dt * 10);
+            }
+          } else if (isMissile) {
+            const age = p.age ?? 0;
+            const vy = (p.launchVy ?? 0) - dt * 9.5;
+            p.launchVy = vy;
+            const spd = p.speed > 0 ? p.speed : 14;
+            const curSpd = Math.hypot(p.vx, p.vz) || 1;
+            p.vx = (p.vx / curSpd) * spd;
+            p.vz = (p.vz / curSpd) * spd;
+            const nextY = Math.max(getGroundElevation(p.x, p.z) + 0.55, p.y + vy * dt * Math.max(0.2, 1 - age * 0.5));
+            p.y = nextY;
+            p.group.rotation.y = Math.atan2(p.vx, p.vz);
           }
         }
         prX[i] = p.x;
@@ -7023,9 +7573,10 @@ export class KidapawanGameEngine {
 
       let zombieGridReady = false;
       const applyProjHitZombie = (p: ProjectileEntity, z: ZombieEntity, projIdx: number): boolean => {
+        const projSlot: TalentSlot = p.originSlot ?? 'normal';
         p.hitZombieIds.add(z.id);
         p.pierceLeft--;
-        this.gainEnergy(2);
+        this.gainSlotEnergy(2, projSlot);
         let projDmg = p.damage;
         let isSweetCrit = false;
         if (p.kind === 'arrow' && this.loadout.servantClass === 'archer') {
@@ -7044,8 +7595,11 @@ export class KidapawanGameEngine {
             }
           }
         }
+        const projGem = this.getSlotGemSpec(projSlot);
+        this.activeGemDefIgnore = projGem?.element === 'geo' ? projGem.geoDefIgnore : 0;
         const dmg = this.applyDamageAndStagger(z, projDmg, 16, 0, 0, 0);
-        const projEl = p.element !== undefined ? p.element : this.getSkillElement('normal');
+        this.activeGemDefIgnore = 0;
+        const projEl = p.element !== undefined ? p.element : this.getSkillElement(projSlot);
         if (projEl !== null) {
           this.applyElementOnHit(
             z,
@@ -7055,6 +7609,8 @@ export class KidapawanGameEngine {
             ps
           );
         }
+        const pSpdDir = Math.hypot(p.vx, p.vz) || 1;
+        this.applyGemEffectsOnHit(projSlot, z, dmg, p.vx / pSpdDir, p.vz / pSpdDir);
         this.particles.burst(p.x, p.y, p.z, isSweetCrit ? 0xfef08a : p.colorHex, isSweetCrit ? 12 : 8, 7);
         const pSpd = Math.hypot(p.vx, p.vz) || 1;
         this.sparkStreaks.burstCone(p.x, p.y, p.z, p.vx / pSpd, p.vz / pSpd, 1.25, isSweetCrit ? 0xfef08a : p.colorHex, 6, 15, 0.22, -8);
@@ -7093,7 +7649,19 @@ export class KidapawanGameEngine {
           p.haloMesh.rotation.z += dt * 6.0;
           p.haloMesh.rotation.x += dt * 3.5;
         }
-        if ((this.projWakeTick + i) % 3 === 0) {
+        if (p.kind === 'orb' && !p.fromEnemy && p.maxSpeed !== undefined) {
+          this.particles.spawnMote(
+            p.x,
+            p.y,
+            p.z,
+            -p.vx * 0.14 + (Math.random() - 0.5) * 1.4,
+            (Math.random() - 0.5) * 0.9,
+            -p.vz * 0.14 + (Math.random() - 0.5) * 1.4,
+            p.colorHex,
+            0.24,
+            0.2
+          );
+        } else if ((this.projWakeTick + i) % 3 === 0) {
           if (casterLock && !p.fromEnemy) {
             const ldx = casterLock.group.position.x - p.x;
             const ldy = casterLock.group.position.y + 1.25 - p.y;
@@ -8294,7 +8862,9 @@ export class KidapawanGameEngine {
         }
         this.counterReadySec = Math.max(this.counterReadySec, parryRes.counterWindowSec);
         const riposteEnergy = skillDef.altEnergyGain ?? parryRes.energyGain;
-        this.gainEnergy(riposteEnergy);
+        this.gainSlotEnergy(riposteEnergy, 'parry', false);
+        this.anemoCastStamGained = 0;
+        this.tryTriggerHydroGemHeal('parry', false);
         this.triggerHitStop(parryRes.hitStopSec);
         this.sound.playPerfectDodge();
         const pp = this.playerRig.group.position;
@@ -8503,7 +9073,11 @@ export class KidapawanGameEngine {
     const skillRune = this.getResolvedRune('skill');
     const cdrMult = ps.overdriveTimer > 0 ? 1 - OVERDRIVE_CDR_BONUS : 1;
     const ovAtkCdMult = ps.overdriveTimer > 0 ? 1 / (1 + OVERDRIVE_ATK_SPEED_BONUS) : 1;
-    const effectiveSkillCd = SKILLS[this.loadout.servantClass].cd * (skillRune?.cdMult ?? 1) * cdrMult;
+    const effectiveSkillCd =
+      SKILLS[this.loadout.servantClass].cd *
+      (skillRune?.cdMult ?? 1) *
+      cdrMult *
+      this.getSlotElectroCdrMult('skill');
     const effectiveDashCd = PLAYER_DASH_COOLDOWN * this.mods.dashCooldown * cdrMult;
 
     const dashRatio = ps.dashCd / Math.max(0.2, effectiveDashCd);
@@ -8531,7 +9105,7 @@ export class KidapawanGameEngine {
       this.phase === 'paused'
         ? `${this.currentFps}:${failsafeHud.level}:${failsafeHud.renderScale}`
         : `${failsafeHud.level}`;
-    const sig = `${Math.ceil(ps.hp)}|${ps.maxHp}|${Math.round(this.stamina)}|${this.isExhausted ? 1 : 0}|${this.counterReadySec.toFixed(1)}|${finisherReady ? 1 : 0}|${this.classResource.stacks}|${ps.overdriveTimer.toFixed(1)}|${ps.kills}|${ps.score}|${ps.combo}|${ps.wave}|${this.zombies.length}|${this.waveReinforcements.length}|${this.waveCleared ? 1 : 0}|${this.activeZone}|${zoneLabel}|${nearFountain ? 1 : 0}|${nearExitPortal ? 1 : 0}|${nearReturnPortal ? 1 : 0}|${this.zoneTransitionAlpha.toFixed(2)}|${this.savedBankedExp}|${this.savedApoShards}|${this.savedRadiantShards}|${this.fountainBonuses.visualTier}|${dashRatio.toFixed(1)}|${skillRatio.toFixed(1)}|${energyRatio.toFixed(1)}|${comboRatio.toFixed(1)}|${fpsSig}|${this.baseZoom.toFixed(2)}|${this.chainIdx}|${lockedEntity ? lockedEntity.id : 0}|${this.hardLockedTargetId ?? 0}|${runBuffSig}|${activeBoss ? `${activeBoss.hp}:${activeBoss.poise}:${activeBoss.isBroken ? 1 : 0}:${activeBoss.phase ?? 0}` : ''}|${activeBounty ? `${activeBounty.progress}:${activeBounty.dirDeg}:${activeBounty.distanceM}:${activeBounty.completed ? 1 : 0}` : ''}|${activeWorldEvent ? `${activeWorldEvent.progress}:${activeWorldEvent.remainingSec}:${activeWorldEvent.dirDeg}` : ''}`;
+    const sig = `${Math.ceil(ps.hp)}|${ps.maxHp}|${Math.round(this.stamina)}|${this.isExhausted ? 1 : 0}|${this.counterReadySec.toFixed(1)}|${finisherReady ? 1 : 0}|${this.classResource.stacks}|${ps.overdriveTimer.toFixed(1)}|${ps.kills}|${ps.score}|${ps.combo}|${ps.wave}|${this.zombies.length}|${this.waveReinforcements.length}|${this.waveCleared ? 1 : 0}|${this.activeZone}|${zoneLabel}|${nearFountain ? 1 : 0}|${nearExitPortal ? 1 : 0}|${nearReturnPortal ? 1 : 0}|${this.zoneTransitionAlpha.toFixed(2)}|${this.savedBankedExp}|${this.savedApoShards}|${this.savedRadiantShards}|${this.fountainBonuses.visualTier}|${dashRatio.toFixed(1)}|${skillRatio.toFixed(1)}|${energyRatio.toFixed(1)}|${comboRatio.toFixed(1)}|${fpsSig}|${this.baseZoom.toFixed(2)}|${this.battlefieldCameraMode}|${this.chainIdx}|${lockedEntity ? lockedEntity.id : 0}|${this.hardLockedTargetId ?? 0}|${runBuffSig}|${activeBoss ? `${activeBoss.hp}:${activeBoss.poise}:${activeBoss.isBroken ? 1 : 0}:${activeBoss.phase ?? 0}` : ''}|${activeBounty ? `${activeBounty.progress}:${activeBounty.dirDeg}:${activeBounty.distanceM}:${activeBounty.completed ? 1 : 0}` : ''}|${activeWorldEvent ? `${activeWorldEvent.progress}:${activeWorldEvent.remainingSec}:${activeWorldEvent.dirDeg}` : ''}`;
 
     if (!force && sig === this.lastHudSignature) {
       return;
@@ -8583,6 +9157,7 @@ export class KidapawanGameEngine {
       fps: this.currentFps,
       fpsFailsafe: failsafeHud,
       zoom: this.baseZoom,
+      battlefieldCameraMode: this.battlefieldCameraMode,
       isMuted: this.sound.isMuted(),
       isMusicMuted: this.sound.isMusicMuted(),
       sfxVolume: this.sound.getSfxVolume(),
@@ -9071,7 +9646,8 @@ export class KidapawanGameEngine {
       );
     } else if (this.isLobbyPerspectiveMode() && this.lobbyCamera && this.playerRig) {
       const heroPos = this.playerRig.group.position;
-      this.lobbyTargetScratch.set(heroPos.x, heroPos.y + 1.55, heroPos.z);
+      const inCombatPersp = this.activeZone !== 'park_lobby';
+      this.lobbyTargetScratch.set(heroPos.x, heroPos.y + (inCombatPersp ? 1.65 : 1.55), heroPos.z);
       const horiz = Math.cos(this.lobbyOrbitPitch) * this.lobbyOrbitDist;
       const desiredX = this.lobbyTargetScratch.x - Math.sin(this.lobbyOrbitYaw) * horiz;
       const desiredZ = this.lobbyTargetScratch.z - Math.cos(this.lobbyOrbitYaw) * horiz;
@@ -9087,7 +9663,7 @@ export class KidapawanGameEngine {
         this.lobbyCamLook.copy(this.lobbyTargetScratch);
         this.lobbyCamNeedsSnap = false;
       } else {
-        const camAlpha = 1 - Math.exp(-12.5 * dt);
+        const camAlpha = 1 - Math.exp((inCombatPersp ? -14.5 : -12.5) * dt);
         this.lobbyCamPos.lerp(this.lobbyDesiredScratch, camAlpha);
         this.lobbyCamLook.lerp(this.lobbyTargetScratch, camAlpha);
         const curGroundY = getGroundElevation(this.lobbyCamPos.x, this.lobbyCamPos.z);
@@ -9097,6 +9673,13 @@ export class KidapawanGameEngine {
       }
 
       this.lobbyCamera.position.copy(this.lobbyCamPos);
+      if (inCombatPersp && !this.reducedMotion && this.cameraController.trauma > 0.001) {
+        const tVal = this.cameraController.trauma;
+        const shake = tVal * tVal * this.shakeStrength * 0.55;
+        this.lobbyCamera.position.x += Math.sin(this.elapsed * 42) * shake;
+        this.lobbyCamera.position.y += Math.sin(this.elapsed * 53) * shake * 0.5;
+        this.lobbyCamera.position.z += Math.cos(this.elapsed * 37) * shake;
+      }
       this.lobbyCamera.lookAt(this.lobbyCamLook);
       this.lobbyCamera.updateMatrixWorld();
       activeCam = this.lobbyCamera;

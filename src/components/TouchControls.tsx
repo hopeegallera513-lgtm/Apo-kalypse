@@ -10,6 +10,7 @@ import {
   UltimateSunburstIcon,
 } from './FantasyIcons';
 import { ClassEmblem, ElementEmblem } from './GameEmblems';
+import { getTouchScale } from '../ui/viewportScale';
 
 interface TouchControlsProps {
   servantClass: ServantClass;
@@ -101,12 +102,6 @@ const STICK_DIAMETER_U = 128;
 const STICK_RADIUS_U = STICK_DIAMETER_U / 2;
 const KNOB_MAX_TRAVEL_U = 44;
 
-function getUiScale(): number {
-  if (typeof window === 'undefined') return 1;
-  const minDim = Math.min(window.innerWidth, window.innerHeight);
-  return Math.max(0.95, Math.min(1.22, minDim * 0.00285));
-}
-
 export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
   servantClass,
   element,
@@ -150,7 +145,7 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
   const updateStick = (clientX: number, clientY: number) => {
     const origin = originRef.current;
     if (!origin) return;
-    const maxTravel = KNOB_MAX_TRAVEL_U * getUiScale();
+    const maxTravel = KNOB_MAX_TRAVEL_U * getTouchScale();
     let dx = clientX - origin.x;
     let dy = clientY - origin.y;
     const dist = Math.hypot(dx, dy);
@@ -171,7 +166,7 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
     const zone = leftZoneRef.current;
     if (!zone) return;
     const rect = zone.getBoundingClientRect();
-    const stickRadius = STICK_RADIUS_U * getUiScale();
+    const stickRadius = STICK_RADIUS_U * getTouchScale();
 
     // Clamp floating joystick origin comfortably inside the left capture zone
     const pad = stickRadius + 8;
@@ -241,10 +236,7 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
   const atkBorderColor = finisherReady ? '#f59e0b' : counterReadySec > 0 ? '#38bdf8' : elDef.color;
 
   return (
-    <div
-      className="pointer-events-none fixed inset-0 z-20 select-none"
-      style={{ '--tc-u': 'clamp(0.95px, 0.285vmin, 1.22px)' } as React.CSSProperties}
-    >
+    <div className="pointer-events-none fixed inset-0 z-20 select-none">
       {/* Left Floating Virtual Movement Joystick Capture Zone */}
       <div
         ref={leftZoneRef}
@@ -254,10 +246,10 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
         onPointerCancel={resetStick}
         onLostPointerCapture={resetStick}
         aria-label="Movement Joystick"
-        className="pointer-events-auto fixed bottom-0 left-0 h-[62dvh] w-[38vw] touch-none"
+        className="pointer-events-auto fixed bottom-0 left-0 h-[60dvh] w-[38vw] touch-none"
       >
         <div
-          className={`pointer-events-none absolute flex items-center justify-center rounded-full border-2 border-stone-300/60 bg-stone-950/50 shadow-[0_0_20px_rgba(0,0,0,0.5)] transition-opacity duration-150 ${
+          className={`pointer-events-none absolute flex items-center justify-center rounded-full aspect-square border-2 border-stone-300/60 bg-stone-950/50 shadow-[0_0_20px_rgba(0,0,0,0.5)] transition-opacity duration-150 ${
             stickActive ? 'opacity-95' : 'opacity-60'
           }`}
           style={{
@@ -266,8 +258,8 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
             ...(stickOrigin
               ? { left: `${stickOrigin.left}px`, bottom: `${stickOrigin.bottom}px` }
               : {
-                  left: 'max(20px, 2.8vw, env(safe-area-inset-left, 0px))',
-                  bottom: 'max(18px, 4dvh, env(safe-area-inset-bottom, 0px))',
+                  left: 'max(calc(18 * var(--tc-u)), env(safe-area-inset-left, 0px))',
+                  bottom: 'max(calc(18 * var(--tc-u)), env(safe-area-inset-bottom, 0px))',
                 }),
           }}
         >
@@ -307,8 +299,8 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
         style={{
           width: 'calc(210 * var(--tc-u))',
           height: 'calc(216 * var(--tc-u))',
-          right: 'max(18px, 2.8vw, env(safe-area-inset-right, 0px))',
-          bottom: 'max(18px, 4dvh, env(safe-area-inset-bottom, 0px))',
+          right: 'max(calc(18 * var(--tc-u)), env(safe-area-inset-right, 0px))',
+          bottom: 'max(calc(18 * var(--tc-u)), env(safe-area-inset-bottom, 0px))',
         }}
       >
         {/* Contextual Park / Portal Interact Button */}
@@ -322,11 +314,11 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
             className="pointer-events-auto absolute flex items-center justify-center gap-1.5 rounded-xl border-2 border-sky-300 bg-sky-500 font-display font-extrabold text-stone-950 shadow-[0_0_16px_rgba(56,189,248,0.65)] transition-transform active:scale-95 touch-none opacity-95 origin-right"
             style={{
               right: 'calc(4 * var(--tc-u))',
-              bottom: 'calc(170 * var(--tc-u))',
-              minWidth: 'calc(126 * var(--tc-u))',
-              height: 'calc(38 * var(--tc-u))',
-              padding: '0 calc(10 * var(--tc-u))',
-              fontSize: 'calc(10.5 * var(--tc-u))',
+              bottom: 'calc(172 * var(--tc-u))',
+              minWidth: 'calc(132 * var(--tc-u))',
+              height: 'max(var(--ui-hit-min), calc(42 * var(--tc-u)))',
+              padding: '0 calc(12 * var(--tc-u))',
+              fontSize: 'max(11px, calc(11 * var(--tc-u)))',
             }}
           >
             <InteractShrineIcon
@@ -356,11 +348,11 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
               : 'border-cyan-500/60 text-stone-200 hover:border-cyan-400'
           }`}
           style={{
-            width: 'calc(50 * var(--tc-u))',
-            height: 'calc(50 * var(--tc-u))',
+            width: 'max(var(--ui-hit-min), calc(52 * var(--tc-u)))',
+            height: 'max(var(--ui-hit-min), calc(52 * var(--tc-u)))',
             right: 'calc(146 * var(--tc-u))',
             bottom: 'calc(60 * var(--tc-u))',
-            fontSize: 'calc(9.5 * var(--tc-u))',
+            fontSize: 'max(9.5px, calc(9.5 * var(--tc-u)))',
           }}
         >
           <LockOnReticleIcon style={{ width: 'calc(15 * var(--tc-u))', height: 'calc(15 * var(--tc-u))' }} />
@@ -386,11 +378,11 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
               : 'border-stone-700 text-stone-400'
           }`}
           style={{
-            width: 'calc(58 * var(--tc-u))',
-            height: 'calc(58 * var(--tc-u))',
+            width: 'max(var(--ui-hit-min), calc(58 * var(--tc-u)))',
+            height: 'max(var(--ui-hit-min), calc(58 * var(--tc-u)))',
             right: 'calc(98 * var(--tc-u))',
             bottom: 'calc(6 * var(--tc-u))',
-            fontSize: 'calc(10 * var(--tc-u))',
+            fontSize: 'max(10px, calc(10 * var(--tc-u)))',
           }}
         >
           {dashCooldownRatio > 0.01 && (
@@ -425,11 +417,11 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
           aria-label="Cast Class Skill"
           className="pointer-events-auto absolute flex flex-col items-center justify-center rounded-full border-2 bg-stone-950/50 font-display font-bold text-white shadow-lg transition-transform active:scale-90 touch-none after:content-[''] after:absolute after:-inset-1 after:rounded-full"
           style={{
-            width: 'calc(60 * var(--tc-u))',
-            height: 'calc(60 * var(--tc-u))',
+            width: 'max(var(--ui-hit-min), calc(60 * var(--tc-u)))',
+            height: 'max(var(--ui-hit-min), calc(60 * var(--tc-u)))',
             right: 'calc(78 * var(--tc-u))',
             bottom: 'calc(72 * var(--tc-u))',
-            fontSize: 'calc(10 * var(--tc-u))',
+            fontSize: 'max(10px, calc(10 * var(--tc-u)))',
             borderColor: skillReady ? '#34d399' : '#44403c',
             boxShadow: skillReady ? '0 0 12px rgba(52, 211, 153, 0.45)' : undefined,
           }}
@@ -471,11 +463,11 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
             burstReady ? 'ring-2 ring-amber-300/75' : 'opacity-92'
           }`}
           style={{
-            width: 'calc(62 * var(--tc-u))',
-            height: 'calc(62 * var(--tc-u))',
+            width: 'max(var(--ui-hit-min), calc(62 * var(--tc-u)))',
+            height: 'max(var(--ui-hit-min), calc(62 * var(--tc-u)))',
             right: 'calc(12 * var(--tc-u))',
             bottom: 'calc(98 * var(--tc-u))',
-            fontSize: 'calc(10.5 * var(--tc-u))',
+            fontSize: 'max(10.5px, calc(10.5 * var(--tc-u)))',
             borderColor: burstReady ? '#fbbf24' : '#78350f',
             boxShadow: burstReady ? '0 0 18px rgba(251, 191, 36, 0.7)' : undefined,
           }}
@@ -520,11 +512,11 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
             attackPressed ? 'scale-92' : 'hover:scale-[1.03]'
           }`}
           style={{
-            width: 'calc(82 * var(--tc-u))',
-            height: 'calc(82 * var(--tc-u))',
+            width: 'max(var(--ui-hit-min), calc(82 * var(--tc-u)))',
+            height: 'max(var(--ui-hit-min), calc(82 * var(--tc-u)))',
             right: 'calc(4 * var(--tc-u))',
             bottom: 'calc(4 * var(--tc-u))',
-            fontSize: 'calc(12.5 * var(--tc-u))',
+            fontSize: 'max(12px, calc(12.5 * var(--tc-u)))',
             borderColor: atkBorderColor,
             boxShadow:
               attackPressed || finisherReady || counterReadySec > 0

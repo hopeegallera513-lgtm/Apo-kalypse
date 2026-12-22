@@ -646,6 +646,18 @@ export const STATUE_LEVELS: StatueLevelDef[] = [
   },
 ];
 
+export function isFountainMaxed(statueLevel?: number): boolean {
+  return Math.max(1, Math.floor(statueLevel || 1)) >= MAX_STATUE_LEVEL;
+}
+
+export function getCapMultiplier(statueLevel?: number): 1 | 2 {
+  return isFountainMaxed(statueLevel) ? 2 : 1;
+}
+
+export function getEffectiveBlessingMaxRank(def: FountainUpgradeDef, statueLevel: number): number {
+  return def.maxRank * getCapMultiplier(statueLevel);
+}
+
 export function getStatueLevelDef(level: number): StatueLevelDef {
   const clamped = Math.max(1, Math.min(MAX_STATUE_LEVEL, Math.floor(level || 1)));
   return STATUE_LEVELS[clamped - 1] ?? STATUE_LEVELS[0];
@@ -654,8 +666,12 @@ export function getStatueLevelDef(level: number): StatueLevelDef {
 /**
  * Returns the maximum rank a player can empower for a given Blessing at their current Statue Level.
  * Special Arts always allow at least Rank 1 at Statue Lv. 1 so tactical combat moves remain accessible early.
+ * Once the Fountain Statue reaches maximum level, all Blessing caps double.
  */
 export function getAllowedBlessingRank(def: FountainUpgradeDef, statueLevel: number): number {
+  if (isFountainMaxed(statueLevel)) {
+    return getEffectiveBlessingMaxRank(def, statueLevel);
+  }
   const stDef = getStatueLevelDef(statueLevel);
   const scaled = Math.ceil(def.maxRank * stDef.blessingCapRatio);
   const minAllowed = def.category === 'special' ? 1 : 2;
@@ -755,9 +771,9 @@ export function computeFountainBonuses(ranks: Record<string, number>, statueLeve
     atkMult: 1 + st.atkPct + r('off_might') * 0.08 * harmonyMult,
     critRateBonus: st.critRate + r('off_crit_rate') * 0.03 * harmonyMult,
     critDmgBonus: st.critDmg + r('off_crit_dmg') * 0.16 * harmonyMult,
-    attackSpeedMult: Math.max(0.58, 1 - r('off_speed') * 0.05 * harmonyMult),
+    attackSpeedMult: Math.max(0.38, 1 - r('off_speed') * 0.05 * harmonyMult),
     hpFlat: Math.round(st.hpFlat + r('def_hp') * 20 * harmonyMult),
-    damageTakenMult: Math.max(0.45, 1 - st.dmgResist - r('def_resist') * 0.035 * harmonyMult),
+    damageTakenMult: Math.max(0.25, 1 - st.dmgResist - r('def_resist') * 0.035 * harmonyMult),
     defFlat: Math.round(st.defFlat + r('def_armor') * 8 * harmonyMult),
     moveSpeedMult: 1 + st.moveSpeedPct + r('sur_move') * 0.04 * harmonyMult,
     maxStaminaBonus: Math.round(st.maxStamina + r('sur_stamina') * 12 * harmonyMult),
@@ -818,7 +834,8 @@ export function purchaseFountainUpgrade(input: FountainPurchaseInput): FountainP
     return { ok: false, reason: 'Unknown fountain blessing.' };
   }
   const curRank = Math.max(0, Math.floor(input.fountainRanks[def.id] ?? 0));
-  if (curRank >= def.maxRank) {
+  const effectiveMax = getEffectiveBlessingMaxRank(def, input.statueLevel);
+  if (curRank >= effectiveMax) {
     return { ok: false, reason: `${def.name} is already at maximum rank.` };
   }
   const allowedMax = getAllowedBlessingRank(def, input.statueLevel);
@@ -953,7 +970,13 @@ export function offerFountainShards(input: FountainOfferInput): FountainOfferRes
 }
 
 // ---- PvE-Only Fountain Run Buffs (Aether Dust Sink) ----
-export type RunBuffId = 'ember_surge' | 'aegis_ward' | 'zephyr_cadence' | 'fortunes_dew';
+export type RunBuffId =
+  | 'ember_surge'
+  | 'vanguard_edge'
+  | 'aegis_ward'
+  | 'zephyr_cadence'
+  | 'quicksilver_tonic'
+  | 'fortunes_dew';
 
 export interface ActiveRunBuff {
   id: RunBuffId;
@@ -985,6 +1008,15 @@ export const FOUNTAIN_RUN_BUFFS: RunBuffDef[] = [
     category: 'offense',
   },
   {
+    id: 'vanguard_edge',
+    name: 'Vanguard Edge Elixir',
+    effectSummary: '+18% Normal & Charged Attack DMG',
+    description: 'Sharpens basic combos and heavy charged attacks across Combat Zone waves.',
+    costDust: 35,
+    durationWaves: RUN_BUFF_DURATION_WAVES,
+    category: 'offense',
+  },
+  {
     id: 'aegis_ward',
     name: 'Aegis Spring Ward',
     effectSummary: '+15% Max HP & +10% DEF',
@@ -999,6 +1031,15 @@ export const FOUNTAIN_RUN_BUFFS: RunBuffDef[] = [
     effectSummary: '+10% Energy Recharge & +8% Move Speed',
     description: 'Quickens footwork and Noble Phantasm energy flow across Combat Zone waves.',
     costDust: 35,
+    durationWaves: RUN_BUFF_DURATION_WAVES,
+    category: 'survival',
+  },
+  {
+    id: 'quicksilver_tonic',
+    name: 'Quicksilver Tonic',
+    effectSummary: '-25% Stamina Consumption & +15% Attack Speed',
+    description: 'Lightens stamina drain on strikes and dodges while accelerating attack speed.',
+    costDust: 40,
     durationWaves: RUN_BUFF_DURATION_WAVES,
     category: 'survival',
   },

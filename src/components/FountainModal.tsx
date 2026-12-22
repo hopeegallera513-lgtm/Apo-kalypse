@@ -27,6 +27,7 @@ import {
   STATUE_LEVELS,
   computeFountainBonuses,
   getAllowedBlessingRank,
+  getEffectiveBlessingMaxRank,
   getFountainUpgradeCost,
   getRequiredStatueLevelForRank,
   getStatueLevelDef,
@@ -215,7 +216,7 @@ export const FountainModal: React.FC<FountainModalProps> = ({
     >
       {/* Right-Docked Sanctuary Parchment Drawer (46% width band so 3D Fountain & Hero stay clear on left) */}
       <aside
-        className="pointer-events-auto flex h-full w-[clamp(270px,46vw,440px)] max-w-[92vw] flex-col border-l border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 text-[#3a3126] shadow-[-16px_0_48px_rgba(0,0,0,0.45)]"
+        className="pointer-events-auto flex h-full w-[clamp(300px,42vw,440px)] max-w-[92vw] flex-col border-l border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/95 via-[#e9dfcc]/95 to-[#dfd3bc]/94 text-[#3a3126] shadow-[-16px_0_48px_rgba(0,0,0,0.45)]"
         style={{
           paddingTop: 'env(safe-area-inset-top, 0px)',
           paddingBottom: 'env(safe-area-inset-bottom, 0px)',
@@ -223,26 +224,26 @@ export const FountainModal: React.FC<FountainModalProps> = ({
         }}
       >
         {/* Compact Horizontal-Crest Header & Progress Bar */}
-        <header className="relative shrink-0 border-b border-[#cbbba0] bg-gradient-to-b from-[#d7cab2]/75 to-transparent px-[clamp(10px,2.5%,16px)] pt-[clamp(8px,2dvh,14px)] pb-[clamp(6px,1.6dvh,10px)]">
-          <div className="flex items-center gap-[clamp(8px,2.2%,12px)]">
+        <header className="relative shrink-0 border-b border-[#cbbba0] bg-gradient-to-b from-[#d7cab2]/75 to-transparent px-3.5 pt-2.5 pb-2">
+          <div className="flex items-center gap-2.5">
             {/* Circular Statue Level Crest */}
-            <div className="flex h-[clamp(38px,10.5dvh,56px)] w-[clamp(38px,10.5dvh,56px)] shrink-0 flex-col items-center justify-center rounded-full border-2 border-[#bfa77c] bg-[#faf6ee] shadow-sm">
-              <span className="text-[clamp(8px,2dvh,10px)] leading-none font-semibold tracking-wide text-[#75654f]">
+            <div className="flex aspect-square h-[46px] w-[46px] shrink-0 flex-col items-center justify-center rounded-full border-2 border-[#bfa77c] bg-[#faf6ee] shadow-sm">
+              <span className="text-[9px] leading-none font-semibold tracking-wide text-[#75654f]">
                 Lv.
               </span>
-              <span className="font-display text-[clamp(14px,4dvh,22px)] leading-none font-extrabold text-[#3c3226]">
+              <span className="font-display text-[17px] leading-none font-extrabold text-[#3c3226]">
                 {statueLevel}
               </span>
             </div>
 
             {/* Title, Tier & Offerings Progress Bar */}
             <div className="min-w-0 flex-1">
-              <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <h1 className="font-display truncate text-[clamp(11px,3dvh,15px)] leading-tight font-bold text-[#352c21]">
+                  <h1 className="font-display truncate text-[13.5px] leading-tight font-bold text-[#352c21]">
                     {currentStatueDef.name}
                   </h1>
-                  <div className="truncate text-[clamp(9.5px,2.2dvh,11px)] font-medium text-[#6e5f4b]">
+                  <div className="truncate text-[10.5px] font-medium text-[#6e5f4b]">
                     {FOUNTAIN_TIER_LABELS[bonuses.visualTier]}
                   </div>
                 </div>
@@ -250,23 +251,23 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                   type="button"
                   onClick={onClose}
                   aria-label="Leave Fountain"
-                  className="flex h-[clamp(28px,7.8dvh,38px)] w-[clamp(28px,7.8dvh,38px)] shrink-0 items-center justify-center rounded-full border border-[#bfb095] bg-[#f5efe2]/85 text-[#5c4f3d] transition-colors hover:bg-white active:scale-95"
+                  className="ui-square-btn flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full border border-[#bfb095] bg-[#f5efe2]/90 text-[#5c4f3d] transition-colors hover:bg-white active:scale-95"
                 >
                   <CloseRuneIcon className="h-4 w-4" />
                 </button>
               </div>
 
               {/* Offerings Progress Bar */}
-              <div className="mt-[clamp(3px,0.9dvh,6px)]">
-                <div className="flex items-center justify-between gap-2 text-[clamp(9px,2.1dvh,11px)] font-semibold text-[#5a4d3c]">
-                  <span className="truncate">Sanctuary Offerings</span>
-                  <span className="font-mono-num shrink-0">
+              <div className="mt-1">
+                <div className="flex items-center justify-between gap-2 text-[10.5px] font-semibold text-[#5a4d3c]">
+                  <span className="whitespace-nowrap">Sanctuary Offerings</span>
+                  <span className="font-mono-num shrink-0 whitespace-nowrap">
                     {isMaxLevel
-                      ? `Max (${MAX_STATUE_LEVEL}/${MAX_STATUE_LEVEL})`
+                      ? `Max (${MAX_STATUE_LEVEL}/${MAX_STATUE_LEVEL}) · 2× Caps`
                       : `Shards ${offeringProgress}/${shardsNeededForNext}`}
                   </span>
                 </div>
-                <div className="mt-0.5 h-[clamp(5px,1.4dvh,8px)] w-full overflow-hidden rounded-full bg-[#c9bda5] shadow-inner">
+                <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-[#c9bda5] shadow-inner">
                   <div
                     className="h-full rounded-full bg-gradient-to-r from-[#2dd4bf] to-[#06b6d4] transition-all duration-200"
                     style={{ width: `${progressPct}%` }}
@@ -279,7 +280,7 @@ export const FountainModal: React.FC<FountainModalProps> = ({
           {/* Clean 3-Tab Switcher */}
           <nav
             aria-label="Fountain Sections"
-            className="mt-[clamp(6px,1.6dvh,10px)] grid grid-cols-3 gap-1 rounded-lg bg-[#d5c8b0]/75 p-0.5"
+            className="mt-2 grid grid-cols-3 gap-1 rounded-lg bg-[#d5c8b0]/75 p-0.5"
           >
             {(
               [
@@ -297,7 +298,7 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                     setMainTab(t.id);
                     setFeedback(null);
                   }}
-                  className={`min-h-[clamp(28px,7.4dvh,36px)] rounded-md px-2 py-0.5 text-[clamp(10px,2.5dvh,12px)] font-bold whitespace-nowrap transition-colors ${
+                  className={`ui-hit-floor min-h-[36px] rounded-md px-2 text-[11.5px] font-bold whitespace-nowrap transition-colors ${
                     active
                       ? 'bg-[#faf6ee] text-[#2e261c] shadow-sm'
                       : 'text-[#665743] hover:text-[#2e261c]'
@@ -312,111 +313,111 @@ export const FountainModal: React.FC<FountainModalProps> = ({
 
         {/* Feedback Notice */}
         {feedback && (
-          <div className="mx-[clamp(10px,2.5%,16px)] mt-[clamp(4px,1.2dvh,8px)] shrink-0 rounded-lg border border-[#38bdf8]/60 bg-[#e0f2fe]/95 px-2.5 py-1 text-[clamp(10px,2.3dvh,12px)] font-semibold text-[#0c4a6e]">
+          <div className="mx-[calc(14*var(--ui-u))] mt-[calc(6*var(--ui-u))] shrink-0 rounded-[calc(8*var(--ui-u))] border border-[#38bdf8]/60 bg-[#e0f2fe]/95 px-[calc(10*var(--ui-u))] py-[calc(5*var(--ui-u))] text-[max(10px,calc(11.5*var(--ui-u)))] font-semibold text-[#0c4a6e]">
             {feedback}
           </div>
         )}
 
         {/* Scrollable Content Area */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-[clamp(10px,2.5%,16px)] py-[clamp(6px,1.6dvh,10px)] [-webkit-overflow-scrolling:touch]">
+        <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-2.5 [-webkit-overflow-scrolling:touch]">
           {mainTab === 'offerings' && (
-            <div className="space-y-[clamp(6px,1.5dvh,10px)]">
+            <div className="space-y-2">
               {/* Centered Section Header + Level Inspector */}
-              <div className="flex items-center justify-between border-b border-[#d4c7af] pb-1">
+              <div className="flex items-center justify-between border-b border-[#d4c7af] pb-1.5">
                 <button
                   type="button"
                   disabled={inspectLevel <= 2}
                   onClick={() => setInspectLevel((v) => Math.max(2, v - 1))}
                   aria-label="Previous Statue Level"
-                  className="flex h-[clamp(26px,7dvh,32px)] w-[clamp(26px,7dvh,32px)] items-center justify-center rounded-md text-[#5c4f3d] hover:bg-[#ded3bd] disabled:opacity-35"
+                  className="ui-square-btn flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-lg text-[#5c4f3d] hover:bg-[#ded3bd] disabled:opacity-35"
                 >
                   <ChevronLeftIcon className="h-4 w-4" />
                 </button>
-                <div className="text-center">
-                  <div className="font-display text-[clamp(10.5px,2.6dvh,13.5px)] font-bold text-[#3f3528]">
+                <div className="min-w-0 px-1 text-center">
+                  <div className="font-display text-[12.5px] font-bold text-[#3f3528]">
                     Fountain&apos;s Rewards · Lv. {inspectLevel}
                   </div>
-                  <div className="text-[clamp(9px,2.2dvh,11px)] text-[#73644f]">{inspectDef.name}</div>
+                  <div className="truncate text-[10.5px] text-[#73644f]">{inspectDef.name}</div>
                 </div>
                 <button
                   type="button"
                   disabled={inspectLevel >= MAX_STATUE_LEVEL}
                   onClick={() => setInspectLevel((v) => Math.min(MAX_STATUE_LEVEL, v + 1))}
                   aria-label="Next Statue Level"
-                  className="flex h-[clamp(26px,7dvh,32px)] w-[clamp(26px,7dvh,32px)] items-center justify-center rounded-md text-[#5c4f3d] hover:bg-[#ded3bd] disabled:opacity-35"
+                  className="ui-square-btn flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-lg text-[#5c4f3d] hover:bg-[#ded3bd] disabled:opacity-35"
                 >
                   <ChevronRightIcon className="h-4 w-4" />
                 </button>
               </div>
 
               {/* Statue's Rewards List */}
-              <div className="space-y-[clamp(4px,1.2dvh,6px)]">
+              <div className="space-y-1.5">
                 {/* 1. Empowered Sanctuary Stats & Blessing Cap */}
-                <div className="flex items-center justify-between gap-2 rounded-lg border border-[#d6c9b2] bg-[#f7f2e7]/90 px-[clamp(8px,2%,12px)] py-[clamp(5px,1.4dvh,8px)]">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <div className="flex h-[clamp(28px,7.5dvh,36px)] w-[clamp(28px,7.5dvh,36px)] shrink-0 items-center justify-center rounded-md border border-[#cbbba0] bg-[#ebe2cf] text-[#0284c7]">
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-[#d6c9b2] bg-[#f7f2e7]/90 px-2.5 py-2">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <div className="flex aspect-square h-9 w-9 shrink-0 items-center justify-center rounded-md border border-[#cbbba0] bg-[#ebe2cf] text-[#0284c7]">
                       <FountainChaliceIcon className="h-4 w-4" />
                     </div>
                     <div className="min-w-0">
-                      <div className="truncate text-[clamp(10.5px,2.5dvh,12px)] font-bold text-[#352c21]">
+                      <div className="text-[12px] leading-tight font-bold text-[#352c21]">
                         Sanctuary Power &amp; Cap {Math.round(inspectDef.blessingCapRatio * 100)}%
                       </div>
-                      <div className="text-[11px] leading-snug text-[#6b5c48]">
+                      <div className="text-[10.5px] leading-snug text-[#6b5c48]">
                         {inspectDef.statDeltaLabel}
                       </div>
                     </div>
                   </div>
                   {inspectUnlocked ? (
-                    <CheckSealIcon className="h-4 w-4 shrink-0 text-emerald-600" />
+                    <CheckSealIcon className="h-[max(15px,calc(16*var(--ui-u)))] w-[max(15px,calc(16*var(--ui-u)))] shrink-0 text-emerald-600" />
                   ) : (
-                    <PadlockLockedIcon className="h-4 w-4 shrink-0 text-[#b4a68d]" />
+                    <PadlockLockedIcon className="h-[max(15px,calc(16*var(--ui-u)))] w-[max(15px,calc(16*var(--ui-u)))] shrink-0 text-[#b4a68d]" />
                   )}
                 </div>
 
                 {/* 2. Radiant Apo Shards */}
                 {inspectDef.rewardRadiant > 0 && (
-                  <div className="flex items-center justify-between gap-2.5 rounded-lg border border-[#d6c9b2] bg-[#f7f2e7]/90 px-2.5 py-2">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-[#cbbba0] bg-[#ebe2cf] text-amber-600">
-                        <SparkleStarIcon className="h-4 w-4" />
+                  <div className="flex items-center justify-between gap-[calc(8*var(--ui-u))] rounded-[calc(8*var(--ui-u))] border border-[#d6c9b2] bg-[#f7f2e7]/90 px-[calc(10*var(--ui-u))] py-[calc(8*var(--ui-u))]">
+                    <div className="flex min-w-0 items-center gap-[calc(10*var(--ui-u))]">
+                      <div className="flex aspect-square h-[max(32px,calc(36*var(--ui-u)))] w-[max(32px,calc(36*var(--ui-u)))] shrink-0 items-center justify-center rounded-[calc(6*var(--ui-u))] border border-[#cbbba0] bg-[#ebe2cf] text-amber-600">
+                        <SparkleStarIcon className="h-[max(15px,calc(17*var(--ui-u)))] w-[max(15px,calc(17*var(--ui-u)))]" />
                       </div>
                       <div className="min-w-0">
-                        <div className="font-mono-num text-xs font-bold text-[#352c21]">
+                        <div className="font-mono-num text-[max(11px,calc(12*var(--ui-u)))] font-bold text-[#352c21]">
                           Radiant Apo Shard × {inspectDef.rewardRadiant}
                         </div>
-                        <div className="text-[11px] text-[#6b5c48]">
+                        <div className="text-[max(10px,calc(11*var(--ui-u)))] text-[#6b5c48]">
                           Empowers high-tier Special Arts
                         </div>
                       </div>
                     </div>
                     {inspectUnlocked ? (
-                      <CheckSealIcon className="h-4 w-4 shrink-0 text-emerald-600" />
+                      <CheckSealIcon className="h-[max(15px,calc(16*var(--ui-u)))] w-[max(15px,calc(16*var(--ui-u)))] shrink-0 text-emerald-600" />
                     ) : (
-                      <PadlockLockedIcon className="h-4 w-4 shrink-0 text-[#b4a68d]" />
+                      <PadlockLockedIcon className="h-[max(15px,calc(16*var(--ui-u)))] w-[max(15px,calc(16*var(--ui-u)))] shrink-0 text-[#b4a68d]" />
                     )}
                   </div>
                 )}
 
                 {/* 3. Mastery XP */}
                 {inspectDef.rewardMastery > 0 && (
-                  <div className="flex items-center justify-between gap-2.5 rounded-lg border border-[#d6c9b2] bg-[#f7f2e7]/90 px-2.5 py-2">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-[#cbbba0] bg-[#ebe2cf] text-amber-700">
-                        <RelicAwardIcon className="h-4 w-4" />
+                  <div className="flex items-center justify-between gap-[calc(8*var(--ui-u))] rounded-[calc(8*var(--ui-u))] border border-[#d6c9b2] bg-[#f7f2e7]/90 px-[calc(10*var(--ui-u))] py-[calc(8*var(--ui-u))]">
+                    <div className="flex min-w-0 items-center gap-[calc(10*var(--ui-u))]">
+                      <div className="flex aspect-square h-[max(32px,calc(36*var(--ui-u)))] w-[max(32px,calc(36*var(--ui-u)))] shrink-0 items-center justify-center rounded-[calc(6*var(--ui-u))] border border-[#cbbba0] bg-[#ebe2cf] text-amber-700">
+                        <RelicAwardIcon className="h-[max(15px,calc(17*var(--ui-u)))] w-[max(15px,calc(17*var(--ui-u)))]" />
                       </div>
                       <div className="min-w-0">
-                        <div className="font-mono-num text-xs font-bold text-[#352c21]">
+                        <div className="font-mono-num text-[max(11px,calc(12*var(--ui-u)))] font-bold text-[#352c21]">
                           Mastery XP × {inspectDef.rewardMastery}
                         </div>
-                        <div className="text-[11px] text-[#6b5c48]">
+                        <div className="text-[max(10px,calc(11*var(--ui-u)))] text-[#6b5c48]">
                           Raises account-wide ATK &amp; HP
                         </div>
                       </div>
                     </div>
                     {inspectUnlocked ? (
-                      <CheckSealIcon className="h-4 w-4 shrink-0 text-emerald-600" />
+                      <CheckSealIcon className="h-[max(15px,calc(16*var(--ui-u)))] w-[max(15px,calc(16*var(--ui-u)))] shrink-0 text-emerald-600" />
                     ) : (
-                      <PadlockLockedIcon className="h-4 w-4 shrink-0 text-[#b4a68d]" />
+                      <PadlockLockedIcon className="h-[max(15px,calc(16*var(--ui-u)))] w-[max(15px,calc(16*var(--ui-u)))] shrink-0 text-[#b4a68d]" />
                     )}
                   </div>
                 )}
@@ -425,13 +426,13 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                 {(inspectDef.rewardReforgeCores > 0 ||
                   inspectDef.rewardAwakeningShards > 0 ||
                   inspectDef.stats.runeTier > prevInspectDef.stats.runeTier) && (
-                  <div className="flex items-center justify-between gap-2.5 rounded-lg border border-[#d6c9b2] bg-[#f7f2e7]/90 px-2.5 py-2">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-[#cbbba0] bg-[#ebe2cf] text-violet-700">
-                        <LightningSurgeIcon className="h-4 w-4" />
+                  <div className="flex items-center justify-between gap-[calc(8*var(--ui-u))] rounded-[calc(8*var(--ui-u))] border border-[#d6c9b2] bg-[#f7f2e7]/90 px-[calc(10*var(--ui-u))] py-[calc(8*var(--ui-u))]">
+                    <div className="flex min-w-0 items-center gap-[calc(10*var(--ui-u))]">
+                      <div className="flex aspect-square h-[max(32px,calc(36*var(--ui-u)))] w-[max(32px,calc(36*var(--ui-u)))] shrink-0 items-center justify-center rounded-[calc(6*var(--ui-u))] border border-[#cbbba0] bg-[#ebe2cf] text-violet-700">
+                        <LightningSurgeIcon className="h-[max(15px,calc(17*var(--ui-u)))] w-[max(15px,calc(17*var(--ui-u)))]" />
                       </div>
                       <div className="min-w-0">
-                        <div className="font-mono-num text-xs font-bold text-[#352c21]">
+                        <div className="font-mono-num text-[max(11px,calc(12*var(--ui-u)))] font-bold text-[#352c21]">
                           {[
                             inspectDef.rewardReforgeCores > 0
                               ? `Reforge Core × ${inspectDef.rewardReforgeCores}`
@@ -446,22 +447,22 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                             .filter(Boolean)
                             .join(' · ')}
                         </div>
-                        <div className="text-[11px] text-[#6b5c48]">
+                        <div className="text-[max(10px,calc(11*var(--ui-u)))] text-[#6b5c48]">
                           Sanctuary Ascension Milestone
                         </div>
                       </div>
                     </div>
                     {inspectUnlocked ? (
-                      <CheckSealIcon className="h-4 w-4 shrink-0 text-emerald-600" />
+                      <CheckSealIcon className="h-[max(15px,calc(16*var(--ui-u)))] w-[max(15px,calc(16*var(--ui-u)))] shrink-0 text-emerald-600" />
                     ) : (
-                      <PadlockLockedIcon className="h-4 w-4 shrink-0 text-[#b4a68d]" />
+                      <PadlockLockedIcon className="h-[max(15px,calc(16*var(--ui-u)))] w-[max(15px,calc(16*var(--ui-u)))] shrink-0 text-[#b4a68d]" />
                     )}
                   </div>
                 )}
               </div>
 
               {/* Compact Current Active Sanctuary Summary */}
-              <div className="rounded-lg border border-[#cbbba0] bg-[#e5dac4]/70 px-3 py-2 text-[11px] text-[#4c4031]">
+              <div className="rounded-[calc(8*var(--ui-u))] border border-[#cbbba0] bg-[#e5dac4]/70 px-[calc(12*var(--ui-u))] py-[calc(8*var(--ui-u))] text-[max(10px,calc(11*var(--ui-u)))] text-[#4c4031]">
                 <div className="font-bold text-[#352c21]">
                   Active Lv. {statueLevel} Empowerment
                 </div>
@@ -473,22 +474,22 @@ export const FountainModal: React.FC<FountainModalProps> = ({
           )}
 
           {mainTab === 'blessings' && (
-            <div className="space-y-2.5">
+            <div className="space-y-[calc(10*var(--ui-u))]">
               {/* Resource & Harmony Readout */}
-              <div className="flex flex-wrap items-center justify-between gap-1 border-b border-[#d4c7af] pb-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-1 border-b border-[#d4c7af] pb-[calc(8*var(--ui-u))] text-[max(10.5px,calc(12*var(--ui-u)))]">
                 <div className="font-mono-num font-bold text-[#0369a1]">
                   EXP {rpg.bankedExp.toLocaleString()}
                 </div>
                 <div className="font-mono-num font-bold text-amber-700">
                   Radiant {rpg.radiantShards}
                 </div>
-                <div className="text-[11px] font-semibold text-[#5c4f3d]">
+                <div className="text-[max(10px,calc(11*var(--ui-u)))] font-semibold text-[#5c4f3d]">
                   Harmony +{bonuses.harmonyPct}%
                 </div>
               </div>
 
               {/* Category Filter Strip */}
-              <div className="flex gap-1 overflow-x-auto pb-0.5">
+              <div className="flex gap-[calc(4*var(--ui-u))] overflow-x-auto pb-0.5">
                 {BLESSING_FILTERS.map((f) => {
                   const active = blessingFilter === f.id;
                   return (
@@ -496,7 +497,7 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                       key={f.id}
                       type="button"
                       onClick={() => setBlessingFilter(f.id)}
-                      className={`min-h-[clamp(26px,7dvh,34px)] shrink-0 rounded-md border px-2.5 py-0.5 text-[clamp(10px,2.3dvh,11.5px)] font-bold whitespace-nowrap transition-colors ${
+                      className={`ui-hit-floor min-h-[max(34px,calc(36*var(--ui-u)))] shrink-0 rounded-[calc(6*var(--ui-u))] border px-[calc(10*var(--ui-u))] text-[max(10px,calc(11.5*var(--ui-u)))] font-bold whitespace-nowrap transition-colors ${
                         active
                           ? 'border-[#0891b2] bg-[#0891b2] text-white'
                           : 'border-[#cbbba0] bg-[#f7f2e7]/80 text-[#5c4f3d] hover:bg-[#faf6ee]'
@@ -509,11 +510,12 @@ export const FountainModal: React.FC<FountainModalProps> = ({
               </div>
 
               {/* Blessing Upgrade List */}
-              <div className="space-y-[clamp(5px,1.4dvh,8px)]">
+              <div className="space-y-[calc(8*var(--ui-u))]">
                 {filteredUpgrades.map((def) => {
                   const rank = Math.max(0, Math.floor(rpg.fountainRanks[def.id] ?? 0));
+                  const effectiveMax = getEffectiveBlessingMaxRank(def, statueLevel);
                   const allowedMax = getAllowedBlessingRank(def, statueLevel);
-                  const maxed = rank >= def.maxRank;
+                  const maxed = rank >= effectiveMax;
                   const cappedByStatue = !maxed && rank >= allowedMax;
                   const reqStatueLv = cappedByStatue
                     ? getRequiredStatueLevelForRank(def, rank + 1)
@@ -531,27 +533,27 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                   return (
                     <div
                       key={def.id}
-                      className="rounded-lg border border-[#d6c9b2] bg-[#f7f2e7]/92 p-[clamp(7px,1.8dvh,10px)]"
+                      className="rounded-[calc(8*var(--ui-u))] border border-[#d6c9b2] bg-[#f7f2e7]/92 p-[calc(10*var(--ui-u))]"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex min-w-0 items-center gap-1.5">
+                      <div className="flex items-center justify-between gap-[calc(8*var(--ui-u))]">
+                        <div className="flex min-w-0 items-center gap-[calc(6*var(--ui-u))]">
                           <span style={{ color: meta.accent }}>
                             {getCategoryIcon(def.category)}
                           </span>
-                          <span className="font-display truncate text-[clamp(10.5px,2.5dvh,12px)] font-extrabold text-[#352c21]">
+                          <span className="font-display truncate text-[max(11px,calc(12.5*var(--ui-u)))] font-extrabold text-[#352c21]">
                             {def.name}
                           </span>
                         </div>
-                        <span className="font-mono-num shrink-0 text-[clamp(10px,2.3dvh,11px)] font-bold text-[#5c4f3d]">
-                          R{rank}/{def.maxRank}
+                        <span className="font-mono-num shrink-0 text-[max(10px,calc(11*var(--ui-u)))] font-bold text-[#5c4f3d]">
+                          R{rank}/{effectiveMax}
                         </span>
                       </div>
 
-                      <p className="mt-0.5 text-[clamp(9.5px,2.2dvh,11px)] leading-snug text-[#685946]">
+                      <p className="mt-0.5 text-[max(10px,calc(11*var(--ui-u)))] leading-snug text-[#685946]">
                         {def.description}
                       </p>
 
-                      <div className="mt-1 text-[clamp(10px,2.3dvh,11px)] font-bold" style={{ color: meta.accent }}>
+                      <div className="mt-1 text-[max(10px,calc(11*var(--ui-u)))] font-bold" style={{ color: meta.accent }}>
                         {def.perRankSummary(rank === 0 && def.category === 'special' ? 0 : rank || 1)}
                         {!maxed && rank > 0 && (
                           <span className="ml-1.5 font-normal text-[#73644f]">
@@ -560,18 +562,18 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                         )}
                       </div>
 
-                      <div className="mt-[clamp(4px,1.2dvh,8px)] flex items-center justify-between gap-2 border-t border-[#e3d8c4] pt-[clamp(4px,1.2dvh,8px)]">
+                      <div className="mt-[calc(8*var(--ui-u))] flex items-center justify-between gap-[calc(8*var(--ui-u))] border-t border-[#e3d8c4] pt-[calc(8*var(--ui-u))]">
                         {maxed ? (
-                          <span className="text-[11px] font-bold text-emerald-700">
+                          <span className="text-[max(10px,calc(11*var(--ui-u)))] font-bold text-emerald-700">
                             Max Blessing Empowered
                           </span>
                         ) : cappedByStatue ? (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800">
-                            <PadlockLockedIcon className="h-3 w-3" />
+                          <span className="inline-flex items-center gap-1 text-[max(10px,calc(11*var(--ui-u)))] font-semibold text-amber-800">
+                            <PadlockLockedIcon className="h-[max(12px,calc(12*var(--ui-u)))] w-[max(12px,calc(12*var(--ui-u)))]" />
                             <span>Requires Statue Lv. {reqStatueLv}</span>
                           </span>
                         ) : (
-                          <div className="font-mono-num flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                          <div className="font-mono-num flex flex-wrap items-center gap-[calc(6*var(--ui-u))] text-[max(10px,calc(11*var(--ui-u)))] font-bold">
                             <span
                               className={
                                 rpg.bankedExp >= cost.exp ? 'text-[#0369a1]' : 'text-red-600'
@@ -602,14 +604,14 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                           type="button"
                           disabled={!canAfford}
                           onClick={() => handleBuyUpgrade(def.id)}
-                          className="inline-flex min-h-[clamp(30px,7.8dvh,38px)] shrink-0 items-center gap-1 rounded-md px-3 py-1 text-[clamp(10px,2.4dvh,12px)] font-bold whitespace-nowrap text-white shadow-sm transition-transform active:scale-95 disabled:cursor-not-allowed disabled:bg-[#cfc3ad] disabled:text-[#7c6d58]"
+                          className="inline-flex min-h-[var(--ui-hit-min)] shrink-0 items-center gap-[calc(4*var(--ui-u))] rounded-[calc(8*var(--ui-u))] px-[calc(12*var(--ui-u))] text-[max(10.5px,calc(12*var(--ui-u)))] font-bold whitespace-nowrap text-white shadow-sm transition-transform active:scale-95 disabled:cursor-not-allowed disabled:bg-[#cfc3ad] disabled:text-[#7c6d58]"
                           style={canAfford ? { backgroundColor: meta.accent } : undefined}
                         >
                           {maxed ? (
                             <span>Maxed</span>
                           ) : cappedByStatue ? (
                             <>
-                              <PadlockLockedIcon className="h-3.5 w-3.5" />
+                              <PadlockLockedIcon className="h-[max(13px,calc(14*var(--ui-u)))] w-[max(13px,calc(14*var(--ui-u)))]" />
                               <span>Lv. {reqStatueLv}</span>
                             </>
                           ) : (
@@ -617,7 +619,7 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                               <span>
                                 {rank === 0 && def.category === 'special' ? 'Unlock' : 'Empower'}
                               </span>
-                              <ExternalArrowIcon className="h-3.5 w-3.5" />
+                              <ExternalArrowIcon className="h-[max(13px,calc(14*var(--ui-u)))] w-[max(13px,calc(14*var(--ui-u)))]" />
                             </>
                           )}
                         </button>
@@ -630,25 +632,25 @@ export const FountainModal: React.FC<FountainModalProps> = ({
           )}
 
           {mainTab === 'runbuffs' && (
-            <div className="space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-1 border-b border-[#d4c7af] pb-2 text-xs">
+            <div className="space-y-[calc(10*var(--ui-u))]">
+              <div className="flex flex-wrap items-center justify-between gap-1 border-b border-[#d4c7af] pb-[calc(8*var(--ui-u))] text-[max(10.5px,calc(12*var(--ui-u)))]">
                 <div className="font-mono-num font-bold text-violet-700">
                   Dust {rpg.materials.aetherDust.toLocaleString()}
                 </div>
                 <div className="font-mono-num font-bold text-[#0369a1]">
                   Active {activeRunBuffs.length}/{MAX_ACTIVE_RUN_BUFFS}
                 </div>
-                <div className="text-[11px] font-semibold text-emerald-700">
+                <div className="text-[max(10px,calc(11*var(--ui-u)))] font-semibold text-emerald-700">
                   Combat Zone Only
                 </div>
               </div>
 
-              <div className="rounded-lg border border-[#cbbba0] bg-[#e5dac4]/70 px-3 py-2 text-[11px] leading-snug text-[#4c4031]">
+              <div className="rounded-[calc(8*var(--ui-u))] border border-[#cbbba0] bg-[#e5dac4]/70 px-[calc(12*var(--ui-u))] py-[calc(8*var(--ui-u))] text-[max(10px,calc(11*var(--ui-u)))] leading-snug text-[#4c4031]">
                 Imbue temporary draughts with Aether Dust before venturing out. Buffs last{' '}
                 <strong className="font-bold text-[#352c21]">1 Combat Zone wave</strong> (extendable up to 4 times with Radiant Shards) and are disabled in 1v1 PvP duels.
               </div>
 
-              <div className="space-y-[clamp(5px,1.4dvh,8px)]">
+              <div className="space-y-[calc(8*var(--ui-u))]">
                 {FOUNTAIN_RUN_BUFFS.map((def) => {
                   const meta = FOUNTAIN_CATEGORY_META[def.category];
                   const activeEntry = activeRunBuffs.find((b) => b.id === def.id);
@@ -663,43 +665,43 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                   return (
                     <div
                       key={def.id}
-                      className={`rounded-lg border p-[clamp(7px,1.8dvh,10px)] ${
+                      className={`rounded-[calc(8*var(--ui-u))] border p-[calc(10*var(--ui-u))] ${
                         activeEntry
                           ? 'border-[#0891b2] bg-[#faf6ee] shadow-sm'
                           : 'border-[#d6c9b2] bg-[#f7f2e7]/92'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex min-w-0 items-center gap-1.5">
+                      <div className="flex items-center justify-between gap-[calc(8*var(--ui-u))]">
+                        <div className="flex min-w-0 items-center gap-[calc(6*var(--ui-u))]">
                           <span style={{ color: meta.accent }}>
                             {getCategoryIcon(def.category)}
                           </span>
-                          <span className="font-display truncate text-[clamp(10.5px,2.5dvh,12px)] font-extrabold text-[#352c21]">
+                          <span className="font-display truncate text-[max(11px,calc(12.5*var(--ui-u)))] font-extrabold text-[#352c21]">
                             {def.name}
                           </span>
                         </div>
                         {activeEntry ? (
-                          <span className="font-mono-num shrink-0 text-[10.5px] font-bold text-[#0891b2]">
+                          <span className="font-mono-num shrink-0 text-[max(10px,calc(10.5*var(--ui-u)))] font-bold text-[#0891b2]">
                             Active · {activeEntry.wavesRemaining}w left
                           </span>
                         ) : (
-                          <span className="font-mono-num shrink-0 text-[10.5px] font-semibold text-[#5c4f3d]">
+                          <span className="font-mono-num shrink-0 text-[max(10px,calc(10.5*var(--ui-u)))] font-semibold text-[#5c4f3d]">
                             {def.durationWaves} Wave
                           </span>
                         )}
                       </div>
 
-                      <p className="mt-0.5 text-[clamp(9.5px,2.2dvh,11px)] leading-snug text-[#685946]">
+                      <p className="mt-0.5 text-[max(10px,calc(11*var(--ui-u)))] leading-snug text-[#685946]">
                         {def.description}
                       </p>
 
-                      <div className="mt-1 text-[clamp(10px,2.3dvh,11px)] font-bold" style={{ color: meta.accent }}>
+                      <div className="mt-1 text-[max(10px,calc(11*var(--ui-u)))] font-bold" style={{ color: meta.accent }}>
                         {def.effectSummary}
                       </div>
 
-                      <div className="mt-[clamp(4px,1.2dvh,8px)] flex items-center justify-between gap-2 border-t border-[#e3d8c4] pt-[clamp(4px,1.2dvh,8px)]">
+                      <div className="mt-[calc(8*var(--ui-u))] flex items-center justify-between gap-[calc(8*var(--ui-u))] border-t border-[#e3d8c4] pt-[calc(8*var(--ui-u))]">
                         <span
-                          className={`font-mono-num text-[11px] font-bold ${
+                          className={`font-mono-num text-[max(10px,calc(11*var(--ui-u)))] font-bold ${
                             activeEntry
                               ? rpg.radiantShards >= 2 && extendsUsed < maxExtends
                                 ? 'text-amber-700'
@@ -721,7 +723,7 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                             type="button"
                             disabled={activeEntry ? !canExtend : !canBuy}
                             onClick={() => (activeEntry ? handleExtendRunBuff(def.id) : handleBuyRunBuff(def.id))}
-                            className="inline-flex min-h-[clamp(28px,7.2dvh,34px)] shrink-0 items-center gap-1 rounded-md px-3 py-1 text-[clamp(10px,2.4dvh,12px)] font-bold whitespace-nowrap text-white shadow-sm transition-transform active:scale-95 disabled:cursor-not-allowed disabled:bg-[#cfc3ad] disabled:text-[#7c6d58]"
+                            className="inline-flex min-h-[var(--ui-hit-min)] shrink-0 items-center gap-1 rounded-[calc(8*var(--ui-u))] px-[calc(12*var(--ui-u))] text-[max(10.5px,calc(12*var(--ui-u)))] font-bold whitespace-nowrap text-white shadow-sm transition-transform active:scale-95 disabled:cursor-not-allowed disabled:bg-[#cfc3ad] disabled:text-[#7c6d58]"
                             style={
                               (activeEntry ? canExtend : canBuy)
                                 ? { backgroundColor: activeEntry ? '#0891b2' : meta.accent }
@@ -762,25 +764,25 @@ export const FountainModal: React.FC<FountainModalProps> = ({
         </div>
 
         {/* Pinned Compact Bottom Offering & Action Bar */}
-        <footer className="shrink-0 border-t border-[#cbbba0] bg-[#dfd3bc]/95 px-[clamp(10px,2.5%,16px)] py-[clamp(6px,1.6dvh,10px)]">
+        <footer className="shrink-0 border-t border-[#cbbba0] bg-[#dfd3bc]/95 px-3.5 py-2">
           {mainTab === 'offerings' ? (
             <>
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-[#cbbba0] bg-[#f5efe2]/90 px-[clamp(8px,2%,10px)] py-[clamp(4px,1.1dvh,6px)]">
-                <div className="flex items-center gap-2">
-                  <div className="flex h-[clamp(26px,7dvh,36px)] w-[clamp(26px,7dvh,36px)] shrink-0 items-center justify-center rounded-md border border-[#cbbba0] bg-[#e5dac4]">
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-[#cbbba0] bg-[#f5efe2]/90 px-2.5 py-1.5">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex aspect-square h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[#cbbba0] bg-[#e5dac4]">
                     <ItemArtwork
                       kind="shard"
                       itemId="apo"
                       alt="Apo Shard"
-                      sizeClass="h-[clamp(18px,5dvh,26px)] w-[clamp(18px,5dvh,26px)]"
+                      sizeClass="h-6 w-6"
                       accentColor="#0891b2"
                     />
                   </div>
-                  <div className="font-mono-num text-[clamp(11px,2.8dvh,14px)] leading-tight font-extrabold text-[#352c21]">
+                  <div className="font-mono-num text-[13px] leading-tight font-extrabold text-[#352c21] whitespace-nowrap">
                     Owned × {rpg.apoShards}
                   </div>
                 </div>
-                <div className="text-right text-[clamp(9.5px,2.3dvh,11px)] font-semibold text-[#5a4d3c]">
+                <div className="shrink-0 text-right text-[10.5px] font-semibold text-[#5a4d3c] whitespace-nowrap">
                   {isMaxLevel ? (
                     <span className="text-emerald-700">Sanctuary Maxed</span>
                   ) : (
@@ -791,12 +793,12 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                 </div>
               </div>
 
-              <div className="mt-[clamp(6px,1.5dvh,10px)] grid grid-cols-3 gap-[1.5%]">
+              <div className="mt-2 grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   disabled={!canOffer}
                   onClick={() => handleOfferShards(1)}
-                  className="min-h-[clamp(34px,8.8dvh,44px)] rounded-full border border-[#0e7490] bg-[#0891b2] px-2 text-[clamp(10.5px,2.5dvh,12px)] font-bold whitespace-nowrap text-white shadow-sm transition-transform hover:bg-[#0e7490] active:scale-95 disabled:cursor-not-allowed disabled:border-[#c2b59b] disabled:bg-[#d5cab4] disabled:text-[#847660]"
+                  className="ui-hit-floor min-h-[40px] rounded-full border border-[#0e7490] bg-[#0891b2] px-2 text-[12px] font-bold whitespace-nowrap text-white shadow-sm transition-transform hover:bg-[#0e7490] active:scale-95 disabled:cursor-not-allowed disabled:border-[#c2b59b] disabled:bg-[#d5cab4] disabled:text-[#847660]"
                 >
                   Offer
                 </button>
@@ -804,22 +806,22 @@ export const FountainModal: React.FC<FountainModalProps> = ({
                   type="button"
                   disabled={!canOffer}
                   onClick={() => handleOfferShards('all')}
-                  className="min-h-[clamp(34px,8.8dvh,44px)] rounded-full border border-[#b49d76] bg-[#faf6ee] px-2 text-[clamp(10.5px,2.5dvh,12px)] font-bold whitespace-nowrap text-[#3a3126] shadow-sm transition-transform hover:bg-white active:scale-95 disabled:cursor-not-allowed disabled:border-[#c2b59b] disabled:bg-[#d5cab4] disabled:text-[#847660]"
+                  className="ui-hit-floor min-h-[40px] rounded-full border border-[#b49d76] bg-[#faf6ee] px-2 text-[12px] font-bold whitespace-nowrap text-[#3a3126] shadow-sm transition-transform hover:bg-white active:scale-95 disabled:cursor-not-allowed disabled:border-[#c2b59b] disabled:bg-[#d5cab4] disabled:text-[#847660]"
                 >
                   Offer All
                 </button>
                 <button
                   type="button"
                   onClick={onClose}
-                  className="min-h-[clamp(34px,8.8dvh,44px)] rounded-full border border-[#b49d76] bg-[#faf6ee] px-2 text-[clamp(10.5px,2.5dvh,12px)] font-bold whitespace-nowrap text-[#3a3126] shadow-sm transition-transform hover:bg-white active:scale-95"
+                  className="ui-hit-floor min-h-[40px] rounded-full border border-[#b49d76] bg-[#faf6ee] px-2 text-[12px] font-bold whitespace-nowrap text-[#3a3126] shadow-sm transition-transform hover:bg-white active:scale-95"
                 >
                   Leave
                 </button>
               </div>
             </>
           ) : (
-            <div className="flex items-center justify-between gap-2">
-              <div className="font-mono-num text-[clamp(10px,2.4dvh,11.5px)] font-semibold text-[#5c4f3d]">
+            <div className="flex items-center justify-between gap-[calc(8*var(--ui-u))]">
+              <div className="font-mono-num text-[max(10px,calc(11.5*var(--ui-u)))] font-semibold text-[#5c4f3d]">
                 <span>EXP {rpg.bankedExp.toLocaleString()}</span>
                 <span className="mx-1.5 text-[#a89a81]" aria-hidden="true">
                   ·
@@ -833,7 +835,7 @@ export const FountainModal: React.FC<FountainModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[clamp(32px,8.5dvh,42px)] rounded-full border border-[#b49d76] bg-[#faf6ee] px-4 text-[clamp(10.5px,2.5dvh,12px)] font-bold whitespace-nowrap text-[#3a3126] shadow-sm transition-transform hover:bg-white active:scale-95"
+                className="min-h-[var(--ui-hit-min)] rounded-full border border-[#b49d76] bg-[#faf6ee] px-[calc(16*var(--ui-u))] text-[max(10.5px,calc(12*var(--ui-u)))] font-bold whitespace-nowrap text-[#3a3126] shadow-sm transition-transform hover:bg-white active:scale-95"
               >
                 Leave
               </button>

@@ -54,7 +54,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
       role="status"
       aria-live="polite"
       aria-busy={!snapshot.isComplete}
-      className={`fixed inset-0 z-[60] flex flex-col items-center justify-center overflow-hidden bg-[#0c0a09] px-5 py-4 text-stone-100 select-none ${
+      className={`fixed inset-0 z-[60] flex flex-col items-center justify-center overflow-hidden bg-[#0c0a09] px-[calc(20*var(--ui-u))] py-[calc(16*var(--ui-u))] text-stone-100 select-none ${
         reducedMotion ? '' : 'transition-opacity duration-200 ease-out'
       } ${fadingOut ? 'pointer-events-none opacity-0' : 'opacity-100'}`}
       style={{
@@ -62,12 +62,12 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
           'radial-gradient(ellipse 74% 58% at 50% 42%, rgba(240, 180, 41, 0.12) 0%, rgba(14, 116, 144, 0.12) 48%, #0c0a09 100%)',
       }}
     >
-      <div className="flex w-full max-w-[540px] flex-col items-center">
+      <div className="flex w-[clamp(320px,64vw,540px)] max-w-[92vw] flex-col items-center">
         {/* Sanctuary Diamond Crest */}
         <svg
           aria-hidden="true"
           viewBox="0 0 64 64"
-          className="h-[clamp(38px,7.5dvh,56px)] w-[clamp(38px,7.5dvh,56px)] text-amber-300 drop-shadow-[0_0_18px_rgba(251,191,36,0.28)]"
+          className="aspect-square h-[max(40px,calc(54*var(--ui-u)))] w-[max(40px,calc(54*var(--ui-u)))] text-amber-300 drop-shadow-[0_0_18px_rgba(251,191,36,0.28)]"
           fill="none"
         >
           <path
@@ -92,17 +92,17 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
         </svg>
 
         {/* Title */}
-        <h1 className="mt-[clamp(8px,1.8dvh,16px)] text-center font-display text-[clamp(1.35rem,4.5dvh,2.2rem)] font-extrabold tracking-[0.14em] text-stone-100 uppercase">
+        <h1 className="mt-[calc(12*var(--ui-u))] text-center font-display text-[max(1.25rem,calc(32*var(--ui-u)))] font-extrabold tracking-[0.14em] text-stone-100 uppercase">
           Apo//kalypse
         </h1>
 
         {/* Primary Accurate Progress Readout */}
-        <div className="mt-[clamp(18px,4dvh,34px)] w-full">
-          <div className="flex items-baseline justify-between gap-4">
-            <span className="truncate text-[clamp(12px,2dvh,14px)] font-semibold text-stone-100">
+        <div className="mt-[calc(26*var(--ui-u))] w-full">
+          <div className="flex items-baseline justify-between gap-[calc(16*var(--ui-u))]">
+            <span className="truncate text-[max(12px,calc(14*var(--ui-u)))] font-semibold text-stone-100">
               {snapshot.activeLabel}
             </span>
-            <span className="font-mono-num shrink-0 text-[clamp(18px,3.2dvh,26px)] font-bold tracking-tight text-amber-300">
+            <span className="font-mono-num shrink-0 text-[max(18px,calc(24*var(--ui-u)))] font-bold tracking-tight text-amber-300">
               {snapshot.percent}%
             </span>
           </div>
@@ -113,7 +113,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
             aria-valuenow={snapshot.percent}
             aria-valuemin={0}
             aria-valuemax={100}
-            className="mt-2 h-1.5 w-full overflow-hidden rounded-sm bg-stone-800/90 shadow-inner"
+            className="mt-[calc(8*var(--ui-u))] h-[max(5px,calc(6*var(--ui-u)))] w-full overflow-hidden rounded-sm bg-stone-800/90 shadow-inner"
           >
             <div
               className={`h-full w-full origin-left ${
@@ -128,7 +128,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
             />
           </div>
 
-          <div className="mt-2 flex items-center justify-between gap-3 text-[clamp(10.5px,1.7dvh,12px)] text-stone-400">
+          <div className="mt-[calc(8*var(--ui-u))] flex items-center justify-between gap-[calc(12*var(--ui-u))] text-[max(10.5px,calc(12*var(--ui-u)))] text-stone-400">
             <span className="truncate">{snapshot.activeDetail}</span>
             <span className="font-mono-num shrink-0 text-stone-300">
               {snapshot.completedCount} / {snapshot.totalCount} stages
@@ -137,19 +137,19 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
         </div>
 
         {/* Real Subsystem Stage Ledger */}
-        <div className="mt-[clamp(14px,3dvh,24px)] grid w-full grid-cols-2 gap-x-4 gap-y-[clamp(6px,1.3dvh,10px)] border-t border-stone-800/80 pt-[clamp(12px,2.4dvh,18px)] text-[clamp(10px,1.55dvh,11.5px)] sm:grid-cols-3">
+        <div className="mt-[calc(20*var(--ui-u))] grid w-full grid-cols-2 gap-x-[calc(16*var(--ui-u))] gap-y-[calc(8*var(--ui-u))] border-t border-stone-800/80 pt-[calc(16*var(--ui-u))] text-[max(10px,calc(11.5*var(--ui-u)))] sm:grid-cols-3">
           {snapshot.steps.map((step) => {
             const isDone = step.fraction >= 1;
             const isActive = !isDone && step.status === 'active';
             return (
               <div
                 key={step.id}
-                className="flex min-w-0 items-center justify-between gap-1.5"
+                className="flex min-w-0 items-center justify-between gap-[calc(6*var(--ui-u))]"
               >
-                <div className="flex min-w-0 items-center gap-1.5">
+                <div className="flex min-w-0 items-center gap-[calc(6*var(--ui-u))]">
                   <span
                     aria-hidden="true"
-                    className={`h-1.5 w-1.5 shrink-0 rotate-45 ${
+                    className={`aspect-square h-[max(5px,calc(6*var(--ui-u)))] w-[max(5px,calc(6*var(--ui-u)))] shrink-0 rotate-45 ${
                       isDone
                         ? 'bg-sky-400'
                         : isActive
@@ -170,7 +170,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
                   </span>
                 </div>
                 <span
-                  className={`font-mono-num shrink-0 text-[clamp(9px,1.4dvh,10.5px)] ${
+                  className={`font-mono-num shrink-0 text-[max(9.5px,calc(10.5*var(--ui-u)))] ${
                     isDone
                       ? 'text-sky-300/90'
                       : isActive
@@ -190,7 +190,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
         </div>
 
         {safeMode && (
-          <p className="mt-[clamp(10px,2dvh,16px)] text-center text-[11px] font-medium text-amber-300/90">
+          <p className="mt-[calc(14*var(--ui-u))] text-center text-[max(10.5px,calc(11.5*var(--ui-u)))] font-medium text-amber-300/90">
             Initializing with Low-Power WebGL profile
           </p>
         )}

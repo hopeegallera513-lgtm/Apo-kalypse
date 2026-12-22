@@ -45,8 +45,11 @@ service cloud.firestore {
           'ownerId', 'displayName', 'bankedExp', 'apoShards', 'radiantShards',
           'highestWave', 'currentWave', 'bestScore', 'charLevel', 'totalKills',
           'masteryXp', 'masteryRank', 'bountiesCompleted',
-          'fountainRanks', 'materials', 'equippedWeapon', 'equippedArtifacts',
-          'unlockedRunes', 'unlockedSkills', 'equippedRunes',
+          'fountainRanks', 'fountainStatueLevel', 'fountainOfferingProgress',
+          'materials', 'equippedWeapon', 'equippedArtifacts',
+          'unlockedRunes', 'runeRanks', 'unlockedSkills', 'equippedRunes',
+          'activeRunBuffs', 'talentLevels', 'elementalStones', 'equippedStones',
+          'defeatedBosses',
           'selectedServantClass', 'selectedElement',
           'weapons', 'artifacts', 'dailyQuestDate',
           'dailyQuests', 'catchUpCharges', 'achievements', 'shakeStrength',
@@ -69,16 +72,24 @@ service cloud.firestore {
         && (!('charLevel' in data) || (data.charLevel is number && data.charLevel >= 1 && data.charLevel <= 50))
         && (!('totalKills' in data) || (data.totalKills is number && data.totalKills >= 0 && data.totalKills <= 1000000000))
         && data.masteryXp is number && data.masteryXp >= 0 && data.masteryXp <= 1000000
-        && data.masteryRank is number && data.masteryRank >= 1 && data.masteryRank <= 50
+        && data.masteryRank is number && data.masteryRank >= 1 && data.masteryRank <= 100
         && data.bountiesCompleted is number && data.bountiesCompleted >= 0 && data.bountiesCompleted <= 1000000
         && data.fountainRanks is map
+        && (!('fountainStatueLevel' in data) || (data.fountainStatueLevel is number && data.fountainStatueLevel >= 1 && data.fountainStatueLevel <= 60))
+        && (!('fountainOfferingProgress' in data) || (data.fountainOfferingProgress is number && data.fountainOfferingProgress >= 0 && data.fountainOfferingProgress <= 100000))
         && data.materials is map
         && (!('equippedWeapon' in data) || (data.equippedWeapon is string && data.equippedWeapon.size() <= 64))
         && data.equippedArtifacts is map
         && data.unlockedRunes is list && data.unlockedRunes.size() <= 42
         && (data.unlockedRunes.size() == 0 || data.unlockedRunes[0] is string)
+        && (!('runeRanks' in data) || (data.runeRanks is map && data.runeRanks.size() <= 64))
         && (!('unlockedSkills' in data) || (data.unlockedSkills is list && data.unlockedSkills.size() <= 24 && (data.unlockedSkills.size() == 0 || data.unlockedSkills[0] is string)))
         && data.equippedRunes is map
+        && (!('activeRunBuffs' in data) || (data.activeRunBuffs is list && data.activeRunBuffs.size() <= 8 && (data.activeRunBuffs.size() == 0 || data.activeRunBuffs[0] is map)))
+        && (!('talentLevels' in data) || (data.talentLevels is map && data.talentLevels.size() <= 12))
+        && (!('elementalStones' in data) || (data.elementalStones is map && data.elementalStones.size() <= 16))
+        && (!('equippedStones' in data) || (data.equippedStones is map && data.equippedStones.size() <= 12))
+        && (!('defeatedBosses' in data) || (data.defeatedBosses is map && data.defeatedBosses.size() <= 100))
         && (!('selectedServantClass' in data) || (data.selectedServantClass is string && data.selectedServantClass.size() >= 1 && data.selectedServantClass.size() <= 24))
         && (!('selectedElement' in data) || (data.selectedElement is string && data.selectedElement.size() >= 1 && data.selectedElement.size() <= 24))
         && data.weapons is list && data.weapons.size() <= 32
@@ -141,7 +152,7 @@ service cloud.firestore {
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
         && data.servantClass is string && data.servantClass.size() >= 1 && data.servantClass.size() <= 24
         && data.element is string && data.element.size() >= 1 && data.element.size() <= 24
-        && data.masteryRank is number && data.masteryRank >= 1 && data.masteryRank <= 50
+        && data.masteryRank is number && data.masteryRank >= 1 && data.masteryRank <= 100
         && data.pvpRating is number && data.pvpRating >= 0 && data.pvpRating <= 10000
         && data.pvpWins is number && data.pvpWins >= 0 && data.pvpWins <= 100000
         && data.pvpLosses is number && data.pvpLosses >= 0 && data.pvpLosses <= 100000
@@ -197,8 +208,11 @@ service cloud.firestore {
           'displayName', 'bankedExp', 'apoShards', 'radiantShards',
           'highestWave', 'currentWave', 'bestScore', 'charLevel', 'totalKills',
           'masteryXp', 'masteryRank', 'bountiesCompleted',
-          'fountainRanks', 'materials', 'equippedWeapon', 'equippedArtifacts',
-          'unlockedRunes', 'unlockedSkills', 'equippedRunes',
+          'fountainRanks', 'fountainStatueLevel', 'fountainOfferingProgress',
+          'materials', 'equippedWeapon', 'equippedArtifacts',
+          'unlockedRunes', 'runeRanks', 'unlockedSkills', 'equippedRunes',
+          'activeRunBuffs', 'talentLevels', 'elementalStones', 'equippedStones',
+          'defeatedBosses',
           'selectedServantClass', 'selectedElement',
           'weapons', 'artifacts', 'dailyQuestDate',
           'dailyQuests', 'catchUpCharges', 'achievements', 'shakeStrength',

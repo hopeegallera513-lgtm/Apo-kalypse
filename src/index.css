@@ -6,6 +6,17 @@
     --sab: env(safe-area-inset-bottom, 0px);
     --sal: env(safe-area-inset-left, 0px);
     --sar: env(safe-area-inset-right, 0px);
+    --ui-scale: 1;
+    --ui-u: 1px;
+    --tc-scale: 1.18;
+    --tc-u: 1.18px;
+    --ui-hit-min: max(44px, calc(44 * var(--ui-u)));
+    --ui-radius-sm: calc(8 * var(--ui-u));
+    --ui-radius-md: calc(12 * var(--ui-u));
+    --ui-radius-lg: calc(16 * var(--ui-u));
+    --ui-gap-xs: calc(6 * var(--ui-u));
+    --ui-gap-sm: calc(10 * var(--ui-u));
+    --ui-gap-md: calc(14 * var(--ui-u));
   }
 
   html,
@@ -31,17 +42,41 @@
 }
 
 .hud-safe-inset {
-  padding-top: max(1.4dvh, env(safe-area-inset-top, 0px));
-  padding-bottom: max(1.4dvh, env(safe-area-inset-bottom, 0px));
-  padding-left: max(1.2vw, env(safe-area-inset-left, 0px));
-  padding-right: max(1.2vw, env(safe-area-inset-right, 0px));
+  padding-top: max(calc(12 * var(--ui-u)), env(safe-area-inset-top, 0px));
+  padding-bottom: max(calc(12 * var(--ui-u)), env(safe-area-inset-bottom, 0px));
+  padding-left: max(calc(14 * var(--ui-u)), env(safe-area-inset-left, 0px));
+  padding-right: max(calc(14 * var(--ui-u)), env(safe-area-inset-right, 0px));
 }
 
 .modal-safe-inset {
-  padding-top: max(2dvh, env(safe-area-inset-top, 0px));
-  padding-bottom: max(2dvh, env(safe-area-inset-bottom, 0px));
-  padding-left: max(1.5vw, env(safe-area-inset-left, 0px));
-  padding-right: max(1.5vw, env(safe-area-inset-right, 0px));
+  padding-top: max(calc(16 * var(--ui-u)), env(safe-area-inset-top, 0px));
+  padding-bottom: max(calc(16 * var(--ui-u)), env(safe-area-inset-bottom, 0px));
+  padding-left: max(calc(16 * var(--ui-u)), env(safe-area-inset-left, 0px));
+  padding-right: max(calc(16 * var(--ui-u)), env(safe-area-inset-right, 0px));
+}
+
+/* Centered minimum 44x44px accessible hit target without visually bloating dense UI */
+.ui-hit-floor {
+  position: relative;
+}
+
+.ui-hit-floor::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 100%;
+  height: 100%;
+  min-width: var(--ui-hit-min);
+  min-height: var(--ui-hit-min);
+  transform: translate(-50%, -50%);
+}
+
+/* Locked square button base enforcing >= 44px touch target floor */
+.ui-square-btn {
+  min-width: var(--ui-hit-min);
+  min-height: var(--ui-hit-min);
+  aspect-ratio: 1 / 1;
 }
 
 /* Hide desktop keycap shortcut badges on touch / coarse-pointer devices */

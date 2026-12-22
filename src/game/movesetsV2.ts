@@ -329,9 +329,9 @@ export const MOVESETS_V2: Record<CharacterClassId, ClassMovesetV2> = {
     totalChainMvPercent: 273,
     baseMvPerSec: 197.8,
     lightChain: [
-      { id: 'caster_l1', clip: 'Caster_StaffPulse', mvPercent: 107, pdfAtkPercent: 96, windupMs: 95, activeMs: 115, totalMs: 350, recoveryMs: 140, cancelWindowStartMs: 210, poise: 18, energyGain: 4, notes: 'magic_orb ×1 (15 m/s, life 2.0s, homing 15-18), Prime' },
-      { id: 'caster_l2', clip: 'caster_12', mvPercent: 82, pdfAtkPercent: 74, windupMs: 105, activeMs: 135, totalMs: 410, recoveryMs: 170, cancelWindowStartMs: 240, poise: 18, energyGain: 5, notes: 'magic_orb ×3 (15 m/s, distributed/lock), Recoil -0.45m, Prime' },
-      { id: 'caster_l3', clip: 'Caster_PillarDetonate', mvPercent: 84, pdfAtkPercent: 76, windupMs: 115, activeMs: 200, totalMs: 620, recoveryMs: 305, cancelWindowStartMs: 315, poise: 46, energyGain: 8, notes: 'Hop 0.25m, 360° Detonate, 4× nova orbs + 3× crystalSpire (1.4x fin)' },
+      { id: 'caster_l1', clip: 'Caster_StaffPulse', mvPercent: 107, pdfAtkPercent: 96, windupMs: 95, activeMs: 115, totalMs: 350, recoveryMs: 140, cancelWindowStartMs: 210, poise: 18, energyGain: 4, notes: 'magic_orb ×1 homing missile (8.5→28 m/s, arcing dive, zero stamina), Prime' },
+      { id: 'caster_l2', clip: 'caster_12', mvPercent: 82, pdfAtkPercent: 74, windupMs: 105, activeMs: 135, totalMs: 410, recoveryMs: 170, cancelWindowStartMs: 240, poise: 18, energyGain: 5, notes: 'magic_orb ×3 homing missiles (distributed/lock, zero stamina), Recoil -0.45m, Prime' },
+      { id: 'caster_l3', clip: 'Caster_PillarDetonate', mvPercent: 84, pdfAtkPercent: 76, windupMs: 115, activeMs: 200, totalMs: 620, recoveryMs: 305, cancelWindowStartMs: 315, poise: 46, energyGain: 8, notes: 'Hop 0.25m, 360° Detonate, 4× homing nova missiles + 3× crystalSpire (zero stamina, 1.4x fin)' },
     ],
     chargedAttack: {
       mode: 'single',
@@ -352,7 +352,7 @@ export const MOVESETS_V2: Record<CharacterClassId, ClassMovesetV2> = {
       cooldownSec: 18.0,
       energyGain: 0,
       energyCost: 100,
-      notes: '6× Grand Spires (40ms stagger, 880ms rune) + 56 imploding particles',
+      notes: 'Staggered individual lightning bolts striking every enemy inside the AoE (45ms cadence)',
     },
     execCounter: { mvPercent: 160, energyGain: 12, minAtkPercent: 185, maxAtkPercent: 210 },
     passiveName: 'Prismatic Lock',

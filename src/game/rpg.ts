@@ -20,6 +20,7 @@ import {
   RUN_BUFF_DURATION_WAVES,
   RunBuffId,
   computeFountainBonuses,
+  getCapMultiplier,
   getTotalFountainRanks,
   offerFountainShards,
 } from './fountain';
@@ -440,10 +441,12 @@ export const DAILY_CHEST2_KEY = '__dq_chest2';
 export const DAILY_CHEST4_KEY = '__dq_chest4';
 
 export const MASTERY_MAX_RANK = 50;
+export const getMaxMasteryRank = (statueLevel?: number) => MASTERY_MAX_RANK * getCapMultiplier(statueLevel);
 export const masteryXpForNext = (rank: number) => 80 + (rank - 1) * 35;
 
-export function getMasteryBonuses(rank: number): { atkPct: number; hpPct: number; expPct: number } {
-  const r = Math.max(0, Math.min(MASTERY_MAX_RANK, rank - 1));
+export function getMasteryBonuses(rank: number, statueLevel?: number): { atkPct: number; hpPct: number; expPct: number } {
+  const maxRank = getMaxMasteryRank(statueLevel);
+  const r = Math.max(0, Math.min(maxRank, rank - 1));
   return {
     atkPct: r * 0.015,
     hpPct: r * 0.015,
@@ -540,7 +543,6 @@ export interface RpgState {
   catchUpCharges: number;
   achievements: Record<string, { progress: number; claimed: boolean }>;
   unlockedSkills?: string[];
-  gold: number;
   talentLevels: Record<TalentSlot, number>;
   elementalStones: Record<ElementType, number>;
   equippedStones: Record<TalentSlot, ElementType | null>;
@@ -550,6 +552,10 @@ export interface RpgState {
 export const MAX_CHAR_LEVEL = 20;
 export const MAX_WEAPON_LEVEL = 20;
 export const MAX_ARTIFACT_LEVEL = 12;
+export const MAX_WEAPON_AWAKEN_RANK = 5;
+export const getMaxCharLevel = (statueLevel?: number) => MAX_CHAR_LEVEL * getCapMultiplier(statueLevel);
+export const getMaxWeaponAwakenRank = (statueLevel?: number) => MAX_WEAPON_AWAKEN_RANK * getCapMultiplier(statueLevel);
+export const getMaxTalentLevel = (statueLevel?: number) => MAX_TALENT_LEVEL * getCapMultiplier(statueLevel);
 
 const W = (id: string, name: string, rarity: number, baseAtk: number, atkGrowth: number, sub: StatEntry, desc: string): Weapon =>
   ({ kind: 'weapon', id, name, rarity, level: 1, awakeningRank: 1, baseAtk, atkGrowth, sub, desc });
@@ -604,7 +610,6 @@ export function createInitialRpg(): RpgState {
     runeRanks: { rune_sk_haste: 1, rune_ch_heavy: 1, rune_bu_nova: 1 },
     unlockedSkills: [],
     equippedRunes: { skill: null, charge: null, burst: null },
-    gold: 200,
     talentLevels: createEmptyTalentLevels(),
     elementalStones: createEmptyElementalStones(),
     equippedStones: createEmptyEquippedStones(),
@@ -662,7 +667,8 @@ export const itemLevelExpCost = (i: Item) =>
   i.kind === 'weapon'
     ? Math.round(35 * Math.pow(1.16, Math.max(0, i.level - 1)))
     : Math.round(25 * Math.pow(1.18, Math.max(0, i.level)));
-export const itemMaxLevel = (i: Item) => (i.kind === 'weapon' ? MAX_WEAPON_LEVEL : MAX_ARTIFACT_LEVEL);
+export const itemMaxLevel = (i: Item, statueLevel?: number) =>
+  (i.kind === 'weapon' ? MAX_WEAPON_LEVEL : MAX_ARTIFACT_LEVEL) * getCapMultiplier(statueLevel);
 
 export function fmtStat(stat: StatKey, v: number): string {
   const pct = stat !== 'hp' && stat !== 'atk' && stat !== 'def';
@@ -794,20 +800,26 @@ export function unlockSkillNode(rpg: RpgState, skillId: string): RpgState | null
 
 export interface PvERunBuffMods {
   skillBurstDmgMult: number;
+  normalChargeDmgMult: number;
   hpPctBonus: number;
   defPctBonus: number;
   erBonus: number;
   moveSpeedBonus: number;
+  attackSpeedBonus: number;
+  staminaCostMult: number;
   expMult: number;
   dustDropMult: number;
 }
 
 const NEUTRAL_RUN_BUFF_MODS: PvERunBuffMods = {
   skillBurstDmgMult: 1,
+  normalChargeDmgMult: 1,
   hpPctBonus: 0,
   defPctBonus: 0,
   erBonus: 0,
   moveSpeedBonus: 0,
+  attackSpeedBonus: 0,
+  staminaCostMult: 1,
   expMult: 1,
   dustDropMult: 1,
 };
@@ -822,10 +834,13 @@ export function getActivePvERunBuffMods(rpg: RpgState, activeZone: PlayZone): Pv
   if (active.length === 0) return NEUTRAL_RUN_BUFF_MODS;
 
   let skillBurstDmgMult = 1;
+  let normalChargeDmgMult = 1;
   let hpPctBonus = 0;
   let defPctBonus = 0;
   let erBonus = 0;
   let moveSpeedBonus = 0;
+  let attackSpeedBonus = 0;
+  let staminaCostMult = 1;
   let expMult = 1;
   let dustDropMult = 1;
 
@@ -835,6 +850,9 @@ export function getActivePvERunBuffMods(rpg: RpgState, activeZone: PlayZone): Pv
       case 'ember_surge':
         skillBurstDmgMult += 0.12;
         break;
+      case 'vanguard_edge':
+        normalChargeDmgMult += 0.18;
+        break;
       case 'aegis_ward':
         hpPctBonus += 0.15;
         defPctBonus += 0.1;
@@ -842,6 +860,10 @@ export function getActivePvERunBuffMods(rpg: RpgState, activeZone: PlayZone): Pv
       case 'zephyr_cadence':
         erBonus += 0.1;
         moveSpeedBonus += 0.08;
+        break;
+      case 'quicksilver_tonic':
+        staminaCostMult *= 0.75;
+        attackSpeedBonus += 0.15;
         break;
       case 'fortunes_dew':
         expMult += 0.25;
@@ -852,10 +874,13 @@ export function getActivePvERunBuffMods(rpg: RpgState, activeZone: PlayZone): Pv
 
   return {
     skillBurstDmgMult,
+    normalChargeDmgMult,
     hpPctBonus,
     defPctBonus,
     erBonus,
     moveSpeedBonus,
+    attackSpeedBonus,
+    staminaCostMult,
     expMult,
     dustDropMult,
   };
@@ -865,7 +890,7 @@ export function computeStats(rpg: RpgState, loadout: Loadout, activeZone: PlayZo
   const mods = combineMods(loadout);
   const cls = CLASSES[loadout.servantClass];
   const fountain = computeFountainBonuses(rpg.fountainRanks, rpg.fountainStatueLevel);
-  const mastery = getMasteryBonuses(rpg.masteryRank);
+  const mastery = getMasteryBonuses(rpg.masteryRank, rpg.fountainStatueLevel);
   const unlockedSkills = new Set(rpg.unlockedSkills ?? []);
   const runBuffs = getActivePvERunBuffMods(rpg, activeZone);
 
@@ -914,7 +939,7 @@ export function computeStats(rpg: RpgState, loadout: Loadout, activeZone: PlayZo
     er: 1 + add.er + runBuffs.erBonus,
     elemDmg: add.elemDmg,
     moveSpeedMult: fountain.moveSpeedMult + skillMoveSpeedBonus + runBuffs.moveSpeedBonus,
-    attackSpeedMult: fountain.attackSpeedMult + skillAttackSpeedBonus,
+    attackSpeedMult: Math.max(0.45, (fountain.attackSpeedMult + skillAttackSpeedBonus) / (1 + runBuffs.attackSpeedBonus)),
     damageTakenMult: fountain.damageTakenMult,
     maxStamina: 100 + fountain.maxStaminaBonus,
     staminaRegenMult: fountain.staminaRegenMult,
@@ -926,14 +951,14 @@ export function computeStats(rpg: RpgState, loadout: Loadout, activeZone: PlayZo
 // ---- Pure state transitions ----
 export function levelUpCharacter(rpg: RpgState): RpgState | null {
   const cost = charLevelCost(rpg.charLevel);
-  if (rpg.charLevel >= MAX_CHAR_LEVEL || rpg.materials.book < cost) return null;
+  if (rpg.charLevel >= getMaxCharLevel(rpg.fountainStatueLevel) || rpg.materials.book < cost) return null;
   return { ...rpg, charLevel: rpg.charLevel + 1, materials: { ...rpg.materials, book: rpg.materials.book - cost }, updatedAtMs: Date.now() };
 }
 
 export function levelUpItem(rpg: RpgState, id: string, activeZone: PlayZone = 'park_lobby'): RpgState | null {
   if (activeZone !== 'park_lobby') return null;
   const item = [...rpg.weapons, ...rpg.artifacts].find((i) => i.id === id);
-  if (!item || item.level >= itemMaxLevel(item)) return null;
+  if (!item || item.level >= itemMaxLevel(item, rpg.fountainStatueLevel)) return null;
   const oreCost = itemLevelCost(item);
   const expCost = itemLevelExpCost(item);
   if (rpg.materials.ore < oreCost || rpg.bankedExp < expCost) return null;
@@ -1088,7 +1113,7 @@ export function awakenWeapon(rpg: RpgState, weaponId: string, activeZone: PlayZo
   const w = rpg.weapons.find((x) => x.id === weaponId);
   if (!w) return null;
   const rank = w.awakeningRank ?? 1;
-  if (rank >= 5) return null;
+  if (rank >= getMaxWeaponAwakenRank(rpg.fountainStatueLevel)) return null;
   const shardCost = rank;
   const oreCost = rank * 4;
   if (rpg.materials.awakeningShard < shardCost || rpg.materials.ore < oreCost) return null;
@@ -1113,25 +1138,32 @@ export function awakenWeapon(rpg: RpgState, weaponId: string, activeZone: PlayZo
 
 // ---- Skill Runes, Empowerment Ranks & Build Presets ----
 export const MAX_RUNE_RANK = 5;
+export const getMaxRuneRank = (statueLevel?: number) => MAX_RUNE_RANK * getCapMultiplier(statueLevel);
 export const RUNE_EMPOWER_COSTS: readonly number[] = [60, 110, 180, 280];
 
 export function getRuneRank(rpg: RpgState, runeId: string): number {
   if (!rpg.unlockedRunes.includes(runeId)) return 0;
   const raw = rpg.runeRanks?.[runeId];
+  const maxRank = getMaxRuneRank(rpg.fountainStatueLevel);
   return typeof raw === 'number' && Number.isFinite(raw)
-    ? Math.max(1, Math.min(MAX_RUNE_RANK, Math.floor(raw)))
+    ? Math.max(1, Math.min(maxRank, Math.floor(raw)))
     : 1;
 }
 
-export function getRuneEmpowerCost(currentRank: number): number | null {
-  if (currentRank < 1 || currentRank >= MAX_RUNE_RANK) return null;
-  return RUNE_EMPOWER_COSTS[currentRank - 1] ?? null;
+export function getRuneEmpowerCost(currentRank: number, statueLevel?: number): number | null {
+  const maxRank = getMaxRuneRank(statueLevel);
+  if (currentRank < 1 || currentRank >= maxRank) return null;
+  if (currentRank <= RUNE_EMPOWER_COSTS.length) {
+    return RUNE_EMPOWER_COSTS[currentRank - 1] ?? null;
+  }
+  return Math.round(280 * Math.pow(1.42, currentRank - RUNE_EMPOWER_COSTS.length));
 }
 
 export function getScaledRuneStats(
   def: SkillRuneDef,
   rank: number,
-  activeZone: PlayZone = 'park_lobby'
+  activeZone: PlayZone = 'park_lobby',
+  statueLevel?: number
 ): {
   dmgMult: number;
   cdMult: number;
@@ -1142,10 +1174,11 @@ export function getScaledRuneStats(
   effectiveRank: number;
 } {
   // Clamp Rune empowerment to baseline Rank 1 in 1v1 PvP Arena for strict PvP balance parity
+  const maxRank = getMaxRuneRank(statueLevel);
   const effectiveRank =
     activeZone === 'pvp_arena'
       ? 1
-      : Math.max(1, Math.min(MAX_RUNE_RANK, Math.floor(rank || 1)));
+      : Math.max(1, Math.min(maxRank, Math.floor(rank || 1)));
   const potencyMult = 1 + (effectiveRank - 1) * 0.06;
 
   return {
@@ -1169,10 +1202,11 @@ export function unlockAndEquipRune(rpg: RpgState, runeId: string, activeZone: Pl
   const alreadyUnlocked = rpg.unlockedRunes.includes(runeId);
   if (!alreadyUnlocked && rpg.materials.aetherDust < def.costDust) return null;
 
+  const maxRank = getMaxRuneRank(rpg.fountainStatueLevel);
   const prevRank = rpg.runeRanks?.[runeId];
   const nextRuneRanks: Record<string, number> = {
     ...(rpg.runeRanks ?? {}),
-    [runeId]: typeof prevRank === 'number' && Number.isFinite(prevRank) ? Math.max(1, Math.min(MAX_RUNE_RANK, Math.floor(prevRank))) : 1,
+    [runeId]: typeof prevRank === 'number' && Number.isFinite(prevRank) ? Math.max(1, Math.min(maxRank, Math.floor(prevRank))) : 1,
   };
 
   return {
@@ -1191,7 +1225,7 @@ export function empowerRune(rpg: RpgState, runeId: string, activeZone: PlayZone 
   if (activeZone !== 'park_lobby') return null;
   if (!rpg.unlockedRunes.includes(runeId)) return null;
   const curRank = getRuneRank(rpg, runeId);
-  const cost = getRuneEmpowerCost(curRank);
+  const cost = getRuneEmpowerCost(curRank, rpg.fountainStatueLevel);
   if (cost === null || rpg.materials.aetherDust < cost) return null;
 
   return {
@@ -1311,7 +1345,8 @@ export function addMasteryXp(rpg: RpgState, xpGain: number): RpgState {
   if (xpGain <= 0) return rpg;
   let xp = rpg.masteryXp + xpGain;
   let rank = rpg.masteryRank;
-  while (rank < MASTERY_MAX_RANK && xp >= masteryXpForNext(rank)) {
+  const maxMastery = getMaxMasteryRank(rpg.fountainStatueLevel);
+  while (rank < maxMastery && xp >= masteryXpForNext(rank)) {
     xp -= masteryXpForNext(rank);
     rank++;
   }
@@ -1653,10 +1688,11 @@ export function rollKillLoot(
     const stoneEl = pickRandomElementStone(rnd);
     const prevCount = rpg.elementalStones?.[stoneEl] ?? 0;
     const nextStoneCount = prevCount + 1;
-    const goldGain = 150;
+    const bossExpGain = 120;
+    const bossDustGain = Math.ceil(12 * dustMult);
     next = {
       ...next,
-      gold: (next.gold ?? 0) + goldGain,
+      bankedExp: (next.bankedExp ?? 0) + bossExpGain,
       elementalStones: {
         ...createEmptyElementalStones(),
         ...(next.elementalStones ?? {}),
@@ -1666,7 +1702,7 @@ export function rollKillLoot(
         ...next.materials,
         book: next.materials.book + 4,
         ore: next.materials.ore + 6,
-        aetherDust: next.materials.aetherDust + (dustMult > 1 ? 6 : 0),
+        aetherDust: next.materials.aetherDust + bossDustGain,
         awakeningShard: next.materials.awakeningShard + 1,
         reforgeCore: next.materials.reforgeCore + 1,
       },
@@ -1704,7 +1740,7 @@ export function rollKillLoot(
       id: nextToastId++,
       name: `${ELEMENTS[stoneEl].name} Elemental Stone`,
       rarity: 5,
-      subtitle: `Owned ×${nextStoneCount} · +${goldGain} Gold · ${artName}`,
+      subtitle: `Owned ×${nextStoneCount} · +${bossExpGain} EXP · +${bossDustGain} Dust · ${artName}`,
     };
     return { next, toast };
   }
@@ -1712,8 +1748,8 @@ export function rollKillLoot(
   const oreChance = isElite ? 0.75 : 0.34;
   const dustChance = Math.min(0.95, (isElite ? 0.6 : 0.25) * dustMult);
   const artChance = isElite ? 0.2 : 0.03;
-  const killGold = isElite ? 28 : 8;
-  next = { ...next, gold: (next.gold ?? 0) + killGold };
+  const killExp = isElite ? 20 : 6;
+  next = { ...next, bankedExp: (next.bankedExp ?? 0) + killExp };
 
   if (rnd() < oreChance) next = { ...next, materials: { ...next.materials, ore: next.materials.ore + (isElite ? 2 : 1) } };
   if (rnd() < dustChance) {
@@ -1879,7 +1915,7 @@ export function mergeRpgWithDefaults(partial?: Partial<RpgState>): RpgState {
 
   const resolvedCharLevel =
     typeof partial.charLevel === 'number' && Number.isFinite(partial.charLevel)
-      ? Math.max(1, Math.min(MAX_CHAR_LEVEL, Math.floor(partial.charLevel)))
+      ? Math.max(1, Math.min(getMaxCharLevel(resolvedStatueLv), Math.floor(partial.charLevel)))
       : init.charLevel;
   const resolvedCurrentWave =
     typeof partial.currentWave === 'number' && Number.isFinite(partial.currentWave)
@@ -1894,11 +1930,12 @@ export function mergeRpgWithDefaults(partial?: Partial<RpgState>): RpgState {
 
   const rawRuneRanks = partial.runeRanks && typeof partial.runeRanks === 'object' ? partial.runeRanks : {};
   const resolvedRuneRanks: Record<string, number> = {};
+  const maxRuneRankResolved = getMaxRuneRank(resolvedStatueLv);
   for (const rId of resolvedUnlockedRunes) {
     const rawRank = (rawRuneRanks as Record<string, unknown>)[rId];
     resolvedRuneRanks[rId] =
       typeof rawRank === 'number' && Number.isFinite(rawRank)
-        ? Math.max(1, Math.min(MAX_RUNE_RANK, Math.floor(rawRank)))
+        ? Math.max(1, Math.min(maxRuneRankResolved, Math.floor(rawRank)))
         : 1;
   }
 
@@ -1918,15 +1955,12 @@ export function mergeRpgWithDefaults(partial?: Partial<RpgState>): RpgState {
         .slice(0, MAX_ACTIVE_RUN_BUFFS)
     : [];
 
-  const resolvedGold =
-    typeof partial.gold === 'number' && Number.isFinite(partial.gold)
-      ? Math.max(0, Math.floor(partial.gold))
-      : init.gold;
   const resolvedTalentLevels = createEmptyTalentLevels();
+  const maxTalentLvResolved = getMaxTalentLevel(resolvedStatueLv);
   if (partial.talentLevels && typeof partial.talentLevels === 'object') {
     for (const s of TALENT_SLOTS) {
       const val = (partial.talentLevels as Record<string, unknown>)[s];
-      if (typeof val === 'number') resolvedTalentLevels[s] = clampTalentLevel(val);
+      if (typeof val === 'number') resolvedTalentLevels[s] = clampTalentLevel(val, maxTalentLvResolved);
     }
   }
   const resolvedElementalStones = createEmptyElementalStones();
@@ -1953,7 +1987,6 @@ export function mergeRpgWithDefaults(partial?: Partial<RpgState>): RpgState {
     ...partial,
     charLevel: resolvedCharLevel,
     currentWave: resolvedCurrentWave,
-    gold: resolvedGold,
     talentLevels: resolvedTalentLevels,
     elementalStones: resolvedElementalStones,
     equippedStones: resolvedEquippedStones,
@@ -2156,22 +2189,28 @@ export const MUTATIONS: MutationDef[] = [
   },
 ];
 
-// ---- Combat Talents (Lv. 1–10) & Per-Skill Elemental Stones ----
+// ---- Combat Talents (Lv. 1–10; Lv. 1–20 when Fountain maxed) & Per-Skill Elemental Stones ----
 export function getTalentLevel(rpg: RpgState, slot: TalentSlot): number {
-  return clampTalentLevel(rpg.talentLevels?.[slot] ?? 1);
+  return clampTalentLevel(rpg.talentLevels?.[slot] ?? 1, getMaxTalentLevel(rpg.fountainStatueLevel));
 }
 
 export function levelUpTalent(rpg: RpgState, slot: TalentSlot): RpgState | null {
+  const maxLv = getMaxTalentLevel(rpg.fountainStatueLevel);
   const curLv = getTalentLevel(rpg, slot);
-  if (curLv >= MAX_TALENT_LEVEL) return null;
-  const cost = getTalentUpgradeCost(curLv);
+  if (curLv >= maxLv) return null;
+  const cost = getTalentUpgradeCost(curLv, maxLv);
   if (!cost) return null;
-  const curGold = rpg.gold ?? 0;
+  const curExp = rpg.bankedExp ?? 0;
+  const curDust = rpg.materials?.aetherDust ?? 0;
   const curShards = rpg.apoShards ?? 0;
-  if (curGold < cost.gold || curShards < cost.shards) return null;
+  if (curExp < cost.exp || curDust < cost.dust || curShards < cost.shards) return null;
   return {
     ...rpg,
-    gold: curGold - cost.gold,
+    bankedExp: curExp - cost.exp,
+    materials: {
+      ...rpg.materials,
+      aetherDust: curDust - cost.dust,
+    },
     apoShards: curShards - cost.shards,
     talentLevels: {
       ...createEmptyTalentLevels(),
@@ -2238,10 +2277,5 @@ export function grantRandomElementalStone(
     element,
     count,
   };
-}
-
-export function grantGold(rpg: RpgState, amount: number): RpgState {
-  if (!Number.isFinite(amount) || amount <= 0) return rpg;
-  return { ...rpg, gold: (rpg.gold ?? 0) + Math.floor(amount), updatedAtMs: Date.now() };
 }
 

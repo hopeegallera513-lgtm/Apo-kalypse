@@ -320,8 +320,8 @@ export const BURSTS: Record<ServantClass, BurstDef> = {
     haste: 6,
   },
   caster: {
-    name: 'Grand Crystal Spire Implosion',
-    desc: '6 Grand Spires + 56 imploding particles; heals 25% HP; strongest elemental status.',
+    name: 'Tempest Judgment',
+    desc: 'Calls down an individual lightning bolt on every enemy inside the AoE; heals 25% HP; strongest elemental status.',
     cd: MOVESETS_V2.caster.burstQ.cooldownSec,
     energyCost: 100,
     radius: 20,

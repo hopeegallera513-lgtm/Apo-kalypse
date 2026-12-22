@@ -10,9 +10,8 @@ import {
 } from './FantasyIcons';
 import { ELEMENTS, ServantClass } from '../game/loadout';
 import { MOVESETS_V2 } from '../game/movesetsV2';
-import { RpgState, getTalentLevel, levelUpTalent } from '../game/rpg';
+import { RpgState, getMaxTalentLevel, getTalentLevel, levelUpTalent } from '../game/rpg';
 import {
-  MAX_TALENT_LEVEL,
   TALENT_SLOTS,
   TALENT_SLOT_SHORT,
   TalentSlot,
@@ -20,6 +19,7 @@ import {
   getTalentUpgradeCost,
 } from '../game/talents';
 import { ElementEmblem } from './GameEmblems';
+import { GEM_EFFECT_TITLE, formatGemEffectDetail, formatGemEffectShort } from '../game/gemEffects';
 
 interface CombatTalentsMenuProps {
   rpg: RpgState;
@@ -47,19 +47,21 @@ export const CombatTalentsMenu: React.FC<CombatTalentsMenuProps> = ({
   const [justLeveledSlot, setJustLeveledSlot] = useState<TalentSlot | null>(null);
 
   const v2 = MOVESETS_V2[servantClass];
-  const gold = rpg.gold ?? 0;
+  const exp = rpg.bankedExp ?? 0;
+  const dust = rpg.materials?.aetherDust ?? 0;
   const shards = rpg.apoShards ?? 0;
 
+  const maxTalentLv = getMaxTalentLevel(rpg.fountainStatueLevel);
   const detail = useMemo(() => {
     if (selected === 'passive') return null;
-    return buildTalentDetailView(servantClass, selected, getTalentLevel(rpg, selected));
-  }, [rpg, selected, servantClass]);
+    return buildTalentDetailView(servantClass, selected, getTalentLevel(rpg, selected), maxTalentLv);
+  }, [maxTalentLv, rpg, selected, servantClass]);
 
   const upgradeCost =
-    selected !== 'passive' && detail ? getTalentUpgradeCost(detail.level) : null;
-  const isMaxed = detail ? detail.level >= MAX_TALENT_LEVEL : false;
+    selected !== 'passive' && detail ? getTalentUpgradeCost(detail.level, maxTalentLv) : null;
+  const isMaxed = detail ? detail.level >= maxTalentLv : false;
   const canAfford = upgradeCost
-    ? gold >= upgradeCost.gold && shards >= upgradeCost.shards
+    ? exp >= upgradeCost.exp && dust >= upgradeCost.dust && shards >= upgradeCost.shards
     : false;
   const canLevelUp = Boolean(selected !== 'passive' && upgradeCost && canAfford);
 
@@ -97,31 +99,31 @@ export const CombatTalentsMenu: React.FC<CombatTalentsMenuProps> = ({
   };
 
   return (
-    <div className="pointer-events-none relative z-40 mt-[clamp(30px,6.5dvh,46px)] flex h-[83dvh] w-full flex-1 items-stretch justify-between gap-[clamp(12px,2vw,28px)]">
-      {/* Left Genshin-Style Frosted Talent Detail Drawer */}
+    <div className="pointer-events-none relative z-40 flex h-full min-h-0 w-full flex-1 items-stretch justify-between gap-[clamp(8px,1.5vw,20px)] overflow-hidden">
+      {/* Left Genshin-Style Talent Detail Drawer (semi-opaque, zero backdrop blur) */}
       <aside
         onPointerDown={(e) => e.stopPropagation()}
-        className="pointer-events-auto flex w-[clamp(270px,31vw,390px)] shrink-0 flex-col justify-between overflow-hidden rounded-2xl border border-[#cbbba0]/45 bg-slate-900/92 text-stone-100 shadow-2xl"
+        className="pointer-events-auto flex h-full w-[clamp(248px,34vw,372px)] shrink-0 flex-col justify-between overflow-hidden rounded-2xl border border-[#cbbba0]/45 bg-slate-900/92 text-stone-100 shadow-2xl"
       >
-        <div className="flex min-h-0 flex-1 flex-col p-[clamp(16px,2.2dvh,22px)] pb-3">
+        <div className="flex min-h-0 flex-1 flex-col p-3 pb-2">
           {/* Header Emblem + Title + Level */}
-          <div className="flex flex-col items-center text-center">
-            <span className="text-[11px] font-medium tracking-wide text-stone-300/90">
+          <div className="flex flex-col items-center text-center shrink-0">
+            <span className="text-[10.5px] font-medium tracking-wide text-stone-300/90">
               {selected === 'passive' ? 'Signature Passive' : detail?.kicker}
             </span>
             <div
               style={{
                 borderColor: `${ringColor}aa`,
-                boxShadow: `0 0 20px ${ringColor}2e`,
+                boxShadow: `0 0 18px ${ringColor}2e`,
               }}
-              className="mt-2.5 flex h-[clamp(48px,7.5dvh,62px)] w-[clamp(48px,7.5dvh,62px)] items-center justify-center rounded-full border-2 bg-slate-800/80 text-stone-100 transition-transform duration-200"
+              className="mt-1.5 flex aspect-square h-[46px] w-[46px] items-center justify-center rounded-full border-2 bg-slate-800/85 text-stone-100 transition-transform duration-200"
             >
               <ActiveIcon className="h-[52%] w-[52%]" />
             </div>
-            <h2 className="mt-2.5 font-display text-[clamp(15px,1.5vw,19px)] font-bold leading-snug text-stone-50">
+            <h2 className="mt-1.5 font-display text-[15px] font-bold leading-tight text-stone-50">
               {selected === 'passive' ? v2.passiveName : detail?.title}
             </h2>
-            <div className="mt-0.5 flex items-center gap-2 font-mono-num text-xs text-stone-300">
+            <div className="mt-0.5 flex items-center gap-1.5 font-mono-num text-[11px] text-stone-300">
               {selected === 'passive' ? (
                 <span>Innate Class Trait</span>
               ) : (
@@ -146,11 +148,11 @@ export const CombatTalentsMenu: React.FC<CombatTalentsMenuProps> = ({
 
           {/* Segmented Info / Attributes Toggle */}
           {selected !== 'passive' && (
-            <div className="mt-4 grid grid-cols-2 rounded-full bg-slate-950/60 p-1">
+            <div className="mt-2.5 grid shrink-0 grid-cols-2 rounded-full bg-slate-950/65 p-0.5">
               <button
                 type="button"
                 onClick={() => setDetailTab('info')}
-                className={`rounded-full py-1.5 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                className={`ui-hit-floor min-h-[34px] rounded-full px-2 text-[11px] font-bold transition-colors whitespace-nowrap ${
                   detailTab === 'info'
                     ? 'bg-[#efe8d8] text-slate-900 shadow-sm'
                     : 'text-stone-300 hover:text-white'
@@ -161,7 +163,7 @@ export const CombatTalentsMenu: React.FC<CombatTalentsMenuProps> = ({
               <button
                 type="button"
                 onClick={() => setDetailTab('attributes')}
-                className={`rounded-full py-1.5 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                className={`ui-hit-floor min-h-[34px] rounded-full px-2 text-[11px] font-bold transition-colors whitespace-nowrap ${
                   detailTab === 'attributes'
                     ? 'bg-[#efe8d8] text-slate-900 shadow-sm'
                     : 'text-stone-300 hover:text-white'
@@ -205,6 +207,38 @@ export const CombatTalentsMenu: React.FC<CombatTalentsMenuProps> = ({
                     <p className="mt-1 text-stone-300/90">{detail.passiveHint}</p>
                   </div>
                 )}
+                <div
+                  className="rounded-lg border p-2.5 text-[11.5px] leading-snug"
+                  style={{
+                    borderColor: slottedDef ? `${slottedDef.color}66` : 'rgba(255,255,255,0.12)',
+                    backgroundColor: slottedDef ? `${slottedDef.color}14` : 'rgba(255,255,255,0.03)',
+                  }}
+                >
+                  {slottedEl && slottedDef && detail ? (
+                    <>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold" style={{ color: slottedDef.color }}>
+                          {slottedDef.name} Gem · {GEM_EFFECT_TITLE[slottedEl]}
+                        </span>
+                        <span className="font-mono-num text-[10px] text-stone-300">
+                          Lv. {detail.level}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-stone-200">
+                        {formatGemEffectDetail(slottedEl, detail.level, selected)}
+                      </p>
+                      {!isMaxed && (
+                        <div className="mt-1.5 font-mono-num text-[10.5px] text-emerald-300">
+                          Next Lv. {detail.level + 1}: {formatGemEffectShort(slottedEl, detail.level + 1, selected)}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <p className="text-stone-400">
+                      Socket an Elemental Stone in this slot to unlock its passive gem effect (scales with talent level).
+                    </p>
+                  )}
+                </div>
               </div>
             ) : (
               <div className="divide-y divide-white/10">
@@ -238,26 +272,30 @@ export const CombatTalentsMenu: React.FC<CombatTalentsMenuProps> = ({
         </div>
 
         {/* Bottom Level Up Bar */}
-        <div className="border-t border-white/10 bg-slate-950/45 px-5 py-3.5">
+        <div className="shrink-0 border-t border-white/10 bg-slate-950/55 px-3 py-2">
           {selected === 'passive' ? (
-            <div className="text-center text-xs font-medium text-stone-400">
+            <div className="text-center text-[11px] font-medium text-stone-400">
               Unlocked automatically with this Servant class
             </div>
           ) : isMaxed ? (
-            <div className="flex min-h-[42px] items-center justify-center rounded-full border border-emerald-400/35 bg-emerald-950/45 text-xs font-bold text-emerald-300">
-              Max Level (Lv. {MAX_TALENT_LEVEL})
+            <div className="flex min-h-[40px] items-center justify-center rounded-full border border-emerald-400/35 bg-emerald-950/45 text-[11.5px] font-bold text-emerald-300">
+              Max Level (Lv. {maxTalentLv})
             </div>
           ) : (
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               {upgradeCost && (
-                <div className="flex items-center justify-center gap-2 font-mono-num text-[11px] text-stone-300">
-                  <span className={gold < upgradeCost.gold ? 'font-bold text-rose-300' : 'text-amber-200'}>
-                    {upgradeCost.gold.toLocaleString()} Gold
+                <div className="flex flex-wrap items-center justify-center gap-1.5 font-mono-num text-[10.5px] text-stone-300">
+                  <span className={exp < upgradeCost.exp ? 'font-bold text-rose-300' : 'text-sky-200'}>
+                    {upgradeCost.exp.toLocaleString()} EXP
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span className={dust < upgradeCost.dust ? 'font-bold text-rose-300' : 'text-violet-200'}>
+                    {upgradeCost.dust.toLocaleString()} Dust
                   </span>
                   {upgradeCost.shards > 0 && (
                     <>
                       <span aria-hidden="true">·</span>
-                      <span className={shards < upgradeCost.shards ? 'font-bold text-rose-300' : 'text-sky-200'}>
+                      <span className={shards < upgradeCost.shards ? 'font-bold text-rose-300' : 'text-amber-200'}>
                         {upgradeCost.shards} {upgradeCost.shards === 1 ? 'Shard' : 'Shards'}
                       </span>
                     </>
@@ -268,7 +306,7 @@ export const CombatTalentsMenu: React.FC<CombatTalentsMenuProps> = ({
                 type="button"
                 disabled={!canLevelUp}
                 onClick={handleLevelUp}
-                className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-full bg-[#efe8d8] px-5 py-2 text-xs font-extrabold tracking-wide text-slate-900 shadow-lg transition hover:bg-white active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-slate-700/80 disabled:text-stone-400 whitespace-nowrap"
+                className="ui-hit-floor flex min-h-[40px] w-full items-center justify-center gap-2 rounded-full bg-[#efe8d8] px-4 text-[12.5px] font-extrabold tracking-wide text-slate-900 shadow-lg transition hover:bg-white active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-slate-700/80 disabled:text-stone-400 whitespace-nowrap"
               >
                 <span>Level Up</span>
               </button>
@@ -284,28 +322,23 @@ export const CombatTalentsMenu: React.FC<CombatTalentsMenuProps> = ({
         aria-label="Drag to rotate 3D Servant preview"
       />
 
-      {/* Right Currency Header & Vertical Talent Selector List */}
+      {/* Right Vertical Talent Selector List */}
       <aside
         onPointerDown={(e) => e.stopPropagation()}
-        className="pointer-events-auto flex w-[clamp(220px,24vw,300px)] shrink-0 flex-col justify-between py-1"
+        className="pointer-events-auto flex h-full w-[clamp(178px,24vw,264px)] shrink-0 flex-col justify-center overflow-y-auto py-0.5 pr-0.5"
       >
-        {/* Top-Right Currency Wallet */}
-        <div className="flex items-center justify-end gap-3 px-2 font-mono-num text-xs font-bold text-stone-100 drop-shadow">
-          <span className="text-amber-300">{gold.toLocaleString()} Gold</span>
-          <span className="text-stone-400" aria-hidden="true">·</span>
-          <span className="text-sky-300">{shards} Shards</span>
-        </div>
-
         {/* Stacked 5 Active Talents + Read-Only Passive */}
-        <div className="my-auto flex flex-col gap-3">
+        <div className="flex flex-col gap-1.5">
           {TALENT_SLOTS.map((slot) => {
             const Icon = SLOT_ICON[slot];
             const lv = getTalentLevel(rpg, slot);
             const isSel = selected === slot;
             const eqStone = rpg.equippedStones?.[slot] ?? null;
             const eqDef = eqStone ? ELEMENTS[eqStone] : null;
-            const stepCost = getTalentUpgradeCost(lv);
-            const upgradable = stepCost ? gold >= stepCost.gold && shards >= stepCost.shards : false;
+            const stepCost = getTalentUpgradeCost(lv, maxTalentLv);
+            const upgradable = stepCost
+              ? exp >= stepCost.exp && dust >= stepCost.dust && shards >= stepCost.shards
+              : false;
 
             return (
               <button
@@ -313,18 +346,22 @@ export const CombatTalentsMenu: React.FC<CombatTalentsMenuProps> = ({
                 type="button"
                 onClick={() => setSelected(slot)}
                 aria-pressed={isSel}
-                className="group flex items-center justify-end gap-3.5 text-right transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-amber-300 rounded-xl px-1.5 py-0.5"
+                className="group flex min-h-[44px] items-center justify-end gap-2.5 rounded-full text-right transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-amber-300"
               >
-                <div className="min-w-0">
+                <div
+                  className={`min-w-0 rounded-full px-2.5 py-0.5 transition-colors ${
+                    isSel ? 'bg-slate-950/80' : 'bg-slate-950/58 group-hover:bg-slate-950/75'
+                  }`}
+                >
                   <div
-                    className={`truncate font-display text-[clamp(12px,1.15vw,15px)] font-bold drop-shadow ${
-                      isSel ? 'text-white' : 'text-stone-200/90 group-hover:text-white'
+                    className={`truncate font-display text-[12px] leading-tight font-bold ${
+                      isSel ? 'text-white' : 'text-stone-100/95 group-hover:text-white'
                     }`}
                   >
                     {TALENT_SLOT_SHORT[slot]}
                   </div>
-                  <div className="flex items-center justify-end gap-1.5 font-mono-num text-[11px] drop-shadow">
-                    <span className={lv >= MAX_TALENT_LEVEL ? 'font-bold text-emerald-300' : upgradable ? 'font-bold text-amber-300' : 'text-stone-300'}>
+                  <div className="flex items-center justify-end gap-1 font-mono-num text-[10px] leading-tight">
+                    <span className={lv >= maxTalentLv ? 'font-bold text-emerald-300' : upgradable ? 'font-bold text-amber-300' : 'text-stone-300'}>
                       Lv. {lv}
                     </span>
                     {eqDef && (
@@ -340,20 +377,20 @@ export const CombatTalentsMenu: React.FC<CombatTalentsMenuProps> = ({
 
                 <span
                   style={{
-                    borderColor: isSel ? (eqDef?.color ?? '#efe8d8') : eqDef ? `${eqDef.color}88` : 'rgba(226,215,194,0.45)',
+                    borderColor: isSel ? (eqDef?.color ?? '#efe8d8') : eqDef ? `${eqDef.color}88` : 'rgba(226,215,194,0.55)',
                     boxShadow: isSel
-                      ? `0 0 18px ${eqDef?.color ?? '#efe8d8'}66`
-                      : '0 4px 12px rgba(0,0,0,0.4)',
+                      ? `0 0 16px ${eqDef?.color ?? '#efe8d8'}66`
+                      : '0 3px 10px rgba(0,0,0,0.4)',
                   }}
-                  className={`relative flex h-[clamp(44px,6.8dvh,54px)] w-[clamp(44px,6.8dvh,54px)] shrink-0 items-center justify-center rounded-full border-2 bg-slate-900/90 text-stone-100 transition-transform duration-150 ${
-                    isSel ? 'scale-110' : 'group-hover:scale-105'
+                  className={`relative flex aspect-square h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full border-2 bg-slate-900/92 text-stone-100 transition-transform duration-150 ${
+                    isSel ? 'scale-105' : 'group-hover:scale-105'
                   }`}
                 >
                   <Icon className="h-[50%] w-[50%]" />
                   {eqStone && (
                     <span
                       title={`${ELEMENTS[eqStone].name} Stone`}
-                      className="absolute -right-0.5 -bottom-0.5 flex h-4.5 w-4.5 items-center justify-center rounded-full border border-slate-950 bg-slate-900 p-0.5 shadow"
+                      className="absolute -right-0.5 -bottom-0.5 flex aspect-square h-4 w-4 items-center justify-center rounded-full border border-slate-950 bg-slate-900 p-0.5 shadow"
                     >
                       <ElementEmblem element={eqStone} className="h-full w-full" />
                     </span>
@@ -363,49 +400,49 @@ export const CombatTalentsMenu: React.FC<CombatTalentsMenuProps> = ({
             );
           })}
 
-          <div className="my-1 ml-auto h-px w-3/4 bg-white/15" />
+          <div className="my-0.5 ml-auto h-px w-3/4 bg-slate-900/35" />
 
           {/* Read-only Signature Passive Entry */}
           <button
             type="button"
             onClick={() => setSelected('passive')}
             aria-pressed={selected === 'passive'}
-            className="group flex items-center justify-end gap-3.5 text-right transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-amber-300 rounded-xl px-1.5 py-0.5"
+            className="group flex min-h-[44px] items-center justify-end gap-2.5 rounded-full text-right transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-amber-300"
           >
-            <div className="min-w-0">
+            <div
+              className={`min-w-0 rounded-full px-2.5 py-0.5 transition-colors ${
+                selected === 'passive' ? 'bg-slate-950/80' : 'bg-slate-950/58 group-hover:bg-slate-950/75'
+              }`}
+            >
               <div
-                className={`truncate font-display text-[clamp(12px,1.1vw,14px)] font-bold drop-shadow ${
-                  selected === 'passive' ? 'text-white' : 'text-stone-300 group-hover:text-white'
+                className={`truncate font-display text-[11.5px] leading-tight font-bold ${
+                  selected === 'passive' ? 'text-white' : 'text-stone-100/95 group-hover:text-white'
                 }`}
               >
                 {v2.passiveName}
               </div>
-              <div className="text-[10.5px] text-stone-400 drop-shadow">
+              <div className="text-[9.5px] leading-tight text-stone-300">
                 Signature Passive
               </div>
             </div>
 
             <span
-              className={`relative flex h-[clamp(40px,6.2dvh,48px)] w-[clamp(40px,6.2dvh,48px)] shrink-0 items-center justify-center rounded-full border-2 bg-slate-900/88 text-amber-200 transition-transform duration-150 ${
+              className={`relative flex aspect-square h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full border-2 bg-slate-900/90 text-amber-200 transition-transform duration-150 ${
                 selected === 'passive'
-                  ? 'scale-110 border-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.4)]'
-                  : 'border-white/25 group-hover:scale-105'
+                  ? 'scale-105 border-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.4)]'
+                  : 'border-white/30 group-hover:scale-105'
               }`}
             >
               <SparkleStarIcon className="h-[48%] w-[48%]" />
               <span className="sr-only">Passive Trait</span>
               <span
                 aria-hidden="true"
-                className="absolute -right-0.5 -bottom-0.5 flex h-4 w-4 items-center justify-center rounded-full border border-slate-950 bg-slate-800 text-stone-300"
+                className="absolute -right-0.5 -bottom-0.5 flex aspect-square h-4 w-4 items-center justify-center rounded-full border border-slate-950 bg-slate-800 text-stone-300"
               >
-                <PadlockLockedIcon className="h-2.5 w-2.5" />
+                <PadlockLockedIcon className="h-[62%] w-[62%]" />
               </span>
             </span>
           </button>
-        </div>
-
-        <div className="text-right text-[10.5px] text-stone-300/80 drop-shadow px-2">
-          Talents upgrade Normal, Charged, Skill, Parry &amp; Burst up to Lv. {MAX_TALENT_LEVEL}
         </div>
       </aside>
     </div>

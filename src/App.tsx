@@ -192,6 +192,7 @@ const INITIAL_HUD: HudSnapshot = {
     renderScale: 1,
   },
   zoom: DEFAULT_GAMEPLAY_ZOOM,
+  battlefieldCameraMode: 'isometric',
   isMuted: false,
   isMusicMuted: false,
   sfxVolume: 1,
@@ -374,6 +375,7 @@ function GameViewport() {
     savedFriendUids,
     servantClass,
     element,
+    defeatedBosses,
   });
   latestCloudInputsRef.current = {
     rpg,
@@ -387,6 +389,7 @@ function GameViewport() {
     savedFriendUids,
     servantClass,
     element,
+    defeatedBosses,
   };
 
   const flushCloudSaveNow = useCallback((overrideState?: OfflineSaveState) => {
@@ -408,6 +411,7 @@ function GameViewport() {
       : cur.accessibility;
     const targetClass = overrideState?.selectedServantClass ?? cur.servantClass;
     const targetElement = overrideState?.selectedElement ?? cur.element;
+    const targetDefeatedBosses = overrideState?.defeatedBosses ?? cur.defeatedBosses;
 
     const fingerprint = computeCloudProfileFingerprint({
       rpg: targetRpg,
@@ -421,6 +425,7 @@ function GameViewport() {
       savedFriendUids: cur.savedFriendUids,
       servantClass: targetClass,
       element: targetElement,
+      defeatedBosses: targetDefeatedBosses,
     });
     if (fingerprint === lastCloudFingerprintRef.current) return;
 
@@ -445,6 +450,7 @@ function GameViewport() {
         currentWave: targetCurrentWave,
         servantClass: targetClass,
         element: targetElement,
+        defeatedBosses: targetDefeatedBosses,
       }
     )
       .then((ok) => {
@@ -510,6 +516,7 @@ function GameViewport() {
               bestWave: bestWaveRef.current,
               currentWave: currentWaveRef.current,
               hasLocalSavedProgress: hasLocalSavedProgressRef.current,
+              defeatedBosses: latestCloudInputsRef.current.defeatedBosses,
             },
             loaded
           );
@@ -519,6 +526,7 @@ function GameViewport() {
             const latestInputs = latestCloudInputsRef.current;
             const resolvedClass = merged.selectedServantClass ?? latestInputs.servantClass;
             const resolvedElement = merged.selectedElement ?? latestInputs.element;
+            const resolvedBosses = merged.defeatedBosses ?? latestInputs.defeatedBosses;
             const resolvedAcc: AccessibilitySettings = merged.accessibility
               ? {
                   ...merged.accessibility,
@@ -529,6 +537,7 @@ function GameViewport() {
             setBestScore(merged.bestScore);
             setBestWave(merged.bestWave);
             setCurrentWave(merged.currentWave);
+            if (merged.defeatedBosses) setDefeatedBosses(merged.defeatedBosses);
             engineRef.current?.setSavedWave(merged.currentWave);
             if (merged.selectedServantClass) setServantClass(merged.selectedServantClass);
             if (merged.selectedElement) setElement(merged.selectedElement);
@@ -552,6 +561,7 @@ function GameViewport() {
                 savedFriendUids: loaded.friendUids,
                 servantClass: resolvedClass,
                 element: resolvedElement,
+                defeatedBosses: resolvedBosses,
               });
             } else {
               lastCloudFingerprintRef.current = '';
@@ -603,6 +613,7 @@ function GameViewport() {
         savedFriendUids,
         servantClass,
         element,
+        defeatedBosses,
       });
       if (fingerprint === lastCloudFingerprintRef.current) return;
       flushCloudSaveNow();
@@ -628,6 +639,7 @@ function GameViewport() {
     savedFriendUids,
     servantClass,
     element,
+    defeatedBosses,
     flushCloudSaveNow,
   ]);
 
@@ -1406,7 +1418,6 @@ function GameViewport() {
               const bonusExp = Math.round(reward.bonusExp * expMult);
               let next: RpgState = {
                 ...prev,
-                gold: (prev.gold ?? 0) + 80 + reward.wave * 15,
                 bankedExp: prev.bankedExp + bonusExp,
                 apoShards: prev.apoShards + reward.apoShards,
                 radiantShards: prev.radiantShards + reward.radiantShards,
@@ -1414,6 +1425,7 @@ function GameViewport() {
                 highestWave: Math.max(prev.highestWave, reward.wave),
                 materials: {
                   ...prev.materials,
+                  aetherDust: prev.materials.aetherDust + 6 + reward.wave * 2,
                   reforgeCore: prev.materials.reforgeCore + reward.reforgeCores,
                   awakeningShard: prev.materials.awakeningShard + reward.awakeningShards,
                 },
@@ -2033,24 +2045,24 @@ function GameViewport() {
       {/* Fatal WebGL Error Box */}
       {fatalError && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#241d15]/75 modal-safe-inset">
-          <div className="max-w-lg rounded-xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 p-6 text-[#3a3126] shadow-2xl">
-            <h2 className="font-display text-lg font-bold text-rose-700">WebGL / Engine Error</h2>
-            <p className="mt-2 font-mono-num text-xs leading-relaxed whitespace-pre-wrap text-[#4a3e30]">{fatalError}</p>
-            <div className="mt-4 flex flex-wrap items-center gap-3">
+          <div className="w-[clamp(340px,60vw,480px)] max-w-[92vw] max-h-[88dvh] overflow-y-auto rounded-[calc(14*var(--ui-u))] border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/95 via-[#e9dfcc]/95 to-[#dfd3bc]/94 p-4 text-[#3a3126] shadow-2xl">
+            <h2 className="font-display text-[max(15px,calc(18*var(--ui-u)))] font-bold text-rose-700">WebGL / Engine Error</h2>
+            <p className="mt-2 font-mono-num text-[max(11px,calc(12*var(--ui-u)))] leading-relaxed whitespace-pre-wrap text-[#4a3e30]">{fatalError}</p>
+            <div className="mt-[calc(16*var(--ui-u))] flex flex-wrap items-center gap-[calc(10*var(--ui-u))]">
               <button
                 type="button"
                 onClick={() => {
                   setFatalError(null);
                   setEngineConfig((prev) => ({ attempt: prev.attempt + 1, safeMode: true }));
                 }}
-                className="rounded-lg border border-[#b49d76] bg-[#faf6ee] px-4 py-2 text-sm font-semibold text-[#3a3126] transition-transform hover:bg-white active:scale-95"
+                className="inline-flex min-h-[var(--ui-hit-min)] items-center justify-center rounded-[calc(10*var(--ui-u))] border border-[#b49d76] bg-[#faf6ee] px-[calc(16*var(--ui-u))] text-[max(12px,calc(13.5*var(--ui-u)))] font-semibold text-[#3a3126] transition-transform hover:bg-white active:scale-95"
               >
                 Retry (Low-Power Mode)
               </button>
               <button
                 type="button"
                 onClick={() => window.location.reload()}
-                className="rounded-lg border border-[#0e7490] bg-[#0891b2] px-4 py-2 text-sm font-semibold text-white transition-transform hover:bg-[#0e7490] active:scale-95"
+                className="inline-flex min-h-[var(--ui-hit-min)] items-center justify-center rounded-[calc(10*var(--ui-u))] border border-[#0e7490] bg-[#0891b2] px-[calc(16*var(--ui-u))] text-[max(12px,calc(13.5*var(--ui-u)))] font-semibold text-white transition-transform hover:bg-[#0e7490] active:scale-95"
               >
                 Reload Preview
               </button>
@@ -2062,22 +2074,22 @@ function GameViewport() {
       {/* Floating Damage & Kill Indicators (Isolated sub-component) */}
       <FloatingDamageLayer />
 
-      {/* Rare / Event Loot Toast Stack (constrained to right HUD band so it never overlaps center Boss Bar) */}
+      {/* Rare / Event Loot Toast Stack (locked to uniform --ui-u ratio) */}
       {lootToasts.length > 0 && (
         <div
-          className="pointer-events-none fixed z-30 flex max-w-[min(27vw,290px)] flex-col items-end gap-[clamp(4px,1.2dvh,8px)]"
+          className="pointer-events-none fixed z-30 flex w-[min(calc(270*var(--ui-u)),40vw)] flex-col items-end gap-[calc(8*var(--ui-u))]"
           style={{
             top:
               phase === 'playing' && !inLobby && hud.combo > 0 && !anyModalOpen
-                ? 'max(92px, calc(env(safe-area-inset-top, 0px) + 23dvh))'
-                : 'max(48px, calc(env(safe-area-inset-top, 0px) + 12.5dvh))',
-            right: 'max(1.2vw, env(safe-area-inset-right, 0px))',
+                ? 'calc(max(calc(12 * var(--ui-u)), env(safe-area-inset-top, 0px)) + max(var(--ui-hit-min), calc(44 * var(--ui-u))) + calc(62 * var(--ui-u)))'
+                : 'calc(max(calc(12 * var(--ui-u)), env(safe-area-inset-top, 0px)) + max(var(--ui-hit-min), calc(44 * var(--ui-u))) + calc(10 * var(--ui-u)))',
+            right: 'max(calc(14 * var(--ui-u)), env(safe-area-inset-right, 0px))',
           }}
         >
           {lootToasts.map((t) => (
             <div
               key={t.id}
-              className={`flex w-full items-center gap-[clamp(6px,1vw,10px)] rounded-xl border px-[clamp(8px,1.1vw,14px)] py-[clamp(5px,1.2dvh,8px)] shadow-xl ${
+              className={`flex w-full items-center gap-[calc(10*var(--ui-u))] rounded-[calc(12*var(--ui-u))] border px-[calc(12*var(--ui-u))] py-[calc(8*var(--ui-u))] shadow-xl ${
                 t.rarity >= 5
                   ? 'border-amber-400/90 bg-stone-950/50 text-amber-200 shadow-[0_0_20px_rgba(251,191,36,0.3)]'
                   : 'border-purple-400/80 bg-stone-950/50 text-purple-200 shadow-[0_0_16px_rgba(192,132,252,0.25)]'
@@ -2087,13 +2099,13 @@ function GameViewport() {
                 kind={t.name.toLowerCase().includes('shard') ? 'shard' : t.name.toLowerCase().includes('ore') || t.name.toLowerCase().includes('core') || t.name.toLowerCase().includes('dust') ? 'material' : 'artifact'}
                 rarity={t.rarity}
                 alt={t.name}
-                sizeClass="h-[clamp(24px,6.5dvh,36px)] w-[clamp(24px,6.5dvh,36px)]"
+                sizeClass="aspect-square h-[max(24px,calc(34*var(--ui-u)))] w-[max(24px,calc(34*var(--ui-u)))]"
               />
               <div className="min-w-0 flex-1">
-                <div className="font-display truncate text-[clamp(10px,1.3vw,12px)] font-extrabold">
+                <div className="font-display truncate text-[max(10px,calc(12*var(--ui-u)))] font-extrabold">
                   {'★'.repeat(t.rarity)} {t.name}
                 </div>
-                <div className="truncate text-[clamp(9px,1.1vw,10px)] text-stone-400">{t.subtitle}</div>
+                <div className="truncate text-[max(9px,calc(10.5*var(--ui-u)))] text-stone-400">{t.subtitle}</div>
               </div>
             </div>
           ))}
@@ -2103,25 +2115,25 @@ function GameViewport() {
       {/* Cinematic Wave Start Banner */}
       {waveBanner && phase === 'playing' && !anyModalOpen && (
         <div
-          className="pointer-events-none fixed left-1/2 z-25 w-[min(46vw,420px)] max-w-[90vw] -translate-x-1/2"
+          className="pointer-events-none fixed left-1/2 z-25 w-[min(calc(410*var(--ui-u)),88vw)] -translate-x-1/2"
           style={{
-            top: 'max(46px, calc(env(safe-area-inset-top, 0px) + 12dvh))',
+            top: 'calc(max(calc(12 * var(--ui-u)), env(safe-area-inset-top, 0px)) + max(var(--ui-hit-min), calc(44 * var(--ui-u))) + calc(8 * var(--ui-u)))',
           }}
         >
           <div
-            className="animate-banner-slam rounded-2xl border bg-stone-950/50 px-[clamp(12px,2vw,24px)] py-[clamp(6px,1.6dvh,10px)] text-center shadow-2xl"
+            className="animate-banner-slam rounded-[calc(14*var(--ui-u))] border bg-stone-950/50 px-[calc(20*var(--ui-u))] py-[calc(10*var(--ui-u))] text-center shadow-2xl"
             style={{
               borderColor: `${accent}99`,
               boxShadow: `0 0 28px ${accent}44`,
             }}
           >
             <div
-              className="font-display truncate text-[clamp(11px,1.8vw,17px)] font-extrabold tracking-[0.18em] uppercase"
+              className="font-display truncate text-[max(12px,calc(17*var(--ui-u)))] font-extrabold tracking-[0.18em] uppercase"
               style={{ color: accent }}
             >
               WAVE {waveBanner.wave} · {hud.waveName}
             </div>
-            <div className="mt-0.5 truncate text-[clamp(9.5px,1.3vw,12px)] font-semibold tracking-wide text-stone-200">
+            <div className="mt-0.5 truncate text-[max(10px,calc(12*var(--ui-u)))] font-semibold tracking-wide text-stone-200">
               {waveBanner.subtitle}
             </div>
           </div>
@@ -2132,20 +2144,20 @@ function GameViewport() {
       {streakCallout && !waveBanner && phase === 'playing' && !inLobby && !anyModalOpen && (
         <div
           key={streakCallout.id}
-          className="pointer-events-none fixed left-1/2 z-25 max-w-[min(44vw,380px)] -translate-x-1/2"
+          className="pointer-events-none fixed left-1/2 z-25 max-w-[min(calc(380*var(--ui-u)),88vw)] -translate-x-1/2"
           style={{
-            top: 'max(46px, calc(env(safe-area-inset-top, 0px) + 12dvh))',
+            top: 'calc(max(calc(12 * var(--ui-u)), env(safe-area-inset-top, 0px)) + max(var(--ui-hit-min), calc(44 * var(--ui-u))) + calc(8 * var(--ui-u)))',
           }}
         >
           <div
-            className="animate-banner-slam rounded-xl border bg-stone-950/50 px-[clamp(12px,1.8vw,20px)] py-[clamp(4px,1.2dvh,6px)] text-center shadow-2xl"
+            className="animate-banner-slam rounded-[calc(12*var(--ui-u))] border bg-stone-950/50 px-[calc(18*var(--ui-u))] py-[calc(8*var(--ui-u))] text-center shadow-2xl"
             style={{
               borderColor: `${streakCallout.color}aa`,
               boxShadow: `0 0 24px ${streakCallout.color}44`,
             }}
           >
             <div
-              className="font-display truncate text-[clamp(11px,1.7vw,16px)] font-black tracking-[0.18em] uppercase"
+              className="font-display truncate text-[max(12px,calc(16*var(--ui-u)))] font-black tracking-[0.18em] uppercase"
               style={{ color: streakCallout.color }}
             >
               {streakCallout.title}
@@ -2157,44 +2169,44 @@ function GameViewport() {
       {/* Wave Completed Notification + Extraction / Next Wave Choice */}
       {phase === 'playing' && !inLobby && hud.waveCleared && !anyModalOpen && (
         <div
-          className="pointer-events-auto fixed left-1/2 z-30 w-[min(54vw,420px)] max-w-[90vw] max-h-[82dvh] overflow-y-auto -translate-x-1/2 rounded-2xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 p-[clamp(10px,2.4dvh,16px)] text-center text-[#3a3126] shadow-2xl"
-          style={{ top: 'max(48px, calc(env(safe-area-inset-top, 0px) + 12dvh))' }}
+          className="pointer-events-auto fixed left-1/2 z-30 w-[clamp(320px,54vw,420px)] max-w-[92vw] max-h-[82dvh] overflow-y-auto -translate-x-1/2 rounded-[calc(16*var(--ui-u))] border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/95 via-[#e9dfcc]/95 to-[#dfd3bc]/94 p-4 text-center text-[#3a3126] shadow-2xl"
+          style={{ top: 'calc(max(calc(12 * var(--ui-u)), env(safe-area-inset-top, 0px)) + max(var(--ui-hit-min), calc(44 * var(--ui-u))) + calc(8 * var(--ui-u)))' }}
         >
-          <div className="text-[clamp(10px,2.4dvh,12px)] font-bold tracking-[0.2em] text-[#0369a1] uppercase">
+          <div className="text-[max(10.5px,calc(12*var(--ui-u)))] font-bold tracking-[0.2em] text-[#0369a1] uppercase">
             Wave {hud.wave} Cleared
           </div>
           {waveClearNotice && (
-            <div className="mt-[clamp(6px,1.5dvh,10px)] flex flex-wrap items-center justify-center gap-[clamp(4px,1vw,8px)] font-mono-num text-[clamp(10px,1.35vw,12px)] font-bold">
-              <span className="inline-flex items-center gap-1.5 rounded border border-[#0891b2]/40 bg-[#e0f2fe] px-2 py-0.5 text-[#0c4a6e]">
-                <ItemArtwork kind="shard" itemId="apo" alt="Apo Shard" sizeClass="h-[clamp(14px,4dvh,20px)] w-[clamp(14px,4dvh,20px)]" accentColor="#0891b2" />
+            <div className="mt-[calc(10*var(--ui-u))] flex flex-wrap items-center justify-center gap-[calc(8*var(--ui-u))] font-mono-num text-[max(10.5px,calc(12*var(--ui-u)))] font-bold">
+              <span className="inline-flex items-center gap-1.5 rounded-[calc(6*var(--ui-u))] border border-[#0891b2]/40 bg-[#e0f2fe] px-[calc(8*var(--ui-u))] py-[calc(4*var(--ui-u))] text-[#0c4a6e]">
+                <ItemArtwork kind="shard" itemId="apo" alt="Apo Shard" sizeClass="aspect-square h-[max(16px,calc(20*var(--ui-u)))] w-[max(16px,calc(20*var(--ui-u)))]" accentColor="#0891b2" />
                 <span>+{waveClearNotice.apoShards} Apo Shards</span>
               </span>
               {waveClearNotice.radiantShards > 0 && (
-                <span className="inline-flex items-center gap-1.5 rounded border border-amber-600/40 bg-amber-50 px-2 py-0.5 text-amber-800">
-                  <ItemArtwork kind="shard" itemId="radiant" alt="Radiant Shard" sizeClass="h-[clamp(14px,4dvh,20px)] w-[clamp(14px,4dvh,20px)]" accentColor="#d97706" />
+                <span className="inline-flex items-center gap-1.5 rounded-[calc(6*var(--ui-u))] border border-amber-600/40 bg-amber-50 px-[calc(8*var(--ui-u))] py-[calc(4*var(--ui-u))] text-amber-800">
+                  <ItemArtwork kind="shard" itemId="radiant" alt="Radiant Shard" sizeClass="aspect-square h-[max(16px,calc(20*var(--ui-u)))] w-[max(16px,calc(20*var(--ui-u)))]" accentColor="#d97706" />
                   <span>+{waveClearNotice.radiantShards} Radiant</span>
                 </span>
               )}
-              <span className="rounded border border-[#cbbba0] bg-[#faf6ee] px-2 py-0.5 text-[#352c21]">
+              <span className="rounded-[calc(6*var(--ui-u))] border border-[#cbbba0] bg-[#faf6ee] px-[calc(8*var(--ui-u))] py-[calc(4*var(--ui-u))] text-[#352c21]">
                 +{waveClearNotice.bonusExp} EXP
               </span>
             </div>
           )}
-          <div className="mt-[clamp(8px,2dvh,14px)] grid grid-cols-2 gap-[1.5vw]">
+          <div className="mt-[calc(14*var(--ui-u))] grid grid-cols-2 gap-[calc(10*var(--ui-u))]">
             <button
               type="button"
               onClick={() => engineRef.current?.returnToParkLobby()}
-              className="flex min-h-[clamp(34px,9dvh,44px)] items-center justify-center gap-1.5 rounded-xl border border-[#b49d76] bg-[#faf6ee] px-2.5 py-1.5 font-display text-[clamp(10px,1.35vw,12px)] font-extrabold text-[#3a3126] hover:bg-white active:scale-95"
+              className="flex min-h-[var(--ui-hit-min)] items-center justify-center gap-1.5 rounded-[calc(12*var(--ui-u))] border border-[#b49d76] bg-[#faf6ee] px-[calc(12*var(--ui-u))] font-display text-[max(11px,calc(12.5*var(--ui-u)))] font-extrabold text-[#3a3126] hover:bg-white active:scale-95"
             >
-              <SanctuaryPortalIcon className="h-3.5 w-3.5 shrink-0 text-[#0891b2]" />
+              <SanctuaryPortalIcon className="h-[max(14px,calc(15*var(--ui-u)))] w-[max(14px,calc(15*var(--ui-u)))] shrink-0 text-[#0891b2]" />
               <span className="truncate">Return to Park</span>
             </button>
             <button
               type="button"
               onClick={() => engineRef.current?.advanceNextWave()}
-              className="flex min-h-[clamp(34px,9dvh,44px)] items-center justify-center gap-1.5 rounded-xl border border-[#0e7490] bg-[#0891b2] px-2.5 py-1.5 font-display text-[clamp(10px,1.35vw,12px)] font-extrabold text-white hover:bg-[#0e7490] active:scale-95"
+              className="flex min-h-[var(--ui-hit-min)] items-center justify-center gap-1.5 rounded-[calc(12*var(--ui-u))] border border-[#0e7490] bg-[#0891b2] px-[calc(12*var(--ui-u))] font-display text-[max(11px,calc(12.5*var(--ui-u)))] font-extrabold text-white hover:bg-[#0e7490] active:scale-95"
             >
-              <CombatSwordsIcon className="h-3.5 w-3.5 shrink-0" />
+              <CombatSwordsIcon className="h-[max(14px,calc(15*var(--ui-u)))] w-[max(14px,calc(15*var(--ui-u)))] shrink-0" />
               <span className="truncate">Wave {hud.wave + 1}</span>
             </button>
           </div>
@@ -2205,23 +2217,23 @@ function GameViewport() {
       {phase !== 'title' && (
         <div
           className={`pointer-events-none fixed inset-0 z-10 flex flex-col justify-between hud-safe-inset transition-opacity duration-150 ${
-            fountainOpen ? 'opacity-0' : anyModalOpen ? 'opacity-15' : 'opacity-100'
+            fountainOpen || Boolean(menu) ? 'opacity-0' : anyModalOpen ? 'opacity-15' : 'opacity-100'
           }`}
         >
-          <div className="flex items-start justify-between gap-[1.5vw]">
-            {/* Top-Left Compact Status Cluster (22% width band) */}
-            <div className="pointer-events-auto w-[clamp(142px,22vw,224px)] rounded-xl border border-stone-700/75 bg-stone-950/50 px-[clamp(8px,1.1vw,12px)] py-[clamp(5px,1.2dvh,8px)] text-stone-100 shadow-lg">
+          <div className="flex items-start justify-between gap-[calc(10*var(--ui-u))]">
+            {/* Top-Left Compact Status Cluster (locked ratio with readable floor) */}
+            <div className="pointer-events-auto w-[clamp(172px,calc(226*var(--ui-u)),38vw)] rounded-[calc(12*var(--ui-u))] border border-stone-700/75 bg-stone-950/50 px-[calc(12*var(--ui-u))] py-[calc(8*var(--ui-u))] text-stone-100 shadow-lg">
               {/* Row 1: Class, Wave, Remaining Count */}
               <div className="flex items-center justify-between gap-1">
-                <div className="flex min-w-0 items-center gap-1.5">
+                <div className="flex min-w-0 items-center gap-[calc(6*var(--ui-u))]">
                   <span style={{ color: el.color }}>
-                    <ClassEmblem servantClass={activeLoadout.servantClass} className="h-[clamp(12px,1.6vw,14px)] w-[clamp(12px,1.6vw,14px)] shrink-0" />
+                    <ClassEmblem servantClass={activeLoadout.servantClass} className="h-[max(13px,calc(15*var(--ui-u)))] w-[max(13px,calc(15*var(--ui-u)))] shrink-0" />
                   </span>
-                  <span className="font-display truncate text-[clamp(10px,1.3vw,12px)] font-bold tracking-tight text-amber-400">
+                  <span className="font-display truncate text-[max(11px,calc(13*var(--ui-u)))] font-bold tracking-tight text-amber-400">
                     {inLobby ? `Park · W${hud.wave}` : `Wave ${hud.wave}`}
                   </span>
                   {!inLobby && (
-                    <span className="font-mono-num shrink-0 text-[clamp(9px,1.15vw,10.5px)] text-stone-300">
+                    <span className="font-mono-num shrink-0 text-[max(10px,calc(11*var(--ui-u)))] text-stone-300">
                       {hud.waveCleared ? '· Clear' : `· ${hud.waveRemaining} left`}
                     </span>
                   )}
@@ -2229,7 +2241,7 @@ function GameViewport() {
               </div>
 
               {/* Secondary Metrics */}
-              <div className="mt-[clamp(4px,1dvh,6px)] space-y-0.5 border-t border-stone-800/80 pt-[clamp(4px,1dvh,6px)] text-[clamp(9px,1.15vw,10.5px)]">
+              <div className="mt-[calc(5*var(--ui-u))] space-y-0.5 border-t border-stone-800/80 pt-[calc(5*var(--ui-u))] text-[max(10px,calc(11*var(--ui-u)))]">
                 <div className="flex items-center justify-between gap-1 text-stone-400">
                   <span className="truncate font-semibold text-emerald-300">
                     MR {rpg.masteryRank} · {(FOUNTAIN_TIER_LABELS[hud.fountainVisualTier] ?? FOUNTAIN_TIER_LABELS[0]).split('·')[1]?.trim() ?? 'Font'}
@@ -2241,7 +2253,7 @@ function GameViewport() {
                     <span className="shrink-0">Kills {hud.kills}</span>
                     {hud.lockedTargetName && (
                       <span className="inline-flex min-w-0 items-center gap-1 truncate text-cyan-200 capitalize">
-                        <LockOnReticleIcon className="h-2.5 w-2.5 shrink-0" />
+                        <LockOnReticleIcon className="h-[max(10px,calc(11*var(--ui-u)))] w-[max(10px,calc(11*var(--ui-u)))] shrink-0" />
                         <span className="truncate">{hud.lockedTargetName}</span>
                       </span>
                     )}
@@ -2250,10 +2262,10 @@ function GameViewport() {
               </div>
             </div>
 
-            {/* Top-Center Zone Pill + Compass Strip + Compact Boss HP & Poise Break Bar (35% width band) */}
-            <div className="flex w-[clamp(185px,35vw,380px)] flex-col items-center gap-[clamp(4px,1dvh,6px)]">
+            {/* Top-Center Zone Pill + Active Run Buffs */}
+            <div className="flex min-w-0 max-w-[min(calc(360*var(--ui-u)),36vw)] flex-col items-center gap-[calc(6*var(--ui-u))]">
               <div
-                className={`hidden items-center gap-1.5 rounded-lg border px-[1.1vw] py-[0.6dvh] text-[clamp(10px,1.2vw,11px)] font-bold tracking-wide shadow-md lg:flex ${
+                className={`hidden items-center gap-[calc(6*var(--ui-u))] rounded-[calc(10*var(--ui-u))] border px-[calc(14*var(--ui-u))] py-[calc(6*var(--ui-u))] text-[max(10.5px,calc(11.5*var(--ui-u)))] font-bold tracking-wide shadow-md lg:flex ${
                   inLobby
                     ? 'border-emerald-400/60 bg-stone-950/50 text-emerald-200'
                     : 'border-red-400/55 bg-red-950/90 text-red-100'
@@ -2261,29 +2273,29 @@ function GameViewport() {
               >
                 {inLobby ? (
                   <>
-                    <SafeZoneCrestIcon className="h-3.5 w-3.5 text-emerald-400" />
+                    <SafeZoneCrestIcon className="h-[max(13px,calc(14*var(--ui-u)))] w-[max(13px,calc(14*var(--ui-u)))] text-emerald-400" />
                     <span>{hud.zoneLabel}</span>
                   </>
                 ) : (
                   <>
-                    <DangerSkullIcon className="h-3.5 w-3.5 text-red-400" />
+                    <DangerSkullIcon className="h-[max(13px,calc(14*var(--ui-u)))] w-[max(13px,calc(14*var(--ui-u)))] text-red-400" />
                     <span>{hud.zoneLabel}</span>
                   </>
                 )}
               </div>
 
               {hud.activeZone === 'combat_zone' && hud.activeRunBuffs.length > 0 && (
-                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                <div className="flex flex-wrap items-center justify-center gap-[calc(6*var(--ui-u))]">
                   {hud.activeRunBuffs.map((buff) => {
                     const def = FOUNTAIN_RUN_BUFF_MAP[buff.id];
                     if (!def) return null;
                     return (
                       <div
                         key={buff.id}
-                        className="inline-flex items-center gap-1 rounded-md border border-violet-400/45 bg-stone-950/85 px-2 py-0.5 text-[10px] font-semibold text-violet-100 shadow-sm"
+                        className="inline-flex items-center gap-1 rounded-[calc(6*var(--ui-u))] border border-violet-400/45 bg-stone-950/85 px-[calc(8*var(--ui-u))] py-[calc(3*var(--ui-u))] text-[max(10px,calc(10.5*var(--ui-u)))] font-semibold text-violet-100 shadow-sm"
                         title={`${def.name}: ${def.effectSummary}`}
                       >
-                        <span className="truncate max-w-[130px]">{def.name.replace(/ (Draught|Tonic|Ward)$/, '')}</span>
+                        <span className="truncate max-w-[calc(130*var(--ui-u))]">{def.name.replace(/ (Draught|Tonic|Ward)$/, '')}</span>
                         <span className="font-mono-num text-cyan-300">{buff.wavesRemaining}w</span>
                       </div>
                     );
@@ -2292,17 +2304,17 @@ function GameViewport() {
               )}
             </div>
 
-            {/* Top-Right Consolidated 3-Target Utility Bar + Live Style Meter (24% width band) */}
-            <div className="flex w-[clamp(132px,24vw,250px)] flex-col items-end gap-[clamp(4px,1dvh,6px)]">
-              <div className="pointer-events-auto flex items-center justify-end gap-[clamp(4px,0.7vw,8px)]">
+            {/* Top-Right Consolidated 3-Target Utility Bar + Live Style Meter */}
+            <div className="flex shrink-0 flex-col items-end gap-[calc(8*var(--ui-u))]">
+              <div className="pointer-events-auto flex items-center justify-end gap-[calc(8*var(--ui-u))]">
                 {/* 1. Gear / Inventory */}
                 <button
                   type="button"
                   onClick={() => openMenu('character')}
                   aria-label="Gear & Inventory"
-                  className="relative flex min-h-[clamp(34px,9dvh,44px)] min-w-[clamp(34px,9dvh,44px)] items-center justify-center gap-1.5 rounded-xl border border-stone-700/85 bg-stone-950/50 px-[clamp(7px,1vw,12px)] text-[clamp(10px,1.3vw,12px)] font-bold text-stone-200 shadow-md hover:border-amber-400/60 hover:bg-stone-800 active:scale-95 whitespace-nowrap"
+                  className="relative flex min-h-[var(--ui-hit-min)] min-w-[var(--ui-hit-min)] items-center justify-center gap-[calc(6*var(--ui-u))] rounded-[calc(12*var(--ui-u))] border border-stone-700/85 bg-stone-950/50 px-[calc(12*var(--ui-u))] text-[max(11px,calc(12.5*var(--ui-u)))] font-bold text-stone-200 shadow-md hover:border-amber-400/60 hover:bg-stone-800 active:scale-95 whitespace-nowrap"
                 >
-                  <GearPackIcon className="h-[clamp(14px,1.8vw,16px)] w-[clamp(14px,1.8vw,16px)] text-sky-300" />
+                  <GearPackIcon className="h-[max(16px,calc(17*var(--ui-u)))] w-[max(16px,calc(17*var(--ui-u)))] text-sky-300" />
                   <span className="hidden md:inline">Gear</span>
                 </button>
 
@@ -2315,16 +2327,40 @@ function GameViewport() {
                     setBountyOpen(true);
                   }}
                   aria-label="Bounties & Quests"
-                  className="relative flex min-h-[clamp(34px,9dvh,44px)] min-w-[clamp(34px,9dvh,44px)] items-center justify-center gap-1.5 rounded-xl border border-amber-400/45 bg-stone-950/50 px-[clamp(7px,1vw,12px)] text-[clamp(10px,1.3vw,12px)] font-bold text-amber-200 shadow-md hover:border-amber-400 hover:bg-stone-800 active:scale-95 whitespace-nowrap"
+                  className="relative flex min-h-[var(--ui-hit-min)] min-w-[var(--ui-hit-min)] items-center justify-center gap-[calc(6*var(--ui-u))] rounded-[calc(12*var(--ui-u))] border border-amber-400/45 bg-stone-950/50 px-[calc(12*var(--ui-u))] text-[max(11px,calc(12.5*var(--ui-u)))] font-bold text-amber-200 shadow-md hover:border-amber-400 hover:bg-stone-800 active:scale-95 whitespace-nowrap"
                 >
-                  <BountyCompassIcon className="h-[clamp(14px,1.8vw,16px)] w-[clamp(14px,1.8vw,16px)] text-amber-300" />
+                  <BountyCompassIcon className="h-[max(16px,calc(17*var(--ui-u)))] w-[max(16px,calc(17*var(--ui-u)))] text-amber-300" />
                   <span className="hidden md:inline">Bounties</span>
                   {claimableOpCount > 0 && (
-                    <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-emerald-400 px-1 font-mono-num text-[9px] font-extrabold text-stone-950">
+                    <span className="absolute -top-1 -right-1 flex h-[max(16px,calc(18*var(--ui-u)))] min-w-[max(16px,calc(18*var(--ui-u)))] items-center justify-center rounded-full bg-emerald-400 px-1 font-mono-num text-[max(9px,calc(10*var(--ui-u)))] font-extrabold text-stone-950">
                       {claimableOpCount}
                     </span>
                   )}
                 </button>
+
+                {/* 2b. Battlefield Camera Mode Toggle (Isometric default / 3rd-Person optional) */}
+                {!inLobby && phase === 'playing' && (
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.toggleBattlefieldCameraMode()}
+                    title="Toggle Battlefield Camera (V): Isometric / 3rd-Person"
+                    aria-label={
+                      hud.battlefieldCameraMode === 'third_person'
+                        ? 'Switch battlefield camera to Isometric'
+                        : 'Switch battlefield camera to 3rd-Person'
+                    }
+                    className="relative flex min-h-[var(--ui-hit-min)] min-w-[var(--ui-hit-min)] items-center justify-center gap-[calc(6*var(--ui-u))] rounded-[calc(12*var(--ui-u))] border border-cyan-500/50 bg-stone-950/55 px-[calc(10*var(--ui-u))] text-[max(11px,calc(12*var(--ui-u)))] font-bold text-cyan-200 shadow-md hover:border-cyan-400 hover:bg-stone-800 active:scale-95 whitespace-nowrap"
+                  >
+                    {hud.battlefieldCameraMode === 'third_person' ? (
+                      <CameraThirdPersonIcon className="h-[max(16px,calc(17*var(--ui-u)))] w-[max(16px,calc(17*var(--ui-u)))] text-cyan-300" />
+                    ) : (
+                      <CameraIsometricIcon className="h-[max(16px,calc(17*var(--ui-u)))] w-[max(16px,calc(17*var(--ui-u)))] text-cyan-300" />
+                    )}
+                    <span className="hidden md:inline">
+                      {hud.battlefieldCameraMode === 'third_person' ? '3rd' : 'Iso'}
+                    </span>
+                  </button>
+                )}
 
                 {/* 3. Pause / Settings */}
                 <button
@@ -2333,9 +2369,13 @@ function GameViewport() {
                     phase === 'paused' ? engineRef.current?.resumeGame() : engineRef.current?.pauseGame()
                   }
                   aria-label={phase === 'paused' ? 'Resume Game' : 'Pause & Settings'}
-                  className="relative flex h-[clamp(34px,9dvh,44px)] w-[clamp(34px,9dvh,44px)] items-center justify-center rounded-xl border border-stone-700/85 bg-stone-950/50 text-stone-200 shadow-md hover:bg-stone-800 active:scale-95"
+                  className="ui-square-btn relative flex items-center justify-center rounded-[calc(12*var(--ui-u))] border border-stone-700/85 bg-stone-950/50 text-stone-200 shadow-md hover:bg-stone-800 active:scale-95"
                 >
-                  {phase === 'paused' ? <ResumePlayIcon className="h-4 w-4" /> : <PauseSigilIcon className="h-4 w-4" />}
+                  {phase === 'paused' ? (
+                    <ResumePlayIcon className="h-[max(16px,calc(17*var(--ui-u)))] w-[max(16px,calc(17*var(--ui-u)))]" />
+                  ) : (
+                    <PauseSigilIcon className="h-[max(16px,calc(17*var(--ui-u)))] w-[max(16px,calc(17*var(--ui-u)))]" />
+                  )}
                 </button>
               </div>
 
@@ -2343,11 +2383,11 @@ function GameViewport() {
               {phase === 'playing' && !inLobby && hud.combo > 0 && !anyModalOpen && (
                 <div
                   key={hud.combo}
-                  className="animate-combo-pop w-[clamp(106px,15.5vw,156px)] rounded-xl border border-amber-400/50 bg-stone-950/50 px-[clamp(7px,1vw,10px)] py-[clamp(4px,1dvh,6px)] text-right shadow-lg"
+                  className="animate-combo-pop w-[max(118px,calc(156*var(--ui-u)))] rounded-[calc(12*var(--ui-u))] border border-amber-400/50 bg-stone-950/50 px-[calc(10*var(--ui-u))] py-[calc(6*var(--ui-u))] text-right shadow-lg"
                 >
                   <div className="flex items-baseline justify-between gap-1.5">
                     <span
-                      className={`font-display text-[clamp(14px,2vw,18px)] font-black leading-none ${
+                      className={`font-display text-[max(15px,calc(19*var(--ui-u)))] font-black leading-none ${
                         hud.comboRank === 'SSS'
                           ? 'text-amber-300'
                           : hud.comboRank === 'SS'
@@ -2361,11 +2401,11 @@ function GameViewport() {
                     >
                       {hud.comboRank}
                     </span>
-                    <div className="font-mono-num truncate text-[clamp(9px,1.15vw,10.5px)] font-extrabold text-amber-200">
+                    <div className="font-mono-num truncate text-[max(9.5px,calc(11*var(--ui-u)))] font-extrabold text-amber-200">
                       {hud.combo} HIT{hud.combo > 1 ? 'S' : ''} · {hud.comboMult.toFixed(1)}x
                     </div>
                   </div>
-                  <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-stone-800">
+                  <div className="mt-1 h-[max(4px,calc(5*var(--ui-u)))] w-full overflow-hidden rounded-full bg-stone-800">
                     <div
                       className="h-full bg-amber-400 transition-transform duration-75 origin-left"
                       style={{ transform: `scaleX(${hud.comboTimerRatio})` }}
@@ -2376,10 +2416,10 @@ function GameViewport() {
             </div>
           </div>
 
-          {/* Bottom-Center Banner-Free 7-Sigil Bar / Overdrive Timer + Single-Line Health Bar (30% center band) */}
-          <div className="mx-auto flex w-[clamp(150px,30vw,280px)] flex-col gap-[clamp(3px,0.8dvh,5px)] pb-0.5">
+          {/* Bottom-Center 7-Sigil Bar / Overdrive Timer + Single-Line Health Bar */}
+          <div className="mx-auto flex w-[min(max(168px,calc(276*var(--ui-u))),38vw)] flex-col gap-[max(3px,calc(5*var(--ui-u)))] pb-0.5">
             <div
-              className="flex items-center justify-between text-[clamp(9px,2.3dvh,11px)] font-bold leading-none"
+              className="flex items-center justify-between text-[max(10px,calc(11.5*var(--ui-u)))] font-bold leading-none"
               style={{ textShadow: '0 1px 3px rgba(0, 0, 0, 0.95)' }}
             >
               <span className="truncate text-stone-200">
@@ -2407,7 +2447,7 @@ function GameViewport() {
                 aria-valuenow={Math.round(hud.overdriveActiveSec * 10) / 10}
                 aria-valuemin={0}
                 aria-valuemax={OVERDRIVE_DURATION_SEC}
-                className="h-[clamp(4px,1.2dvh,6px)] w-full overflow-hidden rounded-full bg-stone-950/60 shadow-[0_0_8px_rgba(251,191,36,0.45)]"
+                className="h-[max(5px,calc(6*var(--ui-u)))] w-full overflow-hidden rounded-full bg-stone-950/60 shadow-[0_0_8px_rgba(251,191,36,0.45)]"
               >
                 <div
                   className="h-full rounded-full bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 transition-[width] duration-100"
@@ -2421,14 +2461,14 @@ function GameViewport() {
                 aria-valuenow={Math.floor(hud.classGauge)}
                 aria-valuemin={0}
                 aria-valuemax={SIGIL_MAX_COUNT}
-                className="flex gap-[0.5vw]"
+                className="flex gap-[max(3px,calc(5*var(--ui-u)))]"
               >
                 {Array.from({ length: sigilPips }).map((_, i) => {
                   const lit = hud.classGauge >= i + 1;
                   return (
                     <span
                       key={i}
-                      className="h-[clamp(3px,0.9dvh,5px)] flex-1 rounded-full transition-colors"
+                      className="h-[max(4px,calc(5*var(--ui-u)))] flex-1 rounded-full transition-colors"
                       style={{
                         backgroundColor: lit ? el.color : 'rgba(28, 25, 23, 0.55)',
                         boxShadow: lit ? `0 0 6px ${el.color}99` : '0 1px 2px rgba(0, 0, 0, 0.7)',
@@ -2444,7 +2484,7 @@ function GameViewport() {
               aria-valuenow={Math.ceil(hud.hp)}
               aria-valuemin={0}
               aria-valuemax={hud.maxHp}
-              className="h-[clamp(4px,1.2dvh,6px)] w-full overflow-hidden rounded-full bg-stone-950/55 shadow-[0_1px_4px_rgba(0,0,0,0.85)]"
+              className="h-[max(5px,calc(6*var(--ui-u)))] w-full overflow-hidden rounded-full bg-stone-950/55 shadow-[0_1px_4px_rgba(0,0,0,0.85)]"
             >
               <div
                 className={`h-full rounded-full transition-all duration-150 ${hpColor}`}
@@ -2709,15 +2749,15 @@ function GameViewport() {
         />
       )}
 
-      {/* Pause Modal with Viewport-Percentage Sizing & 2-Column Compact Audio Grid */}
+      {/* Pause Modal with Uniform Shortest-Side Ratio Sizing */}
       {phase === 'paused' && !anyModalOpen && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#241d15]/75 modal-safe-inset">
-          <div className="max-h-[88dvh] w-[min(68vw,460px)] max-w-[92vw] overflow-y-auto rounded-2xl bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 p-[clamp(12px,2.8dvh,22px)] text-center text-[#3a3126] shadow-2xl">
+          <div className="max-h-[90dvh] w-[clamp(360px,60vw,500px)] max-w-[92vw] overflow-y-auto rounded-[calc(16*var(--ui-u))] bg-gradient-to-b from-[#ede4d2]/95 via-[#e9dfcc]/95 to-[#dfd3bc]/94 p-4 text-center text-[#3a3126] shadow-2xl">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-[clamp(1rem,4dvh,1.5rem)] font-bold text-[#352c21]">Game Paused</h2>
-              <div className="flex items-center gap-1.5">
+              <h2 className="font-display text-[max(16px,calc(22*var(--ui-u)))] font-bold text-[#352c21]">Game Paused</h2>
+              <div className="flex items-center gap-[calc(6*var(--ui-u))]">
                 <span
-                  className={`rounded-md border px-2 py-0.5 font-mono-num text-[clamp(9px,2dvh,10.5px)] font-bold ${
+                  className={`rounded-[calc(6*var(--ui-u))] border px-[calc(8*var(--ui-u))] py-[calc(3*var(--ui-u))] font-mono-num text-[max(9.5px,calc(10.5*var(--ui-u)))] font-bold ${
                     hud.fpsFailsafe.level === 0
                       ? 'border-[#cbbba0] bg-[#faf6ee] text-[#059669]'
                       : 'border-amber-400/70 bg-amber-50 text-amber-800'
@@ -2726,20 +2766,20 @@ function GameViewport() {
                 >
                   {hud.fpsFailsafe.label}
                 </span>
-                <span className="rounded-md border border-[#cbbba0] bg-[#faf6ee] px-2 py-0.5 font-mono-num text-[clamp(9.5px,2.2dvh,11px)] font-bold text-emerald-700">
+                <span className="rounded-[calc(6*var(--ui-u))] border border-[#cbbba0] bg-[#faf6ee] px-[calc(8*var(--ui-u))] py-[calc(3*var(--ui-u))] font-mono-num text-[max(10px,calc(11*var(--ui-u)))] font-bold text-emerald-700">
                   {hud.fps} FPS
                 </span>
               </div>
             </div>
-            <p className="mt-0.5 text-left font-mono-num text-[clamp(10px,2.3dvh,12px)] text-[#5c4f3d]">
+            <p className="mt-1 text-left font-mono-num text-[max(10.5px,calc(12*var(--ui-u)))] text-[#5c4f3d]">
               Wave {hud.wave} · {hud.kills} Kills · {rpg.apoShards} Shards · {rpg.bankedExp.toLocaleString()} EXP
             </p>
 
             {/* Fused Settings Bar inside Pause Banner */}
-            <div className="my-[clamp(8px,2dvh,14px)] rounded-xl border border-[#d6c9b2] bg-[#f7f2e7]/90 p-[clamp(8px,2dvh,12px)] text-left">
-              <div className="mb-[clamp(4px,1.2dvh,8px)] flex items-center justify-between text-[clamp(9px,2dvh,10px)] font-bold tracking-wider text-[#6b5c48] uppercase">
+            <div className="my-[calc(12*var(--ui-u))] rounded-[calc(12*var(--ui-u))] border border-[#d6c9b2] bg-[#f7f2e7]/90 p-[calc(12*var(--ui-u))] text-left">
+              <div className="mb-[calc(8*var(--ui-u))] flex flex-wrap items-center justify-between gap-2 text-[max(9.5px,calc(10.5*var(--ui-u)))] font-bold tracking-wider text-[#6b5c48] uppercase">
                 <span>Quick Settings &amp; Audio</span>
-                <div className="flex items-center gap-1" role="group" aria-label="Graphics Quality">
+                <div className="flex items-center gap-[calc(4*var(--ui-u))]" role="group" aria-label="Graphics Quality">
                   <span className="text-[#75654f]">Quality:</span>
                   {(['low', 'medium', 'high'] as const).map((tier) => (
                     <button
@@ -2749,7 +2789,7 @@ function GameViewport() {
                         setQualityTier(tier);
                         engineRef.current?.setQualityTier(tier);
                       }}
-                      className={`rounded px-1.5 py-0.5 text-[clamp(9px,1.9dvh,10px)] font-bold uppercase transition ${
+                      className={`ui-hit-floor rounded-[calc(6*var(--ui-u))] px-[calc(8*var(--ui-u))] py-[calc(4*var(--ui-u))] text-[max(9.5px,calc(10.5*var(--ui-u)))] font-bold uppercase transition ${
                         qualityTier === tier
                           ? 'bg-[#0891b2] text-white'
                           : 'border border-[#cbbba0] bg-[#ebe2cf] text-[#5c4f3d] hover:bg-[#faf6ee]'
@@ -2761,27 +2801,27 @@ function GameViewport() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-x-[2vw] gap-y-[clamp(6px,1.4dvh,10px)] sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-x-[calc(16*var(--ui-u))] gap-y-[calc(8*var(--ui-u))] sm:grid-cols-2">
                 {/* SFX Audio Slider */}
                 <div className="space-y-0.5">
-                  <div className="flex items-center justify-between text-[clamp(10px,2.3dvh,12px)]">
+                  <div className="flex items-center justify-between text-[max(10.5px,calc(12*var(--ui-u)))]">
                     <span className="flex items-center gap-1 text-[#352c21] font-semibold">
                       {hud.isMuted || hud.sfxVolume <= 0.01 ? (
-                        <VolumeMutedIcon className="h-3.5 w-3.5 text-red-600" />
+                        <VolumeMutedIcon className="h-[max(13px,calc(14*var(--ui-u)))] w-[max(13px,calc(14*var(--ui-u)))] text-red-600" />
                       ) : (
-                        <VolumeOnIcon className="h-3.5 w-3.5 text-[#0891b2]" />
+                        <VolumeOnIcon className="h-[max(13px,calc(14*var(--ui-u)))] w-[max(13px,calc(14*var(--ui-u)))] text-[#0891b2]" />
                       )}
                       <span>SFX</span>
                     </span>
                     <button
                       type="button"
                       onClick={() => engineRef.current?.toggleMute()}
-                      className="px-1 text-[clamp(9.5px,2.1dvh,11px)] font-bold text-[#0369a1] hover:underline"
+                      className="ui-hit-floor px-1.5 text-[max(10px,calc(11*var(--ui-u)))] font-bold text-[#0369a1] hover:underline"
                     >
                       {hud.isMuted ? 'Unmute' : 'Mute'}
                     </button>
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-[calc(6*var(--ui-u))]">
                     <input
                       type="range"
                       min="0"
@@ -2791,7 +2831,7 @@ function GameViewport() {
                       onChange={(e) => engineRef.current?.setSfxVolume(parseFloat(e.target.value))}
                       className="h-2 w-full cursor-pointer accent-[#0891b2] rounded-lg bg-[#c9bda5]"
                     />
-                    <span className="font-mono-num w-8 text-right text-[clamp(9.5px,2.1dvh,11px)] text-[#5c4f3d]">
+                    <span className="font-mono-num w-[max(32px,calc(34*var(--ui-u)))] text-right text-[max(10px,calc(11*var(--ui-u)))] text-[#5c4f3d]">
                       {Math.round(hud.sfxVolume * 100)}%
                     </span>
                   </div>
@@ -2799,20 +2839,20 @@ function GameViewport() {
 
                 {/* Music Audio Slider */}
                 <div className="space-y-0.5">
-                  <div className="flex items-center justify-between text-[clamp(10px,2.3dvh,12px)]">
+                  <div className="flex items-center justify-between text-[max(10.5px,calc(12*var(--ui-u)))]">
                     <span className="flex items-center gap-1 text-[#352c21] font-semibold">
-                      <MusicHarpIcon className="h-3.5 w-3.5 text-amber-700" />
+                      <MusicHarpIcon className="h-[max(13px,calc(14*var(--ui-u)))] w-[max(13px,calc(14*var(--ui-u)))] text-amber-700" />
                       <span>Music</span>
                     </span>
                     <button
                       type="button"
                       onClick={() => engineRef.current?.toggleMusicMute()}
-                      className="px-1 text-[clamp(9.5px,2.1dvh,11px)] font-bold text-[#0369a1] hover:underline"
+                      className="ui-hit-floor px-1.5 text-[max(10px,calc(11*var(--ui-u)))] font-bold text-[#0369a1] hover:underline"
                     >
                       {hud.isMusicMuted ? 'Unmute' : 'Mute'}
                     </button>
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-[calc(6*var(--ui-u))]">
                     <input
                       type="range"
                       min="0"
@@ -2822,7 +2862,7 @@ function GameViewport() {
                       onChange={(e) => engineRef.current?.setMusicVolume(parseFloat(e.target.value))}
                       className="h-2 w-full cursor-pointer accent-[#0891b2] rounded-lg bg-[#c9bda5]"
                     />
-                    <span className="font-mono-num w-8 text-right text-[clamp(9.5px,2.1dvh,11px)] text-[#5c4f3d]">
+                    <span className="font-mono-num w-[max(32px,calc(34*var(--ui-u)))] text-right text-[max(10px,calc(11*var(--ui-u)))] text-[#5c4f3d]">
                       {Math.round(hud.musicVolume * 100)}%
                     </span>
                   </div>
@@ -2830,20 +2870,20 @@ function GameViewport() {
 
                 {/* Camera Zoom Slider */}
                 <div className="space-y-0.5">
-                  <div className="flex items-center justify-between text-[clamp(10px,2.3dvh,12px)]">
+                  <div className="flex items-center justify-between text-[max(10.5px,calc(12*var(--ui-u)))]">
                     <span className="flex items-center gap-1 text-[#352c21] font-semibold">
-                      <ZoomLensIcon className="h-3.5 w-3.5 text-[#0891b2]" />
+                      <ZoomLensIcon className="h-[max(13px,calc(14*var(--ui-u)))] w-[max(13px,calc(14*var(--ui-u)))] text-[#0891b2]" />
                       <span>Camera Zoom</span>
                     </span>
                     <button
                       type="button"
                       onClick={() => engineRef.current?.resetZoom()}
-                      className="px-1 text-[clamp(9.5px,2.1dvh,11px)] font-bold text-[#0369a1] hover:underline"
+                      className="ui-hit-floor px-1.5 text-[max(10px,calc(11*var(--ui-u)))] font-bold text-[#0369a1] hover:underline"
                     >
                       Reset
                     </button>
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-[calc(6*var(--ui-u))]">
                     <input
                       type="range"
                       min={MIN_ZOOM}
@@ -2853,7 +2893,7 @@ function GameViewport() {
                       onChange={(e) => engineRef.current?.setZoom(parseFloat(e.target.value))}
                       className="h-2 w-full cursor-pointer accent-[#0891b2] rounded-lg bg-[#c9bda5]"
                     />
-                    <span className="font-mono-num w-9 text-right text-[clamp(9.5px,2.1dvh,11px)] text-[#5c4f3d]">
+                    <span className="font-mono-num w-[max(36px,calc(38*var(--ui-u)))] text-right text-[max(10px,calc(11*var(--ui-u)))] text-[#5c4f3d]">
                       {hud.zoom.toFixed(2)}x
                     </span>
                   </div>
@@ -2861,9 +2901,9 @@ function GameViewport() {
 
                 {/* Screen Shake Slider */}
                 <div className="space-y-0.5">
-                  <div className="flex items-center justify-between text-[clamp(10px,2.3dvh,12px)]">
+                  <div className="flex items-center justify-between text-[max(10.5px,calc(12*var(--ui-u)))]">
                     <span className="text-[#352c21] font-semibold">Screen Shake</span>
-                    <span className="font-mono-num text-[clamp(9.5px,2.1dvh,11px)] font-bold text-[#0369a1]">
+                    <span className="font-mono-num text-[max(10px,calc(11*var(--ui-u)))] font-bold text-[#0369a1]">
                       {Math.round(accessibility.shakeStrength * 100)}%
                     </span>
                   </div>
@@ -2885,9 +2925,9 @@ function GameViewport() {
 
                 {/* Bloom Strength Slider */}
                 <div className="space-y-0.5">
-                  <div className="flex items-center justify-between text-[clamp(10px,2.3dvh,12px)]">
+                  <div className="flex items-center justify-between text-[max(10.5px,calc(12*var(--ui-u)))]">
                     <span className="text-[#352c21] font-semibold">Bloom Strength</span>
-                    <span className="font-mono-num text-[clamp(9.5px,2.1dvh,11px)] font-bold text-[#0369a1]">
+                    <span className="font-mono-num text-[max(10px,calc(11*var(--ui-u)))] font-bold text-[#0369a1]">
                       {Math.round((accessibility.bloomStrength ?? 1.0) * 100)}%
                     </span>
                   </div>
@@ -2909,9 +2949,9 @@ function GameViewport() {
 
                 {/* Bloom Radius Slider */}
                 <div className="space-y-0.5">
-                  <div className="flex items-center justify-between text-[clamp(10px,2.3dvh,12px)]">
+                  <div className="flex items-center justify-between text-[max(10.5px,calc(12*var(--ui-u)))]">
                     <span className="text-[#352c21] font-semibold">Bloom Radius</span>
-                    <span className="font-mono-num text-[clamp(9.5px,2.1dvh,11px)] font-bold text-[#0369a1]">
+                    <span className="font-mono-num text-[max(10px,calc(11*var(--ui-u)))] font-bold text-[#0369a1]">
                       {Math.round((accessibility.bloomRadius ?? 1.0) * 100)}%
                     </span>
                   </div>
@@ -2933,47 +2973,57 @@ function GameViewport() {
               </div>
             </div>
 
-            <div className="flex flex-col gap-[clamp(6px,1.5dvh,8px)]">
+            <div className="flex flex-col gap-[calc(8*var(--ui-u))]">
               <button
                 type="button"
                 onClick={() => engineRef.current?.resumeGame()}
-                className="flex min-h-[clamp(36px,9dvh,44px)] w-full items-center justify-center gap-2 rounded-full border border-[#0e7490] bg-[#0891b2] px-4 py-1.5 font-display text-[clamp(11px,2.6dvh,14px)] font-bold text-white shadow-sm hover:bg-[#0e7490] active:scale-95"
+                className="flex min-h-[var(--ui-hit-min)] w-full items-center justify-center gap-2 rounded-full border border-[#0e7490] bg-[#0891b2] px-[calc(16*var(--ui-u))] font-display text-[max(12px,calc(14*var(--ui-u)))] font-bold text-white shadow-sm hover:bg-[#0e7490] active:scale-95"
               >
-                <ResumePlayIcon className="h-4 w-4" />
+                <ResumePlayIcon className="h-[max(16px,calc(16*var(--ui-u)))] w-[max(16px,calc(16*var(--ui-u)))]" />
                 <span>Resume Game</span>
               </button>
-              <div className="grid grid-cols-3 gap-[1.2vw]">
+              <div className="grid grid-cols-3 gap-[calc(8*var(--ui-u))]">
                 <button
                   type="button"
                   onClick={() => {
                     engineRef.current?.resumeGame();
                     openMenu('settings');
                   }}
-                  className="flex min-h-[clamp(34px,8.5dvh,42px)] items-center justify-center gap-1 rounded-full border border-[#b49d76] bg-[#faf6ee] px-2 py-1 font-display text-[clamp(9.5px,2.2dvh,12px)] font-bold text-[#3a3126] hover:bg-white active:scale-95"
+                  className="flex min-h-[var(--ui-hit-min)] items-center justify-center gap-1 rounded-full border border-[#b49d76] bg-[#faf6ee] px-[calc(10*var(--ui-u))] font-display text-[max(10.5px,calc(12*var(--ui-u)))] font-bold text-[#3a3126] hover:bg-white active:scale-95"
                 >
-                  <SettingsCogIcon className="h-3.5 w-3.5 shrink-0" />
+                  <SettingsCogIcon className="h-[max(14px,calc(14*var(--ui-u)))] w-[max(14px,calc(14*var(--ui-u)))] shrink-0" />
                   <span className="truncate">Settings</span>
                 </button>
                 {(() => {
-                  const isThirdPerson = accessibility.safeZoneThirdPerson ?? true;
+                  const isThirdPerson = inLobby
+                    ? (accessibility.safeZoneThirdPerson ?? true)
+                    : hud.battlefieldCameraMode === 'third_person';
                   return (
                     <button
                       type="button"
-                      title="Toggle Safe Zone camera perspective between 3rd-Person Back and Isometric"
+                      title={
+                        inLobby
+                          ? 'Toggle Safe Zone camera perspective between 3rd-Person Back and Isometric'
+                          : 'Toggle Battlefield camera perspective between Isometric (default) and 3rd-Person (V)'
+                      }
                       onClick={() => {
-                        const next = !isThirdPerson;
-                        setAccessibility((prev) => ({
-                          ...prev,
-                          safeZoneThirdPerson: next,
-                        }));
-                        engineRef.current?.setSafeZoneThirdPerson(next);
+                        if (inLobby) {
+                          const next = !isThirdPerson;
+                          setAccessibility((prev) => ({
+                            ...prev,
+                            safeZoneThirdPerson: next,
+                          }));
+                          engineRef.current?.setSafeZoneThirdPerson(next);
+                        } else {
+                          engineRef.current?.toggleBattlefieldCameraMode();
+                        }
                       }}
-                      className="flex min-h-[clamp(34px,8.5dvh,42px)] items-center justify-center gap-1 rounded-full border border-[#b49d76] bg-[#faf6ee] px-2 py-1 font-display text-[clamp(9.5px,2.2dvh,12px)] font-bold text-[#3a3126] hover:bg-white active:scale-95"
+                      className="flex min-h-[var(--ui-hit-min)] items-center justify-center gap-1 rounded-full border border-[#b49d76] bg-[#faf6ee] px-[calc(10*var(--ui-u))] font-display text-[max(10.5px,calc(12*var(--ui-u)))] font-bold text-[#3a3126] hover:bg-white active:scale-95"
                     >
                       {isThirdPerson ? (
-                        <CameraThirdPersonIcon className="h-3.5 w-3.5 shrink-0 text-[#0891b2]" />
+                        <CameraThirdPersonIcon className="h-[max(14px,calc(14*var(--ui-u)))] w-[max(14px,calc(14*var(--ui-u)))] shrink-0 text-[#0891b2]" />
                       ) : (
-                        <CameraIsometricIcon className="h-3.5 w-3.5 shrink-0 text-[#0369a1]" />
+                        <CameraIsometricIcon className="h-[max(14px,calc(14*var(--ui-u)))] w-[max(14px,calc(14*var(--ui-u)))] shrink-0 text-[#0369a1]" />
                       )}
                       <span className="truncate">{isThirdPerson ? '3rd-Person' : 'Isometric'}</span>
                     </button>
@@ -2982,9 +3032,9 @@ function GameViewport() {
                 <button
                   type="button"
                   onClick={() => engineRef.current?.returnToCharacterSelect()}
-                  className="flex min-h-[clamp(34px,8.5dvh,42px)] items-center justify-center gap-1 rounded-full border border-[#b49d76] bg-[#faf6ee] px-2 py-1 font-display text-[clamp(9.5px,2.2dvh,12px)] font-bold text-[#0369a1] hover:bg-white active:scale-95"
+                  className="flex min-h-[var(--ui-hit-min)] items-center justify-center gap-1 rounded-full border border-[#b49d76] bg-[#faf6ee] px-[calc(10*var(--ui-u))] font-display text-[max(10.5px,calc(12*var(--ui-u)))] font-bold text-[#0369a1] hover:bg-white active:scale-95"
                 >
-                  <HeroesBannerIcon className="h-3.5 w-3.5 shrink-0" />
+                  <HeroesBannerIcon className="h-[max(14px,calc(14*var(--ui-u)))] w-[max(14px,calc(14*var(--ui-u)))] shrink-0" />
                   <span className="truncate">Heroes</span>
                 </button>
               </div>
@@ -2996,53 +3046,53 @@ function GameViewport() {
       {/* Game Over Modal */}
       {phase === 'gameover' && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#241d15]/75 modal-safe-inset">
-          <div className="max-h-[88dvh] w-[min(90vw,380px)] overflow-y-auto rounded-2xl bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 p-[clamp(12px,3dvh,24px)] text-center text-[#3a3126] shadow-2xl">
-            <h2 className="font-display text-balance text-[clamp(1.15rem,4.8dvh,1.875rem)] leading-tight font-extrabold text-red-700">
+          <div className="max-h-[90dvh] w-[clamp(320px,54vw,420px)] max-w-[92vw] overflow-y-auto rounded-[calc(16*var(--ui-u))] bg-gradient-to-b from-[#ede4d2]/95 via-[#e9dfcc]/95 to-[#dfd3bc]/94 p-4 text-center text-[#3a3126] shadow-2xl">
+            <h2 className="font-display text-balance text-[max(19px,calc(28*var(--ui-u)))] leading-tight font-extrabold text-red-700">
               Fallen in Combat
             </h2>
-            <p className="mt-[clamp(4px,1.2dvh,8px)] text-[clamp(10px,2.5dvh,12px)] leading-snug text-[#5c4f3d]">
+            <p className="mt-[calc(8*var(--ui-u))] text-[max(11px,calc(12.5*var(--ui-u)))] leading-snug text-[#5c4f3d]">
               Your banked EXP ({rpg.bankedExp.toLocaleString()}) and Apo Shards ({rpg.apoShards}) are preserved. Empower at the Spring Water Sanctuary before your next deployment.
             </p>
 
-            <div className="mt-[clamp(8px,2.2dvh,18px)] grid grid-cols-3 gap-[1.5vw] rounded-xl border border-[#d6c9b2] bg-[#f7f2e7]/90 p-[clamp(8px,2dvh,12px)]">
+            <div className="mt-[calc(14*var(--ui-u))] grid grid-cols-3 gap-[calc(10*var(--ui-u))] rounded-[calc(12*var(--ui-u))] border border-[#d6c9b2] bg-[#f7f2e7]/90 p-[calc(12*var(--ui-u))]">
               <div>
-                <div className="text-[clamp(9px,2.2dvh,11px)] font-semibold text-[#6b5c48]">Kills</div>
-                <div className="font-mono-num mt-0.5 text-[clamp(14px,3.8dvh,18px)] font-bold text-[#352c21]">{hud.kills}</div>
+                <div className="text-[max(10px,calc(11*var(--ui-u)))] font-semibold text-[#6b5c48]">Kills</div>
+                <div className="font-mono-num mt-0.5 text-[max(14px,calc(18*var(--ui-u)))] font-bold text-[#352c21]">{hud.kills}</div>
               </div>
               <div>
-                <div className="text-[clamp(9px,2.2dvh,11px)] font-semibold text-[#6b5c48]">Wave</div>
-                <div className="font-mono-num mt-0.5 text-[clamp(14px,3.8dvh,18px)] font-bold text-amber-700">{hud.wave}</div>
+                <div className="text-[max(10px,calc(11*var(--ui-u)))] font-semibold text-[#6b5c48]">Wave</div>
+                <div className="font-mono-num mt-0.5 text-[max(14px,calc(18*var(--ui-u)))] font-bold text-amber-700">{hud.wave}</div>
               </div>
               <div>
-                <div className="text-[clamp(9px,2.2dvh,11px)] font-semibold text-[#6b5c48]">Shards</div>
-                <div className="font-mono-num mt-0.5 text-[clamp(14px,3.8dvh,18px)] font-bold text-[#0369a1]">{rpg.apoShards}</div>
+                <div className="text-[max(10px,calc(11*var(--ui-u)))] font-semibold text-[#6b5c48]">Shards</div>
+                <div className="font-mono-num mt-0.5 text-[max(14px,calc(18*var(--ui-u)))] font-bold text-[#0369a1]">{rpg.apoShards}</div>
               </div>
             </div>
 
-            <div className="mt-[clamp(10px,2.4dvh,20px)] flex flex-col gap-[clamp(6px,1.6dvh,10px)]">
+            <div className="mt-[calc(16*var(--ui-u))] flex flex-col gap-[calc(10*var(--ui-u))]">
               <button
                 type="button"
                 onClick={() => engineRef.current?.reviveAtParkLobby()}
-                className="flex min-h-[clamp(36px,9.5dvh,46px)] w-full items-center justify-center gap-2 rounded-full border border-[#0e7490] bg-[#0891b2] px-4 py-[clamp(6px,1.6dvh,12px)] font-display text-[clamp(11px,2.6dvh,14px)] font-extrabold text-white shadow-sm transition hover:bg-[#0e7490] active:scale-95"
+                className="flex min-h-[var(--ui-hit-min)] w-full items-center justify-center gap-2 rounded-full border border-[#0e7490] bg-[#0891b2] px-[calc(16*var(--ui-u))] font-display text-[max(12px,calc(14*var(--ui-u)))] font-extrabold text-white shadow-sm transition hover:bg-[#0e7490] active:scale-95"
               >
-                <FountainChaliceIcon className="h-4 w-4 shrink-0" />
+                <FountainChaliceIcon className="h-[max(16px,calc(16*var(--ui-u)))] w-[max(16px,calc(16*var(--ui-u)))] shrink-0" />
                 <span>Retreat to Sanctuary</span>
               </button>
-              <div className="grid grid-cols-2 gap-[1.5vw]">
+              <div className="grid grid-cols-2 gap-[calc(10*var(--ui-u))]">
                 <button
                   type="button"
                   onClick={() => engineRef.current?.restartGame()}
-                  className="flex min-h-[clamp(34px,8.5dvh,44px)] items-center justify-center gap-1.5 rounded-full border border-[#b49d76] bg-[#faf6ee] px-2.5 py-[clamp(5px,1.4dvh,10px)] font-display text-[clamp(10px,2.3dvh,12px)] font-bold text-[#3a3126] hover:bg-white active:scale-95"
+                  className="flex min-h-[var(--ui-hit-min)] items-center justify-center gap-1.5 rounded-full border border-[#b49d76] bg-[#faf6ee] px-[calc(12*var(--ui-u))] font-display text-[max(11px,calc(12.5*var(--ui-u)))] font-bold text-[#3a3126] hover:bg-white active:scale-95"
                 >
-                  <RefreshCycleIcon className="h-3.5 w-3.5 shrink-0" />
+                  <RefreshCycleIcon className="h-[max(14px,calc(14*var(--ui-u)))] w-[max(14px,calc(14*var(--ui-u)))] shrink-0" />
                   <span className="truncate">Fresh Wave 1</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => engineRef.current?.returnToCharacterSelect()}
-                  className="flex min-h-[clamp(34px,8.5dvh,44px)] items-center justify-center gap-1.5 rounded-full border border-[#b49d76] bg-[#faf6ee] px-2.5 py-[clamp(5px,1.4dvh,10px)] font-display text-[clamp(10px,2.3dvh,12px)] font-bold text-[#3a3126] hover:bg-white active:scale-95"
+                  className="flex min-h-[var(--ui-hit-min)] items-center justify-center gap-1.5 rounded-full border border-[#b49d76] bg-[#faf6ee] px-[calc(12*var(--ui-u))] font-display text-[max(11px,calc(12.5*var(--ui-u)))] font-bold text-[#3a3126] hover:bg-white active:scale-95"
                 >
-                  <HeroesBannerIcon className="h-3.5 w-3.5 shrink-0" />
+                  <HeroesBannerIcon className="h-[max(14px,calc(14*var(--ui-u)))] w-[max(14px,calc(14*var(--ui-u)))] shrink-0" />
                   <span className="truncate">Characters</span>
                 </button>
               </div>

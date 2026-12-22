@@ -46,6 +46,7 @@ import {
 } from './constants';
 import { getLodConfigForTier, QualityTier, setHierarchyLayer } from './layerBloomPass';
 import { ElementType, ServantClass } from './loadout';
+import type { TalentSlot } from './talents';
 import {
   colorizeGeometry,
   createAtlasCharacterMaterial,
@@ -2746,6 +2747,12 @@ export interface ProjectileEntity {
   fromEnemy?: boolean;
   spawnBilePool?: boolean;
   element?: ElementType | null;
+  originSlot?: TalentSlot;
+  age?: number;
+  launchVy?: number;
+  baseSpeed?: number;
+  maxSpeed?: number;
+  missileCurve?: number;
 }
 
 let nextProjId = 1;
@@ -2947,9 +2954,16 @@ export function reconfigureProjectileEntity(
   proj.fromEnemy = fromEnemy;
   proj.spawnBilePool = spawnBilePool;
   proj.element = undefined;
+  proj.originSlot = undefined;
+  proj.age = 0;
+  proj.launchVy = 0;
+  proj.baseSpeed = undefined;
+  proj.maxSpeed = undefined;
+  proj.missileCurve = 0;
 
   proj.group.position.set(x, y, z);
   proj.group.rotation.set(0, Math.atan2(dirX, dirZ), 0);
+  proj.group.scale.setScalar(1);
   proj.mesh.rotation.set(0, 0, 0);
   proj.mesh.geometry = geo;
   proj.mesh.material = mat;

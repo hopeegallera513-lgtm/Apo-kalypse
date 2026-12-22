@@ -45,6 +45,7 @@ import {
   fmtStat,
   getAvailableStoneCount,
   getDustReforgeCost,
+  getMaxWeaponAwakenRank,
   isEquipped,
   itemLevelCost,
   itemLevelExpCost,
@@ -55,7 +56,9 @@ import {
   unequipItem,
   weaponAtk,
   weaponSub,
+  getTalentLevel,
 } from '../game/rpg';
+import { formatGemEffectShort } from '../game/gemEffects';
 import { BURSTS, SKILLS } from '../game/skills';
 import {
   PLAIN_ELEMENT_VISUAL,
@@ -244,10 +247,10 @@ export const CharacterMenu: React.FC<Props> = ({
   }, [artifacts]);
 
   const primaryTealBtn =
-    'inline-flex min-h-[28px] sm:min-h-[34px] items-center justify-center gap-1 rounded-full border border-[#0e7490] bg-[#0891b2] px-3 sm:px-4 py-1 text-[10px] sm:text-[11.5px] font-bold text-white shadow-sm transition hover:bg-[#0e7490] active:scale-95 disabled:border-[#c2b59b] disabled:bg-[#d5cab4] disabled:text-[#847660] whitespace-nowrap';
+    'ui-hit-floor inline-flex min-h-[max(36px,calc(38*var(--ui-u)))] items-center justify-center gap-[calc(4*var(--ui-u))] rounded-full border border-[#0e7490] bg-[#0891b2] px-[calc(14*var(--ui-u))] py-[calc(4*var(--ui-u))] text-[max(10.5px,calc(11.5*var(--ui-u)))] font-bold text-white shadow-sm transition hover:bg-[#0e7490] active:scale-95 disabled:border-[#c2b59b] disabled:bg-[#d5cab4] disabled:text-[#847660] whitespace-nowrap';
 
   const ivoryPillBtn =
-    'inline-flex min-h-[26px] sm:min-h-[32px] items-center justify-center gap-1 rounded-full border border-[#b49d76] bg-[#faf6ee] px-2.5 sm:px-3.5 py-1 text-[10px] sm:text-[11px] font-bold text-[#3a3126] shadow-sm transition hover:bg-white active:scale-95 disabled:border-[#c2b59b] disabled:bg-[#d5cab4] disabled:text-[#847660] whitespace-nowrap';
+    'ui-hit-floor inline-flex min-h-[max(34px,calc(36*var(--ui-u)))] items-center justify-center gap-[calc(4*var(--ui-u))] rounded-full border border-[#b49d76] bg-[#faf6ee] px-[calc(12*var(--ui-u))] py-[calc(4*var(--ui-u))] text-[max(10.5px,calc(11*var(--ui-u)))] font-bold text-[#3a3126] shadow-sm transition hover:bg-white active:scale-95 disabled:border-[#c2b59b] disabled:bg-[#d5cab4] disabled:text-[#847660] whitespace-nowrap';
 
   const switchMainTab = (nextTab: MenuTab) => {
     setConfirmReset(false);
@@ -320,157 +323,150 @@ export const CharacterMenu: React.FC<Props> = ({
 
   return (
     <FadeTransition show className="contents">
-      <div className="pointer-events-none fixed inset-0 z-50 flex select-none items-center justify-between modal-safe-inset">
+      <div className="pointer-events-none fixed inset-0 z-50 flex select-none flex-col gap-2 modal-safe-inset">
         {/* Soft warm parchment edge scrims leaving the center 3D hero clear */}
         <div
           aria-hidden="true"
           className="pointer-events-none fixed inset-0 z-30"
           style={{
             background:
-              'linear-gradient(90deg, rgba(223,211,188,0.45) 0%, rgba(223,211,188,0.16) 20%, rgba(223,211,188,0.0) 38%, rgba(223,211,188,0.10) 56%, rgba(223,211,188,0.48) 100%)',
+              'linear-gradient(90deg, rgba(223,211,188,0.42) 0%, rgba(223,211,188,0.14) 20%, rgba(223,211,188,0.0) 38%, rgba(223,211,188,0.10) 56%, rgba(223,211,188,0.46) 100%)',
           }}
         />
 
-        {/* Top-Left Element Medallion + Element / Class Header */}
-        <div
-          className="pointer-events-auto fixed z-50 flex items-center gap-2 sm:gap-2.5 rounded-full border border-[#bfa984]/85 bg-[#ede4d2]/95 pr-3 pl-1 py-1 shadow-md"
-          style={{
-            top: 'max(1.4dvh, env(safe-area-inset-top, 0px))',
-            left: 'max(1.5vw, env(safe-area-inset-left, 0px))',
-          }}
+        {/* Row 1: Non-Overlapping Top Header Bar */}
+        <header
+          onPointerDown={(e) => e.stopPropagation()}
+          className="pointer-events-auto relative z-50 flex shrink-0 items-center justify-between gap-2"
         >
-          <span
-            className="flex h-[clamp(26px,5.6dvh,34px)] w-[clamp(26px,5.6dvh,34px)] shrink-0 items-center justify-center rounded-full border border-[#bfa77c] bg-[#faf6ee] shadow-sm"
-            style={{ color: primaryEquippedElement ? el.color : '#64748b' }}
-          >
-            {primaryEquippedElement ? (
-              <ElementEmblem element={primaryEquippedElement} className="h-[58%] w-[58%]" />
-            ) : (
-              <ClassEmblem servantClass={loadout.servantClass} className="h-[58%] w-[58%]" />
-            )}
-          </span>
-          <div className="min-w-0">
-            <div className="font-display truncate text-[clamp(11px,1.45vw,15px)] font-bold tracking-wide text-[#352c21]">
-              <span>{el.name}</span>
-              <span className="mx-1 text-[#8c7b64]">/</span>
-              <span className="text-[#0369a1]">{cls.name}</span>
+          {/* Top-Left Element Medallion + Element / Class Header */}
+          <div className="flex min-w-0 items-center gap-2 rounded-full border border-[#bfa984]/85 bg-[#ede4d2]/95 py-1 pr-3 pl-1 shadow-md">
+            <span
+              className="flex aspect-square h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#bfa77c] bg-[#faf6ee] shadow-sm"
+              style={{ color: primaryEquippedElement ? el.color : '#64748b' }}
+            >
+              {primaryEquippedElement ? (
+                <ElementEmblem element={primaryEquippedElement} className="h-[58%] w-[58%]" />
+              ) : (
+                <ClassEmblem servantClass={loadout.servantClass} className="h-[58%] w-[58%]" />
+              )}
+            </span>
+            <div className="min-w-0">
+              <div className="font-display truncate text-[13px] font-bold tracking-wide text-[#352c21]">
+                <span>{el.name}</span>
+                <span className="mx-1 text-[#8c7b64]">/</span>
+                <span className="text-[#0369a1]">{cls.name}</span>
+              </div>
             </div>
           </div>
-        </div>
 
-        {/* Top-Right Compact Currency Strip + Settings + Close (X) */}
-        <div
-          className="pointer-events-auto fixed z-50 flex items-center gap-1.5 sm:gap-2"
-          style={{
-            top: 'max(1.4dvh, env(safe-area-inset-top, 0px))',
-            right: 'max(1.5vw, env(safe-area-inset-right, 0px))',
-          }}
-          onPointerDown={(e) => e.stopPropagation()}
-        >
-          <div className="hidden md:flex items-center gap-2 rounded-full border border-[#bfa984]/85 bg-[#ede4d2]/95 px-3 py-1 font-mono-num text-[11px] font-bold text-[#3a3126] shadow-sm">
-            <span className="text-amber-800">Gold {(rpg.gold ?? 0).toLocaleString()}</span>
-            <span className="text-[#a89a81]">·</span>
-            <span className="text-[#0369a1]">EXP {rpg.bankedExp.toLocaleString()}</span>
-            <span className="text-[#a89a81]">·</span>
-            <span className="text-amber-700">Shards {rpg.apoShards}</span>
-            <span className="text-[#a89a81]">·</span>
-            <span className="text-[#5c4f3d]">Ore {rpg.materials.ore}</span>
-            <span className="text-[#a89a81]">·</span>
-            <span className="text-violet-700">Dust {rpg.materials.aetherDust}</span>
+          {/* Top-Right Compact Currency Strip + Settings + Close (X) */}
+          <div className="flex shrink-0 items-center gap-1.5">
+            <div className="hidden items-center gap-2 rounded-full border border-[#bfa984]/85 bg-[#ede4d2]/95 px-3 py-1.5 font-mono-num text-[11px] font-bold text-[#3a3126] shadow-sm sm:flex">
+              <span className="text-[#0369a1] whitespace-nowrap">EXP {rpg.bankedExp.toLocaleString()}</span>
+              <span className="text-[#a89a81]">·</span>
+              <span className="text-amber-700 whitespace-nowrap">Shards {rpg.apoShards}</span>
+              <span className="text-[#a89a81]">·</span>
+              <span className="text-[#5c4f3d] whitespace-nowrap">Ore {rpg.materials.ore}</span>
+              <span className="text-[#a89a81]">·</span>
+              <span className="text-violet-700 whitespace-nowrap">Dust {rpg.materials.aetherDust}</span>
+            </div>
+
+            <button
+              type="button"
+              aria-label="Settings & Cloud"
+              onClick={() => switchMainTab(tab === 'settings' ? 'character' : 'settings')}
+              className={`ui-square-btn flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full border shadow-md transition hover:scale-105 active:scale-95 ${
+                tab === 'settings'
+                  ? 'border-[#0e7490] bg-[#0891b2] text-white'
+                  : 'border-[#bfb095] bg-[#f5efe2]/95 text-[#5c4f3d] hover:bg-white'
+              }`}
+            >
+              <SettingsCogIcon className="h-[18px] w-[18px]" />
+            </button>
+
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={onClose}
+              className="ui-square-btn flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full border border-[#bfb095] bg-[#f5efe2]/95 text-[#5c4f3d] shadow-md transition hover:scale-105 hover:bg-white active:scale-95"
+            >
+              <CloseRuneIcon className="h-[18px] w-[18px]" />
+            </button>
           </div>
+        </header>
 
-          <button
-            type="button"
-            aria-label="Settings & Cloud"
-            onClick={() => switchMainTab(tab === 'settings' ? 'character' : 'settings')}
-            className={`flex h-[clamp(30px,6.6dvh,38px)] w-[clamp(30px,6.6dvh,38px)] items-center justify-center rounded-full border shadow-md transition hover:scale-105 active:scale-95 ${
-              tab === 'settings'
-                ? 'border-[#0e7490] bg-[#0891b2] text-white'
-                : 'border-[#bfb095] bg-[#f5efe2]/90 text-[#5c4f3d] hover:bg-white'
-            }`}
+        {/* Row 2: Main Body (Left Nav + Content Area) */}
+        <div className="pointer-events-none relative z-40 flex min-h-0 flex-1 items-center justify-between gap-[clamp(8px,1.5vw,20px)]">
+          {/* Left Floating Navigation Tabs (6 main buttons) */}
+          <nav
+            aria-label="Character menu sections"
+            onPointerDown={(e) => e.stopPropagation()}
+            className="pointer-events-auto z-40 flex max-h-full w-[clamp(142px,18vw,202px)] shrink-0 flex-col justify-center gap-1.5 overflow-y-auto"
           >
-            <SettingsCogIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-          </button>
-
-          <button
-            type="button"
-            aria-label="Close"
-            onClick={onClose}
-            className="flex h-[clamp(30px,6.6dvh,38px)] w-[clamp(30px,6.6dvh,38px)] items-center justify-center rounded-full border border-[#bfb095] bg-[#f5efe2]/95 text-[#5c4f3d] shadow-md transition hover:scale-105 hover:bg-white active:scale-95"
-          >
-            <CloseRuneIcon className="h-4 w-4" />
-          </button>
-        </div>
-
-        {/* Left Floating Navigation Tabs (6 main buttons) */}
-        <nav
-          aria-label="Character menu sections"
-          onPointerDown={(e) => e.stopPropagation()}
-          className="pointer-events-auto z-40 flex w-[clamp(108px,16.5vw,192px)] flex-col gap-[clamp(3px,1dvh,8px)] pl-1"
-        >
-          {LEFT_NAV_TABS.map((item) => {
-            const active = tab === item.id || (item.id === 'weapon' && tab === 'bag');
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => switchMainTab(item.id)}
-                className={`group relative flex min-h-[clamp(28px,6dvh,38px)] w-full items-center gap-2 rounded-r-full px-2.5 py-1 text-left transition-all ${
-                  active
-                    ? 'border border-l-0 border-[#bfa77c] text-[#2e261c] shadow-sm'
-                    : 'border border-l-0 border-[#cbbba0]/60 text-[#4a3e30] hover:text-[#2e261c]'
-                }`}
-                style={{
-                  background: active
-                    ? 'linear-gradient(90deg, rgba(250,246,238,0.96) 0%, rgba(237,228,210,0.88) 80%, rgba(223,211,188,0.6) 100%)'
-                    : 'linear-gradient(90deg, rgba(233,223,204,0.82) 0%, rgba(223,211,188,0.62) 78%, rgba(223,211,188,0.18) 100%)',
-                }}
-              >
-                <span
-                  aria-hidden="true"
-                  className={`shrink-0 text-[clamp(10px,1.25vw,13px)] leading-none transition-transform ${
-                    active ? 'scale-110 text-[#0891b2]' : 'text-[#75654f] group-hover:text-[#0891b2]'
-                  }`}
-                >
-                  {active ? '◈' : '◆'}
-                </span>
-                <span
-                  className={`font-display min-w-0 tracking-wide whitespace-nowrap transition-all ${
+            {LEFT_NAV_TABS.map((item) => {
+              const active = tab === item.id || (item.id === 'weapon' && tab === 'bag');
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => switchMainTab(item.id)}
+                  className={`ui-hit-floor group relative flex min-h-[36px] w-full items-center gap-2 rounded-r-full px-3 py-1 text-left transition-all ${
                     active
-                      ? 'text-[clamp(10.5px,1.35vw,13.5px)] font-extrabold'
-                      : 'text-[clamp(9.5px,1.15vw,12px)] font-bold'
+                      ? 'border border-l-0 border-[#bfa77c] text-[#2e261c] shadow-sm'
+                      : 'border border-l-0 border-[#cbbba0]/70 text-[#4a3e30] hover:text-[#2e261c]'
                   }`}
+                  style={{
+                    background: active
+                      ? 'linear-gradient(90deg, rgba(250,246,238,0.97) 0%, rgba(237,228,210,0.92) 82%, rgba(223,211,188,0.72) 100%)'
+                      : 'linear-gradient(90deg, rgba(233,223,204,0.88) 0%, rgba(223,211,188,0.74) 80%, rgba(223,211,188,0.34) 100%)',
+                  }}
                 >
-                  {item.label}
-                </span>
-                {active && (
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute right-5 bottom-0 left-2.5 h-[2px] rounded-full bg-gradient-to-r from-[#0891b2] via-[#2dd4bf] to-transparent"
-                  />
-                )}
-              </button>
-            );
-          })}
-        </nav>
+                    className={`shrink-0 text-[11px] leading-none transition-transform ${
+                      active ? 'scale-110 text-[#0891b2]' : 'text-[#75654f] group-hover:text-[#0891b2]'
+                    }`}
+                  >
+                    {active ? '◈' : '◆'}
+                  </span>
+                  <span
+                    className={`font-display min-w-0 truncate tracking-wide whitespace-nowrap transition-all ${
+                      active
+                        ? 'text-[12px] font-extrabold'
+                        : 'text-[11.5px] font-bold'
+                    }`}
+                  >
+                    {item.label}
+                  </span>
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute right-4 bottom-0 left-2.5 h-[2px] rounded-full bg-gradient-to-r from-[#0891b2] via-[#2dd4bf] to-transparent"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
 
-        {tab === 'skills' ? (
-          <CombatTalentsMenu
-            rpg={rpg}
-            servantClass={loadout.servantClass}
-            onRpg={onRpg}
-            onDragRotate={onDragRotate}
-          />
-        ) : (
-          <>
-            {/* Center Open 3D Character Viewport + Floating Orbital Artifact Ring on ARTIFACTS */}
-            <div className="relative h-[76dvh] flex-1 pointer-events-none">
-              {tab === 'artifacts' && (
-                <div className="pointer-events-none absolute inset-0 z-40">
-                  <div
-                    aria-hidden="true"
-                    className="absolute top-1/2 left-1/2 h-[clamp(150px,42dvh,290px)] w-[clamp(150px,42dvh,290px)] -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#bfa77c]/55"
-                  />
+          {tab === 'skills' ? (
+            <CombatTalentsMenu
+              rpg={rpg}
+              servantClass={loadout.servantClass}
+              onRpg={onRpg}
+              onDragRotate={onDragRotate}
+            />
+          ) : (
+            <>
+              {/* Center Open 3D Character Viewport + Floating Orbital Artifact Ring on ARTIFACTS */}
+              <div className="relative h-full min-h-0 flex-1 pointer-events-none">
+                {tab === 'artifacts' && (
+                  <div className="pointer-events-none absolute inset-0 z-40">
+                    <div
+                      aria-hidden="true"
+                      className="absolute top-1/2 left-1/2 aspect-square h-[min(270px,78%)] -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#bfa77c]/55"
+                    />
                   {ORBITAL_NODE_LAYOUT.map(({ slot, shortLabel, positionClass }) => {
                     const eqArt = artifacts.find((a) => a.slot === slot);
                     const isSelected = artifactView === 'slot' && activeArtifactSlot === slot;
@@ -481,10 +477,10 @@ export const CharacterMenu: React.FC<Props> = ({
                         aria-label={SLOT_LABEL[slot]}
                         onPointerDown={(e) => e.stopPropagation()}
                         onClick={() => inspectArtifactInSlotDrawer(slot, eqArt)}
-                        className={`pointer-events-auto group absolute flex flex-col items-center gap-0.5 transition-transform hover:scale-105 active:scale-95 ${positionClass}`}
+                        className={`pointer-events-auto group absolute flex min-h-[var(--ui-hit-min)] min-w-[var(--ui-hit-min)] flex-col items-center gap-0.5 transition-transform hover:scale-105 active:scale-95 ${positionClass}`}
                       >
                         <div
-                          className={`relative flex h-[clamp(36px,7.6dvh,54px)] w-[clamp(36px,7.6dvh,54px)] items-center justify-center rounded-full border-2 transition-all ${
+                          className={`relative flex aspect-square h-[max(44px,calc(52*var(--ui-u)))] w-[max(44px,calc(52*var(--ui-u)))] items-center justify-center rounded-full border-2 transition-all ${
                             isSelected
                               ? 'border-[#0891b2] bg-[#faf6ee] ring-2 ring-[#0891b2]/45 shadow-lg'
                               : eqArt
@@ -501,17 +497,17 @@ export const CharacterMenu: React.FC<Props> = ({
                               sizeClass="h-[74%] w-[74%] rounded-full"
                             />
                           ) : (
-                            <SparkleStarIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-[#8c7b64]" />
+                            <SparkleStarIcon className="h-[max(15px,calc(17*var(--ui-u)))] w-[max(15px,calc(17*var(--ui-u)))] text-[#8c7b64]" />
                           )}
-                          <span className="font-mono-num absolute -bottom-1 rounded-full border border-[#bfa77c] bg-[#faf6ee] px-1 py-0 text-[8px] sm:text-[9px] font-bold text-[#352c21] shadow-sm">
+                          <span className="font-mono-num absolute -bottom-1 rounded-full border border-[#bfa77c] bg-[#faf6ee] px-1 py-0 text-[max(8.5px,calc(9*var(--ui-u)))] font-bold text-[#352c21] shadow-sm">
                             {eqArt ? `+${eqArt.level}` : 'Empty'}
                           </span>
                         </div>
-                        <span className="max-w-[78px] truncate rounded-full bg-[#ede4d2]/90 px-1.5 py-0.2 text-[9px] sm:text-[10px] font-bold text-[#352c21] shadow-sm">
+                        <span className="max-w-[calc(80*var(--ui-u))] truncate rounded-full bg-[#ede4d2]/90 px-1.5 py-0.2 text-[max(9px,calc(10*var(--ui-u)))] font-bold text-[#352c21] shadow-sm">
                           {eqArt ? eqArt.name : shortLabel}
                         </span>
                         {eqArt && (
-                          <span className="rounded-full bg-[#ede4d2]/90 px-1 py-0 text-[8px] sm:text-[8.5px] leading-tight tracking-tight text-amber-600 shadow-sm">
+                          <span className="rounded-full bg-[#ede4d2]/90 px-1 py-0 text-[max(8px,calc(8.5*var(--ui-u)))] leading-tight tracking-tight text-amber-600 shadow-sm">
                             {stars(eqArt.rarity)}
                           </span>
                         )}
@@ -522,10 +518,10 @@ export const CharacterMenu: React.FC<Props> = ({
               )}
             </div>
 
-            {/* Right-Hand Floating Fountain-Palette Panel (Mobile-Compact Sizing) */}
+            {/* Right-Hand Floating Fountain-Palette Panel (Readable clamped width, full Row 2 height) */}
             <aside
               onPointerDown={(e) => e.stopPropagation()}
-              className="pointer-events-auto z-40 mt-[clamp(28px,6.5dvh,42px)] flex max-h-[82dvh] w-[clamp(206px,45vw,340px)] sm:w-[clamp(248px,37vw,372px)] flex-col overflow-hidden rounded-xl sm:rounded-2xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/92 via-[#e9dfcc]/92 to-[#dfd3bc]/90 text-[#3a3126] shadow-[-16px_0_48px_rgba(0,0,0,0.45)]"
+              className="pointer-events-auto z-40 flex h-full max-h-full w-[clamp(278px,39vw,408px)] max-w-[50vw] shrink-0 flex-col overflow-hidden rounded-2xl border border-[#bfa984]/85 bg-gradient-to-b from-[#ede4d2]/95 via-[#e9dfcc]/95 to-[#dfd3bc]/94 text-[#3a3126] shadow-[-16px_0_48px_rgba(0,0,0,0.45)]"
             >
               {!inLobby && (isWeaponTab || tab === 'artifacts') && (
                 <div className="flex items-center gap-1.5 border-b border-[#38bdf8]/60 bg-[#e0f2fe]/95 px-2.5 sm:px-3.5 py-1 text-[9.5px] sm:text-[10.5px] font-semibold text-[#0c4a6e]">
@@ -635,17 +631,17 @@ export const CharacterMenu: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={() => setAttrDetailsOpen(false)}
-                        className="inline-flex items-center gap-1 text-[10.5px] sm:text-xs font-semibold text-[#5c4f3d] hover:text-[#2e261c]"
+                        className="ui-hit-floor inline-flex items-center gap-1 text-[max(10.5px,calc(12*var(--ui-u)))] font-semibold text-[#5c4f3d] hover:text-[#2e261c]"
                       >
-                        <ChevronLeftIcon className="h-3.5 w-3.5" />
+                        <ChevronLeftIcon className="h-[max(13px,calc(14*var(--ui-u)))] w-[max(13px,calc(14*var(--ui-u)))]" />
                         <span>Back</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => onRpg(autoEquipBest(rpg, loadout))}
-                        className="inline-flex items-center gap-1 text-[10.5px] sm:text-xs font-bold text-[#0891b2] hover:text-[#0e7490]"
+                        className="ui-hit-floor inline-flex items-center gap-1 text-[max(10.5px,calc(12*var(--ui-u)))] font-bold text-[#0891b2] hover:text-[#0e7490]"
                       >
-                        <SparkleStarIcon className="h-3 w-3" />
+                        <SparkleStarIcon className="h-[max(12px,calc(13*var(--ui-u)))] w-[max(12px,calc(13*var(--ui-u)))]" />
                         <span>Auto-Equip Best</span>
                       </button>
                     </div>
@@ -759,12 +755,12 @@ export const CharacterMenu: React.FC<Props> = ({
                             type="button"
                             aria-label={favoriteIds[activeWeapon.id] ? 'Unlock weapon' : 'Lock weapon'}
                             onClick={() => toggleFavorite(activeWeapon.id)}
-                            className="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full border border-[#bfb095] bg-[#f5efe2]/85 text-[#5c4f3d] transition hover:bg-white"
+                            className="ui-square-btn flex h-[max(var(--ui-hit-min),calc(44*var(--ui-u)))] w-[max(var(--ui-hit-min),calc(44*var(--ui-u)))] shrink-0 items-center justify-center rounded-full border border-[#bfb095] bg-[#f5efe2]/85 text-[#5c4f3d] transition hover:bg-white"
                           >
                             {favoriteIds[activeWeapon.id] || lockedItemIds?.has(activeWeapon.id) ? (
-                              <PadlockLockedIcon className="h-3.5 w-3.5 text-amber-700" />
+                              <PadlockLockedIcon className="h-[max(15px,calc(16*var(--ui-u)))] w-[max(15px,calc(16*var(--ui-u)))] text-amber-700" />
                             ) : (
-                              <PadlockUnlockedIcon className="h-3.5 w-3.5" />
+                              <PadlockUnlockedIcon className="h-[max(15px,calc(16*var(--ui-u)))] w-[max(15px,calc(16*var(--ui-u)))]" />
                             )}
                           </button>
                         </div>
@@ -783,19 +779,19 @@ export const CharacterMenu: React.FC<Props> = ({
                           return (
                             <>
                               <div className="grid grid-cols-2 gap-2 rounded-lg border border-[#d6c9b2] bg-[#f7f2e7]/90 px-2.5 py-2">
-                                <div>
-                                  <div className="text-[9.5px] sm:text-[10.5px] font-semibold text-[#6b5c48]">
+                                <div className="min-w-0">
+                                  <div className="text-[10px] font-semibold text-[#6b5c48]">
                                     Base ATK
                                   </div>
-                                  <div className="font-mono-num mt-0.5 text-base sm:text-[22px] leading-none font-extrabold text-[#0369a1]">
+                                  <div className="font-mono-num mt-0.5 text-[18px] leading-none font-extrabold text-[#0369a1]">
                                     {weaponAtk(activeWeapon)}
                                   </div>
                                 </div>
-                                <div>
-                                  <div className="text-[9.5px] sm:text-[10.5px] font-semibold text-[#6b5c48] truncate">
+                                <div className="min-w-0">
+                                  <div className="text-[10px] font-semibold text-[#6b5c48]">
                                     {STAT_LABEL[sub.stat]}
                                   </div>
-                                  <div className="font-mono-num mt-0.5 text-base sm:text-[22px] leading-none font-extrabold text-[#0369a1]">
+                                  <div className="font-mono-num mt-0.5 text-[18px] leading-none font-extrabold text-[#0369a1]">
                                     {fmtStat(sub.stat, sub.value)}
                                   </div>
                                 </div>
@@ -807,7 +803,7 @@ export const CharacterMenu: React.FC<Props> = ({
                                     {stars(activeWeapon.rarity)}
                                   </span>
                                   <span className="font-mono-num rounded-full border border-[#cbbba0] bg-[#ebe2cf] px-2 py-0.5 text-[10px] sm:text-[11px] font-bold text-[#352c21]">
-                                    Lv.{activeWeapon.level}/{itemMaxLevel(activeWeapon)}
+                                    Lv.{activeWeapon.level}/{itemMaxLevel(activeWeapon, rpg.fountainStatueLevel)}
                                   </span>
                                 </div>
 
@@ -869,9 +865,9 @@ export const CharacterMenu: React.FC<Props> = ({
                           <button
                             type="button"
                             onClick={() => setWeaponView('showcase')}
-                            className="inline-flex items-center gap-1 text-[10.5px] sm:text-xs font-semibold text-[#5c4f3d] hover:text-[#2e261c]"
+                            className="ui-hit-floor inline-flex items-center gap-1 text-[max(10.5px,calc(12*var(--ui-u)))] font-semibold text-[#5c4f3d] hover:text-[#2e261c]"
                           >
-                            <ChevronLeftIcon className="h-3.5 w-3.5" />
+                            <ChevronLeftIcon className="h-[max(13px,calc(14*var(--ui-u)))] w-[max(13px,calc(14*var(--ui-u)))]" />
                             <span>Back</span>
                           </button>
                           <span className="text-[10.5px] sm:text-xs font-bold text-[#352c21]">
@@ -924,7 +920,7 @@ export const CharacterMenu: React.FC<Props> = ({
                                       onRpg(equipItem(rpg, w.id));
                                       setForgeNote(`Equipped ${w.name}.`);
                                     }}
-                                    className="rounded-full border border-[#0e7490] bg-[#0891b2] px-2.5 py-0.5 text-[10px] font-bold text-white hover:bg-[#0e7490] shrink-0"
+                                    className="ui-hit-floor min-h-[max(30px,calc(32*var(--ui-u)))] rounded-full border border-[#0e7490] bg-[#0891b2] px-[calc(10*var(--ui-u))] text-[max(10px,calc(10.5*var(--ui-u)))] font-bold text-white hover:bg-[#0e7490] shrink-0"
                                   >
                                     Equip
                                   </button>
@@ -943,9 +939,9 @@ export const CharacterMenu: React.FC<Props> = ({
                           <button
                             type="button"
                             onClick={() => setWeaponView('showcase')}
-                            className="inline-flex items-center gap-1 text-[10.5px] sm:text-xs font-semibold text-[#5c4f3d] hover:text-[#2e261c]"
+                            className="ui-hit-floor inline-flex items-center gap-1 text-[max(10.5px,calc(12*var(--ui-u)))] font-semibold text-[#5c4f3d] hover:text-[#2e261c]"
                           >
-                            <ChevronLeftIcon className="h-3.5 w-3.5" />
+                            <ChevronLeftIcon className="h-[max(13px,calc(14*var(--ui-u)))] w-[max(13px,calc(14*var(--ui-u)))]" />
                             <span>Back</span>
                           </button>
                           <span className="font-mono-num text-[10px] sm:text-[11px] font-bold text-[#0369a1]">
@@ -966,7 +962,7 @@ export const CharacterMenu: React.FC<Props> = ({
                               {activeWeapon.name}
                             </div>
                             <div className="text-[10px] sm:text-[11px] font-semibold text-amber-700">
-                              {stars(activeWeapon.rarity)} Lv.{activeWeapon.level}/{itemMaxLevel(activeWeapon)} · R{activeWeapon.awakeningRank ?? 1}
+                              {stars(activeWeapon.rarity)} Lv.{activeWeapon.level}/{itemMaxLevel(activeWeapon, rpg.fountainStatueLevel)} · R{activeWeapon.awakeningRank ?? 1}
                             </div>
                           </div>
                         </div>
@@ -987,7 +983,8 @@ export const CharacterMenu: React.FC<Props> = ({
                         ) : (() => {
                           const oreCost = itemLevelCost(activeWeapon);
                           const expCost = itemLevelExpCost(activeWeapon);
-                          const isMaxed = activeWeapon.level >= itemMaxLevel(activeWeapon);
+                          const isMaxed = activeWeapon.level >= itemMaxLevel(activeWeapon, rpg.fountainStatueLevel);
+                          const maxAwakenRank = getMaxWeaponAwakenRank(rpg.fountainStatueLevel);
                           const lackOre = rpg.materials.ore < oreCost;
                           const lackExp = rpg.bankedExp < expCost;
                           return (
@@ -1032,7 +1029,7 @@ export const CharacterMenu: React.FC<Props> = ({
                               type="button"
                               disabled={
                                 !inLobby ||
-                                (activeWeapon.awakeningRank ?? 1) >= 5 ||
+                                (activeWeapon.awakeningRank ?? 1) >= maxAwakenRank ||
                                 rpg.materials.awakeningShard < (activeWeapon.awakeningRank ?? 1) ||
                                 rpg.materials.ore < (activeWeapon.awakeningRank ?? 1) * 4
                               }
@@ -1049,8 +1046,8 @@ export const CharacterMenu: React.FC<Props> = ({
                             >
                               <FlameEssenceIcon className="h-3 w-3 shrink-0 text-amber-700" />
                               <span className="truncate">
-                                {(activeWeapon.awakeningRank ?? 1) >= 5
-                                  ? 'Max Refinement (R5)'
+                                {(activeWeapon.awakeningRank ?? 1) >= maxAwakenRank
+                                  ? `Max Refinement (R${maxAwakenRank})`
                                   : `Awaken R${(activeWeapon.awakeningRank ?? 1) + 1} (${activeWeapon.awakeningRank ?? 1} Shard, ${(activeWeapon.awakeningRank ?? 1) * 4} Ore)`}
                               </span>
                             </button>
@@ -1193,17 +1190,17 @@ export const CharacterMenu: React.FC<Props> = ({
                           <button
                             type="button"
                             onClick={() => setArtifactView('summary')}
-                            className="inline-flex items-center gap-1 text-[10.5px] sm:text-xs font-semibold text-[#5c4f3d] hover:text-[#2e261c]"
+                            className="ui-hit-floor inline-flex items-center gap-1 text-[max(10.5px,calc(12*var(--ui-u)))] font-semibold text-[#5c4f3d] hover:text-[#2e261c]"
                           >
-                            <ChevronLeftIcon className="h-3.5 w-3.5" />
+                            <ChevronLeftIcon className="h-[max(13px,calc(14*var(--ui-u)))] w-[max(13px,calc(14*var(--ui-u)))]" />
                             <span>Back</span>
                           </button>
-                          <span className="text-[10.5px] sm:text-xs font-bold text-[#0369a1]">
+                          <span className="text-[max(10.5px,calc(12*var(--ui-u)))] font-bold text-[#0369a1]">
                             {SLOT_LABEL[activeArtifactSlot]}
                           </span>
                         </div>
 
-                        <div className="flex flex-wrap gap-1">
+                        <div className="flex flex-wrap gap-[calc(4*var(--ui-u))]">
                           {ARTIFACT_SLOTS.map((slot) => (
                             <button
                               key={slot}
@@ -1212,7 +1209,7 @@ export const CharacterMenu: React.FC<Props> = ({
                                 const eq = artifacts.find((a) => a.slot === slot);
                                 inspectArtifactInSlotDrawer(slot, eq);
                               }}
-                              className={`rounded-full px-2 py-0.5 text-[9.5px] sm:text-[10px] font-bold capitalize transition ${
+                              className={`ui-hit-floor min-h-[max(30px,calc(32*var(--ui-u)))] rounded-full px-[calc(9*var(--ui-u))] text-[max(10px,calc(10.5*var(--ui-u)))] font-bold capitalize transition ${
                                 activeArtifactSlot === slot
                                   ? 'border border-[#0891b2] bg-[#0891b2] text-white'
                                   : 'border border-[#cbbba0] bg-[#f7f2e7]/85 text-[#5c4f3d] hover:bg-[#faf6ee]'
@@ -1269,7 +1266,7 @@ export const CharacterMenu: React.FC<Props> = ({
                                         e.stopPropagation();
                                         onRpg(unequipItem(rpg, a.id));
                                       }}
-                                      className="rounded-full border border-[#b49d76] bg-[#faf6ee] px-2 py-0.5 text-[9.5px] font-semibold text-[#3a3126] hover:bg-white shrink-0"
+                                      className="ui-hit-floor min-h-[max(30px,calc(32*var(--ui-u)))] rounded-full border border-[#b49d76] bg-[#faf6ee] px-[calc(9*var(--ui-u))] text-[max(10px,calc(10.5*var(--ui-u)))] font-semibold text-[#3a3126] hover:bg-white shrink-0"
                                     >
                                       Unequip
                                     </button>
@@ -1281,7 +1278,7 @@ export const CharacterMenu: React.FC<Props> = ({
                                         setSelectedId(a.id);
                                         onRpg(equipItem(rpg, a.id));
                                       }}
-                                      className="rounded-full border border-[#0e7490] bg-[#0891b2] px-2 py-0.5 text-[9.5px] font-bold text-white hover:bg-[#0e7490] shrink-0"
+                                      className="ui-hit-floor min-h-[max(30px,calc(32*var(--ui-u)))] rounded-full border border-[#0e7490] bg-[#0891b2] px-[calc(9*var(--ui-u))] text-[max(10px,calc(10.5*var(--ui-u)))] font-bold text-white hover:bg-[#0e7490] shrink-0"
                                     >
                                       Equip
                                     </button>
@@ -1297,7 +1294,7 @@ export const CharacterMenu: React.FC<Props> = ({
                             <div className="flex items-center justify-between gap-1">
                               <span className="truncate font-bold text-[#352c21]">{selectedArtifact.name}</span>
                               <span className="font-mono-num shrink-0 font-bold text-amber-700">
-                                Lv.{selectedArtifact.level}/{itemMaxLevel(selectedArtifact)}
+                                Lv.{selectedArtifact.level}/{itemMaxLevel(selectedArtifact, rpg.fountainStatueLevel)}
                               </span>
                             </div>
                             <div className="flex items-center justify-between gap-1.5 text-[10px]">
@@ -1318,7 +1315,7 @@ export const CharacterMenu: React.FC<Props> = ({
                                       <button
                                         type="button"
                                         onClick={() => setLockedSubIdx(isLocked ? null : subIndex)}
-                                        className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold shrink-0 ${
+                                        className={`ui-hit-floor min-h-[max(26px,calc(28*var(--ui-u)))] rounded-full px-[calc(8*var(--ui-u))] text-[max(9.5px,calc(10*var(--ui-u)))] font-bold shrink-0 ${
                                           isLocked
                                             ? 'bg-[#0891b2] text-white'
                                             : 'border border-[#cbbba0] bg-[#faf6ee] text-[#5c4f3d]'
@@ -1339,7 +1336,7 @@ export const CharacterMenu: React.FC<Props> = ({
                             ) : (() => {
                               const oreCost = itemLevelCost(selectedArtifact);
                               const expCost = itemLevelExpCost(selectedArtifact);
-                              const isMaxed = selectedArtifact.level >= itemMaxLevel(selectedArtifact);
+                              const isMaxed = selectedArtifact.level >= itemMaxLevel(selectedArtifact, rpg.fountainStatueLevel);
                               const lackOre = rpg.materials.ore < oreCost;
                               const lackExp = rpg.bankedExp < expCost;
                               const hasValidLock =
@@ -1504,7 +1501,7 @@ export const CharacterMenu: React.FC<Props> = ({
                                   className="text-[9.5px] font-semibold"
                                   style={{ color: eqMeta ? eqMeta.color : '#64748b' }}
                                 >
-                                  {eqMeta ? `${eqMeta.name} Infused` : 'Plain (Neutral)'}
+                                  {eqMeta ? `${eqMeta.name} · ${formatGemEffectShort(eqEl!, getTalentLevel(rpg, slot), slot)}` : 'Plain (Neutral)'}
                                 </div>
                               </div>
                             </div>
@@ -1516,7 +1513,7 @@ export const CharacterMenu: React.FC<Props> = ({
                                   const next = equipElementalStone(rpg, slot, null);
                                   if (next) onRpg(next);
                                 }}
-                                className="inline-flex min-h-[26px] shrink-0 items-center rounded-full border border-[#b49d76] bg-white px-2.5 py-0.5 text-[9.5px] sm:text-[10.5px] font-bold text-[#5c4f3d] hover:bg-[#faf6ee]"
+                                className="ui-hit-floor inline-flex min-h-[max(30px,calc(32*var(--ui-u)))] shrink-0 items-center rounded-full border border-[#b49d76] bg-white px-[calc(10*var(--ui-u))] text-[max(10px,calc(10.5*var(--ui-u)))] font-bold text-[#5c4f3d] hover:bg-[#faf6ee]"
                               >
                                 Remove
                               </button>
@@ -1581,6 +1578,12 @@ export const CharacterMenu: React.FC<Props> = ({
                                     <div className="truncate text-[10.5px] font-bold text-[#352c21]">
                                       {meta.name} Stone
                                     </div>
+                                    <div
+                                      className="truncate text-[8.5px] font-semibold"
+                                      style={{ color: meta.color }}
+                                    >
+                                      {formatGemEffectShort(stoneEl, getTalentLevel(rpg, selectedStoneSocket), selectedStoneSocket)}
+                                    </div>
                                     <div className="font-mono-num text-[9px] font-semibold text-[#6b5c48]">
                                       {avail}/{owned} free
                                     </div>
@@ -1628,7 +1631,7 @@ export const CharacterMenu: React.FC<Props> = ({
                               setItemCategory(cat);
                               setForgeNote(null);
                             }}
-                            className={`rounded-md px-2 py-0.5 font-bold transition ${
+                            className={`ui-hit-floor min-h-[max(32px,calc(34*var(--ui-u)))] rounded-[calc(6*var(--ui-u))] px-[calc(8*var(--ui-u))] text-[max(10px,calc(11*var(--ui-u)))] font-bold transition ${
                               itemCategory === cat
                                 ? 'bg-[#faf6ee] text-[#2e261c] shadow-sm'
                                 : 'text-[#665743] hover:text-[#2e261c]'
@@ -1720,7 +1723,7 @@ export const CharacterMenu: React.FC<Props> = ({
                                     onRpg(equipItem(rpg, w.id));
                                     setForgeNote(`Equipped ${w.name}.`);
                                   }}
-                                  className="rounded-full border border-[#0e7490] bg-[#0891b2] px-2.5 py-0.5 text-[9.5px] font-bold text-white hover:bg-[#0e7490] shrink-0"
+                                  className="ui-hit-floor min-h-[max(30px,calc(32*var(--ui-u)))] rounded-full border border-[#0e7490] bg-[#0891b2] px-[calc(10*var(--ui-u))] text-[max(10px,calc(10.5*var(--ui-u)))] font-bold text-white hover:bg-[#0e7490] shrink-0"
                                 >
                                   Equip
                                 </button>
@@ -1745,7 +1748,7 @@ export const CharacterMenu: React.FC<Props> = ({
                                     : 'No unequipped ≤3★ artifacts to salvage.'
                                 );
                               }}
-                              className="rounded-full border border-[#b49d76] bg-[#faf6ee] px-2.5 py-0.5 font-bold text-amber-800 hover:bg-white shrink-0"
+                              className="ui-hit-floor min-h-[max(30px,calc(32*var(--ui-u)))] rounded-full border border-[#b49d76] bg-[#faf6ee] px-[calc(10*var(--ui-u))] text-[max(10px,calc(10.5*var(--ui-u)))] font-bold text-amber-800 hover:bg-white shrink-0"
                             >
                               Salvage ≤3★
                             </button>
@@ -1789,7 +1792,7 @@ export const CharacterMenu: React.FC<Props> = ({
                                         e.stopPropagation();
                                         onRpg(unequipItem(rpg, a.id));
                                       }}
-                                      className="rounded-full border border-[#b49d76] bg-[#faf6ee] px-2 py-0.5 text-[9.5px] font-semibold text-[#3a3126] hover:bg-white"
+                                      className="ui-hit-floor min-h-[max(30px,calc(32*var(--ui-u)))] rounded-full border border-[#b49d76] bg-[#faf6ee] px-[calc(9*var(--ui-u))] text-[max(10px,calc(10.5*var(--ui-u)))] font-semibold text-[#3a3126] hover:bg-white"
                                     >
                                       Unequip
                                     </button>
@@ -1800,7 +1803,7 @@ export const CharacterMenu: React.FC<Props> = ({
                                         e.stopPropagation();
                                         onRpg(equipItem(rpg, a.id));
                                       }}
-                                      className="rounded-full border border-[#0e7490] bg-[#0891b2] px-2 py-0.5 text-[9.5px] font-bold text-white hover:bg-[#0e7490]"
+                                      className="ui-hit-floor min-h-[max(30px,calc(32*var(--ui-u)))] rounded-full border border-[#0e7490] bg-[#0891b2] px-[calc(9*var(--ui-u))] text-[max(10px,calc(10.5*var(--ui-u)))] font-bold text-white hover:bg-[#0e7490]"
                                     >
                                       Equip
                                     </button>
@@ -1816,7 +1819,7 @@ export const CharacterMenu: React.FC<Props> = ({
                                           setForgeNote(`Salvaged ${a.name} into Aether Dust.`);
                                         }
                                       }}
-                                      className="rounded-full border border-red-400/50 bg-red-50 px-2 py-0.5 text-[9.5px] font-semibold text-red-700 hover:bg-red-100"
+                                      className="ui-hit-floor min-h-[max(30px,calc(32*var(--ui-u)))] rounded-full border border-red-400/50 bg-red-50 px-[calc(9*var(--ui-u))] text-[max(10px,calc(10.5*var(--ui-u)))] font-semibold text-red-700 hover:bg-red-100"
                                     >
                                       Salvage
                                     </button>
@@ -1862,30 +1865,30 @@ export const CharacterMenu: React.FC<Props> = ({
                           <button
                             type="button"
                             onClick={onSignOut}
-                            className="inline-flex min-h-[28px] sm:min-h-[32px] items-center gap-1 rounded-full border border-[#b49d76] bg-[#faf6ee] px-3 text-[10px] sm:text-[11px] font-semibold text-[#3a3126] hover:bg-white shrink-0"
+                            className="inline-flex min-h-[var(--ui-hit-min)] items-center gap-1 rounded-full border border-[#b49d76] bg-[#faf6ee] px-[calc(12*var(--ui-u))] text-[max(10.5px,calc(11*var(--ui-u)))] font-semibold text-[#3a3126] hover:bg-white shrink-0"
                           >
-                            <SignOutGateIcon className="h-3 w-3" />
+                            <SignOutGateIcon className="h-[max(12px,calc(13*var(--ui-u)))] w-[max(12px,calc(13*var(--ui-u)))]" />
                             <span>Sign Out</span>
                           </button>
                         </div>
                       ) : (
                         <div className="mt-2">
-                          <p className="text-[10px] text-[#6b5c48]">
+                          <p className="text-[max(10px,calc(10.5*var(--ui-u)))] text-[#6b5c48]">
                             Sign in with Google to back up your Fountain ranks, Shards, Runes, and Gear.
                           </p>
                           <button
                             type="button"
                             onClick={onSignInGoogle}
                             disabled={isSigningIn}
-                            className="mt-2 inline-flex min-h-[30px] sm:min-h-[36px] w-full items-center justify-center gap-1.5 rounded-full border border-[#0e7490] bg-[#0891b2] px-3 text-[10.5px] sm:text-xs font-bold text-white hover:bg-[#0e7490] active:scale-95 disabled:cursor-wait disabled:opacity-75"
+                            className="mt-2 inline-flex min-h-[var(--ui-hit-min)] w-full items-center justify-center gap-1.5 rounded-full border border-[#0e7490] bg-[#0891b2] px-[calc(12*var(--ui-u))] text-[max(10.5px,calc(12*var(--ui-u)))] font-bold text-white hover:bg-[#0e7490] active:scale-95 disabled:cursor-wait disabled:opacity-75"
                           >
-                            <SignInGateIcon className="h-3.5 w-3.5" />
+                            <SignInGateIcon className="h-[max(14px,calc(15*var(--ui-u)))] w-[max(14px,calc(15*var(--ui-u)))]" />
                             <span>{isSigningIn ? 'Signing in...' : 'Sign in with Google'}</span>
                           </button>
                           {authError && (
                             <div
                               role="alert"
-                              className="mt-2 flex items-start justify-between gap-2 rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1.5 text-[10px] text-rose-800"
+                              className="mt-2 flex items-start justify-between gap-2 rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1.5 text-[max(10px,calc(10.5*var(--ui-u)))] text-rose-800"
                             >
                               <span>{authError}</span>
                               {onDismissAuthError && (
@@ -1893,7 +1896,7 @@ export const CharacterMenu: React.FC<Props> = ({
                                   type="button"
                                   onClick={onDismissAuthError}
                                   aria-label="Dismiss sign-in error"
-                                  className="shrink-0 font-bold text-rose-700 hover:text-rose-950"
+                                  className="ui-hit-floor shrink-0 font-bold text-rose-700 hover:text-rose-950"
                                 >
                                   ×
                                 </button>
@@ -1976,27 +1979,27 @@ export const CharacterMenu: React.FC<Props> = ({
                         <button
                           type="button"
                           onClick={() => setConfirmReset(true)}
-                          className="inline-flex min-h-[30px] sm:min-h-[36px] w-full items-center justify-center gap-1.5 rounded-full border border-red-400/60 bg-red-50 px-3 text-[10.5px] sm:text-xs font-bold text-red-700 hover:bg-red-100"
+                          className="inline-flex min-h-[var(--ui-hit-min)] w-full items-center justify-center gap-1.5 rounded-full border border-red-400/60 bg-red-50 px-[calc(12*var(--ui-u))] text-[max(10.5px,calc(12*var(--ui-u)))] font-bold text-red-700 hover:bg-red-100"
                         >
-                          <TrashBinIcon className="h-3.5 w-3.5" />
+                          <TrashBinIcon className="h-[max(14px,calc(15*var(--ui-u)))] w-[max(14px,calc(15*var(--ui-u)))]" />
                           <span>Reset Local Save Data</span>
                         </button>
                       ) : (
-                        <div className="flex gap-1.5">
+                        <div className="flex gap-[calc(6*var(--ui-u))]">
                           <button
                             type="button"
                             onClick={() => {
                               setConfirmReset(false);
                               onResetSave();
                             }}
-                            className="min-h-[30px] sm:min-h-[36px] flex-1 rounded-full bg-red-600 px-3 text-[10.5px] sm:text-xs font-extrabold text-white hover:bg-red-700"
+                            className="min-h-[var(--ui-hit-min)] flex-1 rounded-full bg-red-600 px-[calc(12*var(--ui-u))] text-[max(10.5px,calc(12*var(--ui-u)))] font-extrabold text-white hover:bg-red-700"
                           >
                             Confirm Wipe
                           </button>
                           <button
                             type="button"
                             onClick={() => setConfirmReset(false)}
-                            className="min-h-[30px] sm:min-h-[36px] rounded-full border border-[#b49d76] bg-[#faf6ee] px-3 text-[10.5px] sm:text-xs font-bold text-[#3a3126]"
+                            className="min-h-[var(--ui-hit-min)] rounded-full border border-[#b49d76] bg-[#faf6ee] px-[calc(12*var(--ui-u))] text-[max(10.5px,calc(12*var(--ui-u)))] font-bold text-[#3a3126]"
                           >
                             Cancel
                           </button>
@@ -2007,8 +2010,9 @@ export const CharacterMenu: React.FC<Props> = ({
                 )}
               </div>
             </aside>
-          </>
-        )}
+            </>
+          )}
+        </div>
       </div>
     </FadeTransition>
   );

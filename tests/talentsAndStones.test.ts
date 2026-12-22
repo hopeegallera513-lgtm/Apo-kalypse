@@ -7,7 +7,6 @@ import {
   getAvailableStoneCount,
   getEquippedStoneCount,
   getTalentLevel,
-  grantGold,
   grantRandomElementalStone,
   levelUpTalent,
   mergeRpgWithDefaults,
@@ -22,9 +21,10 @@ import {
   getTalentUpgradeCost,
 } from '../src/game/talents';
 
-test('initial state starts plain with zero stones, Lv.1 talents, 200 gold, and empty runes', () => {
+test('initial state starts plain with zero stones, Lv.1 talents, 20 dust, and empty runes', () => {
   const rpg = createInitialRpg();
-  assert.equal(rpg.gold, 200);
+  assert.equal((rpg as unknown as Record<string, unknown>).gold, undefined);
+  assert.equal(rpg.materials.aetherDust, 20);
   assert.deepEqual(rpg.equippedRunes, { skill: null, charge: null, burst: null });
   for (const slot of TALENT_SLOTS) {
     assert.equal(getTalentLevel(rpg, slot), 1);
@@ -45,28 +45,36 @@ test('combineMods is strictly neutral across all 7 elements (no hidden global el
   }
 });
 
-test('levelUpTalent upgrades Lv. 1 -> 10 with exact Gold & Shard deduction and caps cleanly', () => {
-  let rpg = createInitialRpg();
-  // Lv 1 -> 2 costs 120 Gold, 0 Shards (starter has 200 Gold)
+test('levelUpTalent upgrades Lv. 1 -> 10 with exact EXP, Dust & Shard deduction and caps cleanly', () => {
+  let rpg = { ...createInitialRpg(), bankedExp: 120 };
+  // Lv 1 -> 2 costs 80 EXP, 10 Dust, 0 Shards (starter has 20 Dust)
   const lv2 = levelUpTalent(rpg, 'normal');
   assert.ok(lv2);
   assert.equal(getTalentLevel(lv2, 'normal'), 2);
-  assert.equal(lv2.gold, 80);
+  assert.equal(lv2.bankedExp, 40);
+  assert.equal(lv2.materials.aetherDust, 10);
 
-  // Insufficient Gold for Lv 2 -> 3 (costs 220)
+  // Insufficient EXP/Dust for Lv 2 -> 3 (costs 160 EXP, 18 Dust)
   assert.equal(levelUpTalent(lv2, 'normal'), null);
 
   // Fund abundantly and level all the way to 10
-  rpg = { ...lv2, gold: 20_000, apoShards: 20 };
+  rpg = {
+    ...lv2,
+    bankedExp: 20_000,
+    materials: { ...lv2.materials, aetherDust: 2_000 },
+    apoShards: 20,
+  };
   for (let expected = 3; expected <= MAX_TALENT_LEVEL; expected++) {
     const cost = getTalentUpgradeCost(expected - 1);
     assert.ok(cost);
-    const prevGold = rpg.gold;
+    const prevExp = rpg.bankedExp;
+    const prevDust = rpg.materials.aetherDust;
     const prevShards = rpg.apoShards;
     const next = levelUpTalent(rpg, 'normal');
     assert.ok(next, `Failed upgrading to Lv.${expected}`);
     assert.equal(getTalentLevel(next, 'normal'), expected);
-    assert.equal(next.gold, prevGold - cost.gold);
+    assert.equal(next.bankedExp, prevExp - cost.exp);
+    assert.equal(next.materials.aetherDust, prevDust - cost.dust);
     assert.equal(next.apoShards, prevShards - cost.shards);
     rpg = next;
   }
@@ -77,21 +85,22 @@ test('levelUpTalent upgrades Lv. 1 -> 10 with exact Gold & Shard deduction and c
   assert.ok(Math.abs(getTalentPoiseMult(10) - 1.36) < 1e-9);
 });
 
-test('boss kills guarantee 1 random Elemental Stone drop and duplicates stack properly', () => {
+test('boss kills guarantee 1 random Elemental Stone drop, EXP, and Dust and stack duplicates', () => {
   let rpg = createInitialRpg();
   const r1 = rollKillLoot(rpg, true, false, () => 0.0); // pyro
   rpg = r1.next;
   assert.equal(rpg.elementalStones.pyro, 1);
-  assert.ok(rpg.gold >= 200 + 150);
+  assert.ok(rpg.bankedExp >= 120);
+  assert.ok(rpg.materials.aetherDust >= 20 + 12);
   assert.ok(r1.toast?.name.includes('Elemental Stone'));
 
   const r2 = rollKillLoot(rpg, true, false, () => 0.0); // duplicate pyro
   rpg = r2.next;
   assert.equal(rpg.elementalStones.pyro, 2);
 
-  // Non-boss kill grants gold without guaranteeing stone
+  // Non-boss kill grants EXP without guaranteeing stone
   const r3 = rollKillLoot(rpg, false, false, () => 0.99);
-  assert.ok(r3.next.gold > rpg.gold);
+  assert.ok(r3.next.bankedExp > rpg.bankedExp);
 });
 
 test('equipElementalStone enforces owned stack count, duplicate slotting, and clean removal', () => {
@@ -126,10 +135,6 @@ test('equipElementalStone enforces owned stack count, duplicate slotting, and cl
   assert.ok(removed);
   assert.equal(removed.equippedStones.normal, null);
   assert.equal(getAvailableStoneCount(removed, 'pyro'), 1);
-
-  // GrantGold helper ignores non-positive values
-  assert.equal(grantGold(removed, 0).gold, removed.gold);
-  assert.equal(grantGold(removed, 75).gold, removed.gold + 75);
 });
 
 test('mergeRpgWithDefaults migrates legacy saves safely', () => {
@@ -139,7 +144,7 @@ test('mergeRpgWithDefaults migrates legacy saves safely', () => {
     apoShards: 7,
   };
   const migrated = mergeRpgWithDefaults(legacy);
-  assert.equal(migrated.gold, 200);
+  assert.equal(migrated.bankedExp, 1000);
   assert.equal(migrated.apoShards, 7);
   for (const slot of TALENT_SLOTS) {
     assert.equal(migrated.talentLevels[slot], 1);

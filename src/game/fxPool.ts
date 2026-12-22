@@ -1119,9 +1119,16 @@ export class CombatEntityPools {
 
   public releaseProjectile(p: ProjectileEntity): void {
     p.group.visible = false;
+    p.group.scale.setScalar(1);
     p.hitZombieIds.clear();
     p.autoTarget = false;
     p.targetZombieId = -1;
+    p.originSlot = undefined;
+    p.age = 0;
+    p.launchVy = 0;
+    p.baseSpeed = undefined;
+    p.maxSpeed = undefined;
+    p.missileCurve = 0;
     if (this.projectileFree.length < 56) {
       this.projectileFree.push(p);
     } else if (p.group.parent) {

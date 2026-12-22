@@ -212,7 +212,7 @@ export interface CompactOfflineSavePayload {
     cc?: number;
     ach?: Record<string, [number, 0 | 1]>;
     sk?: string[];
-    /** Gold wallet */
+    /** Deprecated legacy field kept optional for backwards compatibility */
     g?: number;
     /** Talent levels [normal, charge, skill, parry, burst] */
     tl?: [number, number, number, number, number];
@@ -399,7 +399,6 @@ export function compactSaveState(state: OfflineSaveState): CompactOfflineSavePay
   if (rpg.catchUpCharges > 0) payload.r.cc = rpg.catchUpCharges;
   if (Object.keys(compactAchievements).length > 0) payload.r.ach = compactAchievements;
   if (rpg.unlockedSkills && rpg.unlockedSkills.length > 0) payload.r.sk = rpg.unlockedSkills;
-  payload.r.g = Math.max(0, Math.floor(rpg.gold ?? 0));
   const tlTuple: [number, number, number, number, number] = [
     rpg.talentLevels?.normal ?? 1,
     rpg.talentLevels?.charge ?? 1,
@@ -664,7 +663,6 @@ export function expandCompactSavePayload(
       catchUpCharges: r.cc ?? 0,
       achievements,
       unlockedSkills: r.sk ?? [],
-      gold: typeof r.g === 'number' ? Math.max(0, Math.floor(r.g)) : 200,
       talentLevels: (() => {
         const base = createEmptyTalentLevels();
         if (Array.isArray(r.tl)) {

@@ -151,6 +151,7 @@ export interface HudSnapshot {
   fps: number;
   fpsFailsafe: FpsFailsafeHud;
   zoom: number;
+  battlefieldCameraMode: 'isometric' | 'third_person';
   isMuted: boolean;
   isMusicMuted: boolean;
   sfxVolume: number;

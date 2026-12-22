@@ -2,6 +2,9 @@ import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import './styles/ui-theme.css';
+import { initViewportUiScale } from './ui/viewportScale';
+
+initViewportUiScale();
 
 const tryLockLandscape = () => {
   const orientation = screen.orientation as ScreenOrientation & {

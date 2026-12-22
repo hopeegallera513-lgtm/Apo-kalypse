@@ -39,16 +39,16 @@ export const PLAIN_ELEMENT_VISUAL = {
   ringHex: 0xcbd5e1,
 } as const;
 
-export const TALENT_UPGRADE_COSTS: ReadonlyArray<{ gold: number; shards: number }> = [
-  { gold: 120, shards: 0 },  // Lv 1 -> 2
-  { gold: 220, shards: 0 },  // Lv 2 -> 3
-  { gold: 360, shards: 0 },  // Lv 3 -> 4
-  { gold: 560, shards: 1 },  // Lv 4 -> 5
-  { gold: 800, shards: 1 },  // Lv 5 -> 6
-  { gold: 1100, shards: 2 }, // Lv 6 -> 7
-  { gold: 1450, shards: 2 }, // Lv 7 -> 8
-  { gold: 1900, shards: 3 }, // Lv 8 -> 9
-  { gold: 2500, shards: 4 }, // Lv 9 -> 10
+export const TALENT_UPGRADE_COSTS: ReadonlyArray<{ exp: number; dust: number; shards: number }> = [
+  { exp: 80, dust: 10, shards: 0 },   // Lv 1 -> 2
+  { exp: 160, dust: 18, shards: 0 },  // Lv 2 -> 3
+  { exp: 280, dust: 28, shards: 0 },  // Lv 3 -> 4
+  { exp: 440, dust: 42, shards: 1 },  // Lv 4 -> 5
+  { exp: 640, dust: 60, shards: 1 },  // Lv 5 -> 6
+  { exp: 900, dust: 82, shards: 2 },  // Lv 6 -> 7
+  { exp: 1220, dust: 110, shards: 2 }, // Lv 7 -> 8
+  { exp: 1600, dust: 145, shards: 3 }, // Lv 8 -> 9
+  { exp: 2100, dust: 185, shards: 4 }, // Lv 9 -> 10
 ];
 
 export function createEmptyTalentLevels(): Record<TalentSlot, number> {
@@ -71,27 +71,36 @@ export function createEmptyElementalStones(): Record<ElementType, number> {
   };
 }
 
-export function clampTalentLevel(level: number): number {
+export function clampTalentLevel(level: number, maxLevel = MAX_TALENT_LEVEL): number {
   if (!Number.isFinite(level)) return 1;
-  return Math.max(1, Math.min(MAX_TALENT_LEVEL, Math.floor(level)));
+  return Math.max(1, Math.min(maxLevel, Math.floor(level)));
 }
 
-/** Talent damage scaling: +7% per level above Lv.1 (1.00x at Lv.1 -> 1.63x at Lv.10). */
-export function getTalentDamageMult(level: number): number {
-  return +(1 + (clampTalentLevel(level) - 1) * 0.07).toFixed(4);
+/** Talent damage scaling: +7% per level above Lv.1 (1.00x at Lv.1 -> 1.63x at Lv.10 -> 2.33x at Lv.20). */
+export function getTalentDamageMult(level: number, maxLevel = MAX_TALENT_LEVEL): number {
+  return +(1 + (clampTalentLevel(level, maxLevel) - 1) * 0.07).toFixed(4);
 }
 
-/** Talent poise scaling: +4% per level above Lv.1 (1.00x at Lv.1 -> 1.36x at Lv.10). */
-export function getTalentPoiseMult(level: number): number {
-  return +(1 + (clampTalentLevel(level) - 1) * 0.04).toFixed(4);
+/** Talent poise scaling: +4% per level above Lv.1 (1.00x at Lv.1 -> 1.36x at Lv.10 -> 1.76x at Lv.20). */
+export function getTalentPoiseMult(level: number, maxLevel = MAX_TALENT_LEVEL): number {
+  return +(1 + (clampTalentLevel(level, maxLevel) - 1) * 0.04).toFixed(4);
 }
 
 export function getTalentUpgradeCost(
-  currentLevel: number
-): { gold: number; shards: number } | null {
-  const lv = clampTalentLevel(currentLevel);
-  if (lv >= MAX_TALENT_LEVEL) return null;
-  return TALENT_UPGRADE_COSTS[lv - 1] ?? null;
+  currentLevel: number,
+  maxLevel = MAX_TALENT_LEVEL
+): { exp: number; dust: number; shards: number } | null {
+  const lv = clampTalentLevel(currentLevel, maxLevel);
+  if (lv >= maxLevel) return null;
+  if (lv <= TALENT_UPGRADE_COSTS.length) {
+    return TALENT_UPGRADE_COSTS[lv - 1] ?? null;
+  }
+  const over = lv - TALENT_UPGRADE_COSTS.length;
+  return {
+    exp: Math.round(2100 * Math.pow(1.28, over)),
+    dust: Math.round(185 * Math.pow(1.26, over)),
+    shards: 4 + Math.floor(over / 2),
+  };
 }
 
 export interface TalentInfoSection {
@@ -120,44 +129,45 @@ function fmtPct(val: number, decimals = 0): string {
   return `${val.toFixed(decimals)}%`;
 }
 
-function fmtScaledMv(baseMvPct: number, lv: number, decimals = 1): string {
-  return fmtPct(baseMvPct * getTalentDamageMult(lv), decimals);
+function fmtScaledMv(baseMvPct: number, lv: number, maxLevel = MAX_TALENT_LEVEL, decimals = 1): string {
+  return fmtPct(baseMvPct * getTalentDamageMult(lv, maxLevel), decimals);
 }
 
 export function buildTalentDetailView(
   servantClass: ServantClass,
   slot: TalentSlot,
-  rawLevel: number
+  rawLevel: number,
+  maxLevel = MAX_TALENT_LEVEL
 ): TalentDetailView {
-  const level = clampTalentLevel(rawLevel);
-  const nextLv = level < MAX_TALENT_LEVEL ? level + 1 : null;
+  const level = clampTalentLevel(rawLevel, maxLevel);
+  const nextLv = level < maxLevel ? level + 1 : null;
   const v2 = MOVESETS_V2[servantClass];
   const clsDef = CLASSES[servantClass];
   const skillDef = SKILLS[servantClass];
   const chargeDef = CHARGE_ATTACKS[servantClass];
   const burstDef = BURSTS[servantClass];
-  const poiseCur = getTalentPoiseMult(level);
-  const poiseNext = nextLv ? getTalentPoiseMult(nextLv) : null;
+  const poiseCur = getTalentPoiseMult(level, maxLevel);
+  const poiseNext = nextLv ? getTalentPoiseMult(nextLv, maxLevel) : null;
 
   switch (slot) {
     case 'normal': {
       const attrs: TalentAttributeRow[] = v2.lightChain.map((step, i) => {
         const prefix = i === v2.lightChain.length - 1 ? `${i + 1}-Hit (Finisher)` : `${i + 1}-Hit DMG`;
         if (step.hitSplits && step.hitSplits.length > 1) {
-          const splitCur = step.hitSplits.map((s) => `${Math.round(s * getTalentDamageMult(level))}%`).join(' + ');
+          const splitCur = step.hitSplits.map((s) => `${Math.round(s * getTalentDamageMult(level, maxLevel))}%`).join(' + ');
           const splitNext = nextLv
-            ? step.hitSplits.map((s) => `${Math.round(s * getTalentDamageMult(nextLv))}%`).join(' + ')
+            ? step.hitSplits.map((s) => `${Math.round(s * getTalentDamageMult(nextLv, maxLevel))}%`).join(' + ')
             : undefined;
           return {
             label: `${prefix} (${step.windupMs}/${step.activeMs}/${step.recoveryMs}ms)`,
-            current: `${splitCur} (${fmtScaledMv(step.mvPercent, level)})`,
-            next: splitNext && nextLv ? `${splitNext} (${fmtScaledMv(step.mvPercent, nextLv)})` : undefined,
+            current: `${splitCur} (${fmtScaledMv(step.mvPercent, level, maxLevel)})`,
+            next: splitNext && nextLv ? `${splitNext} (${fmtScaledMv(step.mvPercent, nextLv, maxLevel)})` : undefined,
           };
         }
         return {
           label: `${prefix} (${step.windupMs}/${step.activeMs}/${step.recoveryMs}ms)`,
-          current: fmtScaledMv(step.mvPercent, level),
-          next: nextLv ? fmtScaledMv(step.mvPercent, nextLv) : undefined,
+          current: fmtScaledMv(step.mvPercent, level, maxLevel),
+          next: nextLv ? fmtScaledMv(step.mvPercent, nextLv, maxLevel) : undefined,
         };
       });
       attrs.push(
@@ -167,8 +177,8 @@ export function buildTalentDetailView(
         },
         {
           label: 'Base Chain MV%',
-          current: fmtScaledMv(v2.totalChainMvPercent, level),
-          next: nextLv ? fmtScaledMv(v2.totalChainMvPercent, nextLv) : undefined,
+          current: fmtScaledMv(v2.totalChainMvPercent, level, maxLevel),
+          next: nextLv ? fmtScaledMv(v2.totalChainMvPercent, nextLv, maxLevel) : undefined,
         },
         {
           label: 'Poise Multiplier',
@@ -181,7 +191,7 @@ export function buildTalentDetailView(
         kicker: 'Combat Talent',
         title: `Normal Attack: ${clsDef.weaponName}`,
         level,
-        maxLevel: MAX_TALENT_LEVEL,
+        maxLevel,
         sections: [
           {
             heading: 'Normal Attack',
@@ -201,8 +211,8 @@ export function buildTalentDetailView(
       const attrs: TalentAttributeRow[] = [
         {
           label: 'Charged Attack DMG',
-          current: fmtScaledMv(v2.chargedAttack.mvPercent, level),
-          next: nextLv ? fmtScaledMv(v2.chargedAttack.mvPercent, nextLv) : undefined,
+          current: fmtScaledMv(v2.chargedAttack.mvPercent, level, maxLevel),
+          next: nextLv ? fmtScaledMv(v2.chargedAttack.mvPercent, nextLv, maxLevel) : undefined,
         },
         {
           label: 'Hold / Duration',
@@ -246,7 +256,7 @@ export function buildTalentDetailView(
         kicker: 'Combat Talent',
         title: `Charged: ${chargeDef.name}`,
         level,
-        maxLevel: MAX_TALENT_LEVEL,
+        maxLevel,
         sections: [
           {
             heading: 'Charged Attack',
@@ -265,8 +275,8 @@ export function buildTalentDetailView(
       const attrs: TalentAttributeRow[] = [
         {
           label: 'Skill DMG',
-          current: fmtScaledMv(v2.skillE.mvPercent, level),
-          next: nextLv ? fmtScaledMv(v2.skillE.mvPercent, nextLv) : undefined,
+          current: fmtScaledMv(v2.skillE.mvPercent, level, maxLevel),
+          next: nextLv ? fmtScaledMv(v2.skillE.mvPercent, nextLv, maxLevel) : undefined,
         },
         {
           label: 'Cooldown',
@@ -305,7 +315,7 @@ export function buildTalentDetailView(
         kicker: 'Elemental Skill (E)',
         title: skillDef.name,
         level,
-        maxLevel: MAX_TALENT_LEVEL,
+        maxLevel,
         sections: [
           {
             heading: 'Active Skill',
@@ -326,13 +336,13 @@ export function buildTalentDetailView(
       const attrs: TalentAttributeRow[] = [
         {
           label: 'Execution / Counter DMG',
-          current: fmtScaledMv(execBase, level),
-          next: nextLv ? fmtScaledMv(execBase, nextLv) : undefined,
+          current: fmtScaledMv(execBase, level, maxLevel),
+          next: nextLv ? fmtScaledMv(execBase, nextLv, maxLevel) : undefined,
         },
         {
           label: 'Parry Riposte DMG',
-          current: fmtScaledMv(riposteBase, level),
-          next: nextLv ? fmtScaledMv(riposteBase, nextLv) : undefined,
+          current: fmtScaledMv(riposteBase, level, maxLevel),
+          next: nextLv ? fmtScaledMv(riposteBase, nextLv, maxLevel) : undefined,
         },
         {
           label: 'PDF ATK% Range',
@@ -359,7 +369,7 @@ export function buildTalentDetailView(
         kicker: 'Defensive Talent',
         title: servantClass === 'saber' ? 'Aegis Parry & Execution' : 'Perfect Counter & Execution',
         level,
-        maxLevel: MAX_TALENT_LEVEL,
+        maxLevel,
         sections: [
           {
             heading: 'Parry & Execution',
@@ -381,8 +391,8 @@ export function buildTalentDetailView(
       const attrs: TalentAttributeRow[] = [
         {
           label: 'Burst DMG',
-          current: fmtScaledMv(v2.burstQ.mvPercent, level),
-          next: nextLv ? fmtScaledMv(v2.burstQ.mvPercent, nextLv) : undefined,
+          current: fmtScaledMv(v2.burstQ.mvPercent, level, maxLevel),
+          next: nextLv ? fmtScaledMv(v2.burstQ.mvPercent, nextLv, maxLevel) : undefined,
         },
         {
           label: 'Energy Cost',
@@ -431,7 +441,7 @@ export function buildTalentDetailView(
         kicker: 'Elemental Burst (Q)',
         title: burstDef.name,
         level,
-        maxLevel: MAX_TALENT_LEVEL,
+        maxLevel,
         sections: [
           {
             heading: 'Noble Phantasm Burst',
