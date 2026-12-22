@@ -25,6 +25,7 @@ import { BountyBoardModal } from './components/BountyBoardModal';
 import { CharacterMenu, MenuTab } from './components/CharacterMenu';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FountainModal } from './components/FountainModal';
+import { WaveSelectModal } from './components/WaveSelectModal';
 import { ClassEmblem } from './components/GameEmblems';
 import { ItemArtwork } from './components/ItemArtwork';
 import { LoadingScreen } from './components/LoadingScreen';
@@ -271,6 +272,7 @@ function GameViewport() {
   const [menu, setMenu] = useState<MenuTab | null>(null);
   const [fountainOpen, setFountainOpen] = useState(false);
   const [bountyOpen, setBountyOpen] = useState(false);
+  const [waveSelectOpen, setWaveSelectOpen] = useState(false);
 
 
   const [waveCommissions, setWaveCommissions] = useState<DistrictBountyDef[]>(() =>
@@ -2223,13 +2225,18 @@ function GameViewport() {
           <div className="flex items-start justify-between gap-[calc(10*var(--ui-u))]">
             {/* Top-Left Compact Status Cluster (locked ratio with readable floor) */}
             <div className="pointer-events-auto w-[clamp(172px,calc(226*var(--ui-u)),38vw)] rounded-[calc(12*var(--ui-u))] border border-stone-700/75 bg-stone-950/50 px-[calc(12*var(--ui-u))] py-[calc(8*var(--ui-u))] text-stone-100 shadow-lg">
-              {/* Row 1: Class, Wave, Remaining Count */}
+               {/* Row 1: Class, Wave, Remaining Count */}
               <div className="flex items-center justify-between gap-1">
-                <div className="flex min-w-0 items-center gap-[calc(6*var(--ui-u))]">
+                <button
+                  type="button"
+                  onClick={() => setWaveSelectOpen(true)}
+                  className="flex min-w-0 items-center gap-[calc(6*var(--ui-u))] rounded px-1 -mx-1 py-0.5 hover:bg-stone-800/80 transition-colors text-left group cursor-pointer pointer-events-auto"
+                  title="Click to view completed waves & replay any wave"
+                >
                   <span style={{ color: el.color }}>
                     <ClassEmblem servantClass={activeLoadout.servantClass} className="h-[max(13px,calc(15*var(--ui-u)))] w-[max(13px,calc(15*var(--ui-u)))] shrink-0" />
                   </span>
-                  <span className="font-display truncate text-[max(11px,calc(13*var(--ui-u)))] font-bold tracking-tight text-amber-400">
+                  <span className="font-display truncate text-[max(11px,calc(13*var(--ui-u)))] font-bold tracking-tight text-amber-400 group-hover:underline">
                     {inLobby ? `Park · W${hud.wave}` : `Wave ${hud.wave}`}
                   </span>
                   {!inLobby && (
@@ -2237,7 +2244,7 @@ function GameViewport() {
                       {hud.waveCleared ? '· Clear' : `· ${hud.waveRemaining} left`}
                     </span>
                   )}
-                </div>
+                </button>
               </div>
 
               {/* Secondary Metrics */}
@@ -2530,6 +2537,20 @@ function GameViewport() {
           onClaimBounty={handleClaimBounty}
           onRpgChange={setRpg}
           onClose={() => setBountyOpen(false)}
+        />
+      )}
+
+      {/* Wave Select & Replay Modal */}
+      {waveSelectOpen && (
+        <WaveSelectModal
+          highestWave={Math.max(1, rpg.highestWave, bestWave, currentWave, hud.wave)}
+          currentWave={currentWave}
+          onSelectWave={(w) => {
+            setCurrentWave(w);
+            engineRef.current?.setSavedWave(w);
+            setWaveSelectOpen(false);
+          }}
+          onClose={() => setWaveSelectOpen(false)}
         />
       )}
 
