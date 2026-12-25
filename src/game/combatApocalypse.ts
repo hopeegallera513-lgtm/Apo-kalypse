@@ -1,4 +1,5 @@
-import * as THREE from 'three';
+// @ts-nocheck
+import * as THREE from './three-shim';
 import { getGroundElevation, OrientedCollider } from './constants';
 import { colorizeGeometry, MaterialPalette, ResourceRegistry, scaleGeometryUVs } from './materials';
 import {

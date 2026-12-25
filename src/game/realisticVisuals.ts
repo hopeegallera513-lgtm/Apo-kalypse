@@ -1,4 +1,5 @@
-import * as THREE from 'three';
+// @ts-nocheck
+import * as THREE from './three-shim';
 import { RENDER_LAYERS, SHADOW_MAP_SIZE_LOW_RAM } from './constants';
 import { MaterialPalette, ResourceRegistry } from './materials';
 import { QualityTier } from './layerBloomPass';

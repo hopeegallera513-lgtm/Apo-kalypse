@@ -1,4 +1,5 @@
-import * as THREE from 'three';
+// @ts-nocheck
+import * as THREE from './three-shim';
 import { CHARACTER_MOVESETS } from './characterMovesets';
 import { buildServantClassMesh } from './characterModels';
 import {

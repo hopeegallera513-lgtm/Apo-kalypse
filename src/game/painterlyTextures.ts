@@ -1,16 +1,17 @@
-import * as THREE from 'three';
+import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
+import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import { ResourceRegistry } from './materials';
 
 export interface PainterlyTextureSet {
-  grass: THREE.CanvasTexture;
-  terracottaPath: THREE.CanvasTexture;
-  courtyardTile: THREE.CanvasTexture;
-  plasterWall: THREE.CanvasTexture;
-  roofShingle: THREE.CanvasTexture;
-  foliageLeaf: THREE.CanvasTexture;
-  woodGrain: THREE.CanvasTexture;
-  roadStone: THREE.CanvasTexture;
-  clothWeave: THREE.CanvasTexture;
+  grass: any;
+  terracottaPath: any;
+  courtyardTile: any;
+  plasterWall: any;
+  roofShingle: any;
+  foliageLeaf: any;
+  woodGrain: any;
+  roadStone: any;
+  clothWeave: any;
 }
 
 function makePrng(seedInit: number): () => number {
@@ -27,16 +28,23 @@ function finishTexture(
   registry: ResourceRegistry,
   repeatX = 1,
   repeatY = 1
-): THREE.CanvasTexture {
-  const tex = registry.trackTex(new THREE.CanvasTexture(canvas));
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(repeatX, repeatY);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  tex.generateMipmaps = true;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
+): any {
+  const tex = registry.trackTex(
+    new DynamicTexture('', canvas, null, true, Texture.TRILINEAR_SAMPLINGMODE)
+  ) as any;
+  tex.wrapU = Texture.WRAP_ADDRESSMODE;
+  tex.wrapV = Texture.WRAP_ADDRESSMODE;
+  tex.uScale = repeatX;
+  tex.vScale = repeatY;
+  tex.anisotropicFilteringLevel = 4;
+  tex.update();
+
+  // Shim properties for Three.js compatibility
+  tex.wrapS = 1000;
+  tex.wrapT = 1000;
+  tex.repeat = { set(x: number, y: number) { tex.uScale = x; tex.vScale = y; } };
+  tex.colorSpace = '';
+  tex.needsUpdate = false;
   return tex;
 }
 
@@ -54,7 +62,7 @@ function drawWrapped(
   }
 }
 
-function createGrassTexture(registry: ResourceRegistry): THREE.CanvasTexture {
+function createGrassTexture(registry: ResourceRegistry): any {
   const size = 256;
   const c = document.createElement('canvas');
   c.width = size;
@@ -62,11 +70,9 @@ function createGrassTexture(registry: ResourceRegistry): THREE.CanvasTexture {
   const ctx = c.getContext('2d')!;
   const rand = makePrng(1013);
 
-  // Neutral-warm white-tinted painterly grass luminance base (multiplies cleanly with vertex color)
   ctx.fillStyle = '#e7f2d6';
   ctx.fillRect(0, 0, size, size);
 
-  // Soft watercolor meadow mottling
   const blotches = ['#d7eab9', '#f3f9e3', '#c8e0a4', '#eef7dc', '#cde5ad'];
   for (let i = 0; i < 120; i++) {
     const x = rand() * size;
@@ -83,7 +89,6 @@ function createGrassTexture(registry: ResourceRegistry): THREE.CanvasTexture {
     });
   }
 
-  // Soft hand-painted grass blade clusters & clover flecks
   for (let i = 0; i < 240; i++) {
     const x = rand() * size;
     const y = rand() * size;
@@ -105,7 +110,7 @@ function createGrassTexture(registry: ResourceRegistry): THREE.CanvasTexture {
   return finishTexture(c, registry, 1, 1);
 }
 
-function createTerracottaWalkwayTexture(registry: ResourceRegistry): THREE.CanvasTexture {
+function createTerracottaWalkwayTexture(registry: ResourceRegistry): any {
   const size = 256;
   const c = document.createElement('canvas');
   c.width = size;
@@ -113,11 +118,9 @@ function createTerracottaWalkwayTexture(registry: ResourceRegistry): THREE.Canva
   const ctx = c.getContext('2d')!;
   const rand = makePrng(2027);
 
-  // Warm cream-sand mortar bed
   ctx.fillStyle = '#dec09f';
   ctx.fillRect(0, 0, size, size);
 
-  // Irregular cozy terracotta & sandstone flagstones (matching the reference path)
   const rows = 4;
   const rowH = size / rows;
   const stonePalette = ['#c97e5c', '#d58c68', '#bf7152', '#d99974', '#c57859', '#cf8461'];
@@ -136,19 +139,16 @@ function createTerracottaWalkwayTexture(registry: ResourceRegistry): THREE.Canva
       const rad = 7;
 
       drawWrapped(size, x + 3, y + 3, (wx, wy) => {
-        // Soft bottom-right drop shadow inside mortar seam
         ctx.fillStyle = 'rgba(116, 62, 42, 0.34)';
         ctx.beginPath();
         ctx.roundRect(wx + 2, wy + 2, w, h, rad);
         ctx.fill();
 
-        // Main rounded flagstone body
         ctx.fillStyle = fillCol;
         ctx.beginPath();
         ctx.roundRect(wx, wy, w, h, rad);
         ctx.fill();
 
-        // Warm sunlit top-left bevel glaze
         const grad = ctx.createLinearGradient(wx, wy, wx + w, wy + h);
         grad.addColorStop(0, 'rgba(255, 240, 214, 0.32)');
         grad.addColorStop(0.55, 'rgba(255, 240, 214, 0.0)');
@@ -161,7 +161,6 @@ function createTerracottaWalkwayTexture(registry: ResourceRegistry): THREE.Canva
     }
   }
 
-  // Subtle hand-painted mineral speckles & brush warmth
   for (let i = 0; i < 190; i++) {
     ctx.globalAlpha = 0.08 + rand() * 0.12;
     ctx.fillStyle = rand() > 0.5 ? '#fff3de' : '#7a3f28';
@@ -174,7 +173,7 @@ function createTerracottaWalkwayTexture(registry: ResourceRegistry): THREE.Canva
   return finishTexture(c, registry, 8, 8);
 }
 
-function createPlazaCourtyardTexture(registry: ResourceRegistry): THREE.CanvasTexture {
+function createPlazaCourtyardTexture(registry: ResourceRegistry): any {
   const size = 256;
   const c = document.createElement('canvas');
   c.width = size;
@@ -182,7 +181,6 @@ function createPlazaCourtyardTexture(registry: ResourceRegistry): THREE.CanvasTe
   const ctx = c.getContext('2d')!;
   const rand = makePrng(3037);
 
-  // Soft warm sandstone grout
   ctx.fillStyle = '#cfa984';
   ctx.fillRect(0, 0, size, size);
 
@@ -200,7 +198,6 @@ function createPlazaCourtyardTexture(registry: ResourceRegistry): THREE.CanvasTe
       ctx.roundRect(x, y, s, s, 6);
       ctx.fill();
 
-      // Sunlit warm ceramic bevel
       const g = ctx.createLinearGradient(x, y, x + s, y + s);
       g.addColorStop(0, 'rgba(255, 250, 238, 0.42)');
       g.addColorStop(0.5, 'rgba(255, 250, 238, 0)');
@@ -210,7 +207,6 @@ function createPlazaCourtyardTexture(registry: ResourceRegistry): THREE.CanvasTe
       ctx.roundRect(x, y, s, s, 6);
       ctx.fill();
 
-      // Inner decorative cozy hairline border on alternate tiles
       if ((tx + ty) % 2 === 0) {
         ctx.strokeStyle = 'rgba(182, 134, 92, 0.22)';
         ctx.lineWidth = 1.5;
@@ -221,7 +217,6 @@ function createPlazaCourtyardTexture(registry: ResourceRegistry): THREE.CanvasTe
     }
   }
 
-  // Painterly stone flecks
   for (let i = 0; i < 160; i++) {
     ctx.globalAlpha = 0.08 + rand() * 0.1;
     ctx.fillStyle = rand() > 0.5 ? '#fffaf0' : '#a87d56';
@@ -234,7 +229,7 @@ function createPlazaCourtyardTexture(registry: ResourceRegistry): THREE.CanvasTe
   return finishTexture(c, registry, 10, 10);
 }
 
-function createPlasterWallTexture(registry: ResourceRegistry): THREE.CanvasTexture {
+function createPlasterWallTexture(registry: ResourceRegistry): any {
   const size = 256;
   const c = document.createElement('canvas');
   c.width = size;
@@ -242,7 +237,6 @@ function createPlasterWallTexture(registry: ResourceRegistry): THREE.CanvasTextu
   const ctx = c.getContext('2d')!;
   const rand = makePrng(4049);
 
-  // Bright warm neutral stucco so vertex colors stay rich and clean
   ctx.fillStyle = '#f5f1e8';
   ctx.fillRect(0, 0, size, size);
 
@@ -259,7 +253,6 @@ function createPlasterWallTexture(registry: ResourceRegistry): THREE.CanvasTextu
     });
   }
 
-  // Subtle horizontal plaster trowel strokes
   for (let i = 0; i < 90; i++) {
     ctx.globalAlpha = 0.09;
     ctx.strokeStyle = rand() > 0.5 ? '#fffdf8' : '#cabaa1';
@@ -275,7 +268,7 @@ function createPlasterWallTexture(registry: ResourceRegistry): THREE.CanvasTextu
   return finishTexture(c, registry, 1, 1);
 }
 
-function createRoofShingleTexture(registry: ResourceRegistry): THREE.CanvasTexture {
+function createRoofShingleTexture(registry: ResourceRegistry): any {
   const size = 256;
   const c = document.createElement('canvas');
   c.width = size;
@@ -283,7 +276,6 @@ function createRoofShingleTexture(registry: ResourceRegistry): THREE.CanvasTextu
   const ctx = c.getContext('2d')!;
   const rand = makePrng(5059);
 
-  // Neutral-bright luminance map so tinted roof colors show cozy scalloped wooden/clay shingles
   ctx.fillStyle = '#d9d3c8';
   ctx.fillRect(0, 0, size, size);
 
@@ -300,19 +292,16 @@ function createRoofShingleTexture(registry: ResourceRegistry): THREE.CanvasTextu
       const shade = 228 + Math.floor((rand() - 0.5) * 28);
       const fill = `rgb(${shade}, ${shade - 4}, ${shade - 10})`;
 
-      // Soft shadow beneath scallop
       ctx.fillStyle = 'rgba(72, 54, 42, 0.28)';
       ctx.beginPath();
       ctx.roundRect(x + 1, y + 3, colW - 2, rowH + 2, [2, 2, colW * 0.45, colW * 0.45]);
       ctx.fill();
 
-      // Scalloped shingle tile
       ctx.fillStyle = fill;
       ctx.beginPath();
       ctx.roundRect(x + 1, y, colW - 2, rowH + 1, [2, 2, colW * 0.45, colW * 0.45]);
       ctx.fill();
 
-      // Sunlit upper lip
       ctx.strokeStyle = 'rgba(255, 252, 244, 0.38)';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
@@ -325,7 +314,7 @@ function createRoofShingleTexture(registry: ResourceRegistry): THREE.CanvasTextu
   return finishTexture(c, registry, 2, 2);
 }
 
-function createFoliageCanopyTexture(registry: ResourceRegistry): THREE.CanvasTexture {
+function createFoliageCanopyTexture(registry: ResourceRegistry): any {
   const size = 256;
   const c = document.createElement('canvas');
   c.width = size;
@@ -333,11 +322,9 @@ function createFoliageCanopyTexture(registry: ResourceRegistry): THREE.CanvasTex
   const ctx = c.getContext('2d')!;
   const rand = makePrng(6067);
 
-  // Neutral-bright warm leaf cluster texture (multiplied by lush vertex gradients!)
   ctx.fillStyle = '#dce8c8';
   ctx.fillRect(0, 0, size, size);
 
-  // Overlapping hand-painted leaf puffs (dark recessed pockets -> mid leaves -> sunlit leaf tips)
   const layers: Array<{ count: number; color: string; rMin: number; rMax: number; alpha: number }> = [
     { count: 140, color: '#a5bd8a', rMin: 12, rMax: 24, alpha: 0.48 },
     { count: 180, color: '#cfe0b6', rMin: 10, rMax: 20, alpha: 0.55 },
@@ -366,7 +353,7 @@ function createFoliageCanopyTexture(registry: ResourceRegistry): THREE.CanvasTex
   return finishTexture(c, registry, 1.5, 1.5);
 }
 
-function createWoodBarkTexture(registry: ResourceRegistry): THREE.CanvasTexture {
+function createWoodBarkTexture(registry: ResourceRegistry): any {
   const size = 256;
   const c = document.createElement('canvas');
   c.width = size;
@@ -377,7 +364,6 @@ function createWoodBarkTexture(registry: ResourceRegistry): THREE.CanvasTexture 
   ctx.fillStyle = '#e6d7c3';
   ctx.fillRect(0, 0, size, size);
 
-  // Soft vertical painterly wood grain ribbons
   for (let i = 0; i < 85; i++) {
     const x = rand() * size;
     const w = 3 + rand() * 9;
@@ -388,7 +374,6 @@ function createWoodBarkTexture(registry: ResourceRegistry): THREE.CanvasTexture 
     });
   }
 
-  // Gentle organic wood knots & bark grooves
   for (let i = 0; i < 45; i++) {
     const x = rand() * size;
     const y = rand() * size;
@@ -407,7 +392,7 @@ function createWoodBarkTexture(registry: ResourceRegistry): THREE.CanvasTexture 
   return finishTexture(c, registry, 1, 1);
 }
 
-function createPaintedRoadTexture(registry: ResourceRegistry): THREE.CanvasTexture {
+function createPaintedRoadTexture(registry: ResourceRegistry): any {
   const size = 256;
   const c = document.createElement('canvas');
   c.width = size;
@@ -415,7 +400,6 @@ function createPaintedRoadTexture(registry: ResourceRegistry): THREE.CanvasTextu
   const ctx = c.getContext('2d')!;
   const rand = makePrng(8087);
 
-  // Warm sunlit painterly slate-stone street base
   ctx.fillStyle = '#dde3e6';
   ctx.fillRect(0, 0, size, size);
 
@@ -432,7 +416,6 @@ function createPaintedRoadTexture(registry: ResourceRegistry): THREE.CanvasTextu
     });
   }
 
-  // Soft pebble stipple
   for (let i = 0; i < 220; i++) {
     ctx.globalAlpha = 0.12;
     ctx.fillStyle = rand() > 0.5 ? '#ffffff' : '#9aa6ad';
@@ -445,7 +428,7 @@ function createPaintedRoadTexture(registry: ResourceRegistry): THREE.CanvasTextu
   return finishTexture(c, registry, 4, 4);
 }
 
-function createClothFabricTexture(registry: ResourceRegistry): THREE.CanvasTexture {
+function createClothFabricTexture(registry: ResourceRegistry): any {
   const size = 128;
   const c = document.createElement('canvas');
   c.width = size;

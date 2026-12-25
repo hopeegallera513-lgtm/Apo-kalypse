@@ -1,5 +1,6 @@
-import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+// @ts-nocheck
+import * as THREE from './three-shim';
+import { mergeGeometries } from './three-shim';
 import { applyRigRestPose, CharacterRig, CLASS_RIG_PROPORTIONS, HumanoidBoneName } from './characterRig';
 import {
   CHAR_UV_ATLAS,

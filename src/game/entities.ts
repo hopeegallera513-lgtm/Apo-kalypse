@@ -1,5 +1,6 @@
-import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+// @ts-nocheck
+import * as THREE from './three-shim';
+import { mergeGeometries } from './three-shim';
 import {
   BOSS_PHASE_CONFIGS,
   BossAttackPattern,

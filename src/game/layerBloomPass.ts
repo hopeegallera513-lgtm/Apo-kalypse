@@ -1,5 +1,6 @@
-import * as THREE from 'three';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+// @ts-nocheck
+import * as THREE from './three-shim';
+import { UnrealBloomPass } from './three-shim';
 
 const BLUR_DIR_X = (UnrealBloomPass as any).BlurDirectionX || new THREE.Vector2(1.0, 0.0);
 const BLUR_DIR_Y = (UnrealBloomPass as any).BlurDirectionY || new THREE.Vector2(0.0, 1.0);

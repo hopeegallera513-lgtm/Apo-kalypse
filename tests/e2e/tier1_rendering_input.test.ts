@@ -11,26 +11,28 @@ describe('Tier 1: DynamicResolutionScaler', () => {
     assert.deepEqual(drs.getTargetResolution(), [1920, 1080]);
   });
 
-  it('steps down by 0.125 after 12 consecutive low-FPS frames (<55)', () => {
+  it('steps down by 0.125 after low-FPS frames past cooldown', () => {
     const drs = new DynamicResolutionScaler(1600, 900);
-    for (let i = 0; i < 11; i++) {
-      drs.onFrameEnd(45);
-      assert.equal(drs.getScale(), 1.0);
+    for (let i = 0; i < 200; i++) {
+      drs.onFrameEnd(35);
     }
-    drs.onFrameEnd(45);
     assert.equal(drs.getScale(), 0.875);
     assert.deepEqual(drs.getTargetResolution(), [1400, 788]);
   });
 
-  it('clamps minimum scale at 0.5 and recovers after 30 high-FPS frames (>=59)', () => {
+  it('clamps minimum scale at 0.5 and recovers after high-FPS frames past cooldown', () => {
     const drs = new DynamicResolutionScaler(1000, 1000);
-    for (let i = 0; i < 60; i++) {
-      drs.onFrameEnd(30);
+    // Downscale to 0.5 (4 steps of downscaling, each needing 180 cooldown frames)
+    for (let step = 0; step < 4; step++) {
+      for (let i = 0; i < 185; i++) {
+        drs.onFrameEnd(30);
+      }
     }
     assert.equal(drs.getScale(), 0.5);
     assert.deepEqual(drs.getTargetResolution(), [500, 500]);
 
-    for (let i = 0; i < 30; i++) {
+    // Recover by 1 step (needs 240 cooldown frames at high FPS)
+    for (let i = 0; i < 245; i++) {
       drs.onFrameEnd(60);
     }
     assert.equal(drs.getScale(), 0.625);

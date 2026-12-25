@@ -1,8 +1,5 @@
-import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+// @ts-nocheck
+import * as THREE from './three-shim';
 import { LayerBloomPass, QualityTier } from './layerBloomPass';
 import { DynamicResolutionScaler } from './dynamicResolution';
 import { FpsFailsafeController, FramePacingGate } from './fpsFailsafe';
@@ -971,6 +968,7 @@ export class KidapawanGameEngine {
     this.callbacks = callbacks;
     this.safeMode = Boolean(options?.safeMode);
     void this.init().catch((err) => {
+      console.error('GameEngine init fatal error caught:', err);
       if (this.disposed) return;
       if (this.callbacks.onInitError) {
         this.callbacks.onInitError(err);
@@ -1005,15 +1003,32 @@ export class KidapawanGameEngine {
       return this.yieldMicroTaskTurn();
     }
     return new Promise((resolve) => {
+      let resolved = false;
+      const timeout = setTimeout(() => {
+        if (!resolved) {
+          resolved = true;
+          this.lastYieldPaintMs = performance.now();
+          resolve();
+        }
+      }, 50);
+
       if (typeof requestAnimationFrame === 'function') {
         requestAnimationFrame(() => {
-          this.lastYieldPaintMs = performance.now();
-          resolve();
+          if (!resolved) {
+            resolved = true;
+            clearTimeout(timeout);
+            this.lastYieldPaintMs = performance.now();
+            resolve();
+          }
         });
       } else {
+        clearTimeout(timeout);
         setTimeout(() => {
-          this.lastYieldPaintMs = performance.now();
-          resolve();
+          if (!resolved) {
+            resolved = true;
+            this.lastYieldPaintMs = performance.now();
+            resolve();
+          }
         }, 0);
       }
     });

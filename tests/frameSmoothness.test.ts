@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as THREE from 'three';
+import * as THREE from '../src/three-shim';
+import { Scene } from '@babylonjs/core/scene';
+import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { DynamicResolutionScaler } from '../src/game/dynamicResolution';
 import {
   CHUNK_SIZE,
@@ -79,22 +82,20 @@ test('isBoundsVisibleAt07x respects symmetric lookahead and hysteresis margin', 
 });
 
 test('WorldChunkManager streams with frame budget and keeps hysteresis chunks without thrashing', () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
   const zoneParents = {
-    park_lobby: new THREE.Group(),
-    combat_zone: new THREE.Group(),
-    pvp_arena: new THREE.Group(),
+    park_lobby: new TransformNode('park_lobby', scene),
+    combat_zone: new TransformNode('combat_zone', scene),
+    pvp_arena: new TransformNode('pvp_arena', scene),
   };
-  const sharedLods: THREE.LOD[] = [];
+  const sharedLods: any[] = [];
   const mgr = new WorldChunkManager(zoneParents, sharedLods);
 
   let buildCount = 0;
   mgr.setCellBuilder('combat_zone', (_cx, _cz, group) => {
     buildCount++;
-    const box = new THREE.Mesh(
-      new THREE.BoxGeometry(1, 1, 1),
-      new THREE.MeshBasicMaterial()
-    );
-    group.add(box);
+    void group;
   });
 
   // Switch cleanly to combat_zone

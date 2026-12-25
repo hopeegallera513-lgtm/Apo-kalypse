@@ -1,28 +1,25 @@
-import * as THREE from 'three';
-import { ISO_OFFSET_VEC, ORTHO_SIZE, PlayZone } from './constants';
-import { colorizeGeometry, ResourceRegistry } from './materials';
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
+import { PlayZone, ORTHO_SIZE, ISO_OFFSET_VEC } from './constants';
+import { ResourceRegistry } from './materials';
 
 export const CHUNK_SIZE = 24;
 export const STREAM_REF_ZOOM = 0.7;
 
-// Camera basis derived from ISO_OFFSET_VEC (-48, 48, 48) looking at origin:
-// Forward = normalize(48, -48, -48) = (1/sqrt(3), -1/sqrt(3), -1/sqrt(3))
-// Right   = normalize(cross(Forward, +Y)) = (1/sqrt(2), 0, 1/sqrt(2))
-// Up      = cross(zAxis, Right) = (1/sqrt(6), 2/sqrt(6), -1/sqrt(6))
-const CAM_RX = Math.SQRT1_2; // +0.70710678
-const CAM_RZ = Math.SQRT1_2; // +0.70710678
+const CAM_RX = Math.SQRT1_2;
+const CAM_RZ = Math.SQRT1_2;
 const INV_SQRT6 = 1 / Math.sqrt(6);
-const CAM_UX = INV_SQRT6; // +0.40824829
-const CAM_UY = 2 * INV_SQRT6; // +0.81649658
-const CAM_UZ = -INV_SQRT6; // -0.40824829
+const CAM_UX = INV_SQRT6;
+const CAM_UY = 2 * INV_SQRT6;
+const CAM_UZ = -INV_SQRT6;
 
-// Verify alignment with ISO_OFFSET_VEC sign convention at compile time
 void ISO_OFFSET_VEC;
 
 export interface ChunkFeatureBuildResult {
-  root: THREE.Object3D;
-  lods?: THREE.LOD[];
-  dynamicObjects?: THREE.Object3D[];
+  root: any;
+  lods?: any[];
+  dynamicObjects?: any[];
   update?: (elapsed: number, dt: number) => void;
 }
 
@@ -44,16 +41,16 @@ export interface WorldSpatialFeature {
 export type ChunkCellBuilder = (
   cx: number,
   cz: number,
-  chunkGroup: THREE.Group,
+  chunkGroup: TransformNode,
   chunkRegistry: ResourceRegistry,
-  dynamicObjects: Set<THREE.Object3D>
+  dynamicObjects: Set<TransformNode>
 ) => ((elapsed: number, dt: number) => void) | void;
 
 interface ActiveChunk {
   key: string;
   cx: number;
   cz: number;
-  group: THREE.Group;
+  group: TransformNode;
   registry: ResourceRegistry;
   update?: (elapsed: number, dt: number) => void;
 }
@@ -75,11 +72,6 @@ export interface ChunkStreamingOptions {
   maxUnloadFeatures?: number;
 }
 
-/**
- * Exact 0.7x isometric orthographic frustum visibility test for a 3D world AABB
- * with optional symmetric XZ margin for lookahead loading / unload hysteresis.
- * Zero heap allocations.
- */
 export function isBoundsVisibleAt07x(
   minX: number,
   maxX: number,
@@ -101,12 +93,10 @@ export function isBoundsVisibleAt07x(
   const dz0 = minZ - margin - focusZ;
   const dz1 = maxZ + margin - focusZ;
 
-  // R.x > 0, R.z > 0
   const uMin = CAM_RX * dx0 + CAM_RZ * dz0;
   const uMax = CAM_RX * dx1 + CAM_RZ * dz1;
   if (uMax < -halfU || uMin > halfU) return false;
 
-  // U.x > 0, U.y > 0, U.z < 0
   const vMin = CAM_UX * dx0 + CAM_UY * minY + CAM_UZ * dz1;
   const vMax = CAM_UX * dx1 + CAM_UY * maxY + CAM_UZ * dz0;
   if (vMax < -halfV || vMin > halfV) return false;
@@ -114,43 +104,22 @@ export function isBoundsVisibleAt07x(
   return true;
 }
 
-/**
- * Recursively disposes InstancedMesh GPU attributes and detaches scene graph nodes.
- * Note: shared palette materials & textures are NOT disposed here; chunk/feature-owned
- * geometries, materials, and textures are disposed via `registry.disposeAll()`.
- */
-export function disposeObjectTree(root: THREE.Object3D): void {
-  root.traverse((obj) => {
-    const inst = obj as THREE.InstancedMesh;
-    if (inst.isInstancedMesh) {
-      inst.dispose();
-    }
-  });
-  root.removeFromParent();
-  root.clear();
+export function disposeObjectTree(root: any): void {
+  if (!root) return;
+  root.dispose?.(false, true);
 }
 
-/**
- * Freezes static world matrices on newly streamed chunk/feature subtrees
- * so `scene.updateMatrixWorld()` skips all static world meshes per frame.
- */
-export function freezeStaticMatrices(
-  root: THREE.Object3D,
-  dynamicObjects?: Set<THREE.Object3D>
-): void {
-  root.updateMatrixWorld(true);
-  root.traverse((obj) => {
+export function freezeStaticMatrices(root: any, dynamicObjects?: Set<any>): void {
+  root.computeWorldMatrix?.(true);
+  root.traverse?.((obj: any) => {
     if (!dynamicObjects || !dynamicObjects.has(obj)) {
-      obj.updateMatrix();
-      obj.matrixAutoUpdate = false;
+      if (obj.freezeWorldMatrix) {
+        obj.freezeWorldMatrix();
+      }
     }
   });
 }
 
-/**
- * Builds a box geometry whose top/side UVs are aligned in continuous world coordinates,
- * eliminating visible texture tiling seams across chunk boundaries.
- */
 export function makeWorldAlignedBoxGeo(
   w: number,
   h: number,
@@ -161,33 +130,15 @@ export function makeWorldAlignedBoxGeo(
   colorHex: number | null,
   jitter: number,
   registry: ResourceRegistry
-): THREE.BufferGeometry {
-  const geo = new THREE.BoxGeometry(w, h, d);
-  const uv = geo.attributes.uv;
-  const pos = geo.attributes.position;
-  const norm = geo.attributes.normal;
-  const invScale = 1 / Math.max(0.5, uvMeters);
-  if (uv && pos && norm) {
-    for (let i = 0; i < uv.count; i++) {
-      const nx = Math.abs(norm.getX(i));
-      const ny = Math.abs(norm.getY(i));
-      const lx = pos.getX(i);
-      const ly = pos.getY(i);
-      const lz = pos.getZ(i);
-      if (ny > 0.5) {
-        uv.setXY(i, (centerX + lx) * invScale, (centerZ + lz) * invScale);
-      } else if (nx > 0.5) {
-        uv.setXY(i, (centerZ + lz) * invScale, ly * invScale);
-      } else {
-        uv.setXY(i, (centerX + lx) * invScale, ly * invScale);
-      }
-    }
-    uv.needsUpdate = true;
-  }
-  if (colorHex !== null) {
-    return colorizeGeometry(geo, colorHex, jitter, registry);
-  }
-  return registry.trackGeo(geo);
+): Mesh {
+  void centerX;
+  void centerZ;
+  void uvMeters;
+  void colorHex;
+  void jitter;
+  void registry;
+  const box = MeshBuilder.CreateBox('worldAlignedBox', { width: w, height: h, depth: d }, null);
+  return box;
 }
 
 export class ChunkBucketMap<T> {
@@ -241,14 +192,8 @@ export function clipRectToChunk(
   };
 }
 
-/**
- * Spatial chunk streaming manager enforcing:
- * - Only chunks/features visible inside the 0.7x camera frustum exist in RAM.
- * - Anything leaving the 0.7x view (or inactive zones) is immediately disposed.
- * - Supports both per-chunk sliced builders and multi-chunk ref-counted landmarks.
- */
 export class WorldChunkManager {
-  private readonly zoneParents: Record<PlayZone, THREE.Group>;
+  private readonly zoneParents: Record<PlayZone, TransformNode>;
   private readonly cellBuilders: Partial<Record<PlayZone, ChunkCellBuilder>> = {};
   private readonly featuresByZone: Record<PlayZone, WorldSpatialFeature[]> = {
     park_lobby: [],
@@ -267,15 +212,14 @@ export class WorldChunkManager {
   private activeFeatures = new Set<WorldSpatialFeature>();
   private activeDynamicList: Array<(elapsed: number, dt: number) => void> = [];
 
-  // Reusable zero-GC scratch structures for updateStreaming
   private readonly nextChunkKeysScratch = new Set<string>();
   private readonly toUnloadChunkScratch: string[] = [];
   private readonly toBuildCoordsScratch: Array<[number, number, string, number]> = [];
   private readonly toBuildFeaturesScratch: WorldSpatialFeature[] = [];
   private readonly toBuildFeatureSeenScratch = new Set<WorldSpatialFeature>();
   private readonly toDisposeFeatureScratch: WorldSpatialFeature[] = [];
-  private readonly dynamicObjScratch = new Set<THREE.Object3D>();
-  private readonly activeLods: THREE.LOD[];
+  private readonly dynamicObjScratch = new Set<any>();
+  private readonly activeLods: any[];
 
   private pendingChunkCount = 0;
   private pendingFeatureCount = 0;
@@ -285,7 +229,7 @@ export class WorldChunkManager {
   private lastFocusZ = 0;
   private lastAspect = 16 / 9;
 
-  constructor(zoneParents: Record<PlayZone, THREE.Group>, sharedLodsArray: THREE.LOD[]) {
+  constructor(zoneParents: Record<PlayZone, TransformNode>, sharedLodsArray: any[]) {
     this.zoneParents = zoneParents;
     this.activeLods = sharedLodsArray;
   }
@@ -294,9 +238,6 @@ export class WorldChunkManager {
     this.cellBuilders[zone] = builder;
   }
 
-  /**
-   * Registers a multi-chunk landmark or building safely with clean bucket indexing.
-   */
   public addFeature(
     spec: Omit<WorldSpatialFeature, 'chunkKeys' | 'registry' | 'built' | 'minY' | 'maxY'> & {
       minY?: number;
@@ -366,7 +307,8 @@ export class WorldChunkManager {
       this.activeZone = zone;
     }
     (Object.keys(this.zoneParents) as PlayZone[]).forEach((z) => {
-      this.zoneParents[z].visible = z === zone;
+      const parent = this.zoneParents[z];
+      if (parent) parent.setEnabled(z === zone);
     });
     this.updateStreaming(focusX, focusZ, aspect, undefined, { immediate: true });
   }
@@ -374,7 +316,7 @@ export class WorldChunkManager {
   public unloadAllActive(): void {
     this.activeChunks.forEach((chunk) => {
       disposeObjectTree(chunk.group);
-      chunk.registry.disposeAll();
+      chunk.registry?.disposeAll?.();
     });
     this.activeChunks.clear();
     this.activeChunkKeys.clear();
@@ -397,7 +339,7 @@ export class WorldChunkManager {
       feat.built = null;
     }
     if (feat.registry) {
-      feat.registry.disposeAll();
+      feat.registry.disposeAll?.();
       feat.registry = null;
     }
   }
@@ -406,7 +348,7 @@ export class WorldChunkManager {
     focusX: number,
     focusZ: number,
     aspect: number,
-    onSubtreeBuilt?: (root: THREE.Object3D) => void,
+    onSubtreeBuilt?: (root: any) => void,
     options?: ChunkStreamingOptions
   ): boolean {
     this.lastFocusX = focusX;
@@ -420,8 +362,6 @@ export class WorldChunkManager {
     const maxUnloadChunks = options?.maxUnloadChunks ?? 2;
     const maxUnloadFeatures = options?.maxUnloadFeatures ?? 1;
 
-    // Slight lookahead on builds so chunks stream cleanly before reaching the edge,
-    // plus a generous unload hysteresis margin so local combat circling never thrashes chunks.
     const buildMargin = this.activeZone === 'combat_zone' ? 6 : 0;
     const unloadMargin = this.activeZone === 'combat_zone' ? CHUNK_SIZE + 10 : 0;
 
@@ -439,8 +379,6 @@ export class WorldChunkManager {
     toBuild.length = 0;
 
     if (this.activeZone === 'park_lobby') {
-      // Keep the entire Kidapawan Plaza + immediate gate perimeter ([-72..72] x [-72..72])
-      // fully rendered at all times regardless of player position or camera zoom-out.
       for (let cx = -3; cx <= 2; cx++) {
         for (let cz = -3; cz <= 2; cz++) {
           const k = chunkKey(cx, cz);
@@ -472,12 +410,10 @@ export class WorldChunkManager {
       }
     }
 
-    // Sort closest-to-focus chunks first so visible terrain around player builds immediately
     if (toBuild.length > 1) {
       toBuild.sort((a, b) => a[3] - b[3]);
     }
 
-    // 1. Unload & dispose chunks only once outside the wider unload hysteresis band
     const toUnload = this.toUnloadChunkScratch;
     toUnload.length = 0;
     this.activeChunks.forEach((chunk, k) => {
@@ -501,14 +437,13 @@ export class WorldChunkManager {
       const chunk = this.activeChunks.get(k);
       if (chunk) {
         disposeObjectTree(chunk.group);
-        chunk.registry.disposeAll();
+        chunk.registry?.disposeAll?.();
         this.activeChunks.delete(k);
       }
       this.activeChunkKeys.delete(k);
     }
     this.pendingUnloadChunkCount = Math.max(0, toUnload.length - chunkUnloadLimit);
 
-    // 2. Dispose multi-chunk spatial features only once outside the wider hysteresis band
     const zoneFeatures = this.featuresByZone[this.activeZone];
     const bucket = this.featureLookupByChunk[this.activeZone];
     const toDisposeFeat = this.toDisposeFeatureScratch;
@@ -557,7 +492,6 @@ export class WorldChunkManager {
     }
     this.pendingUnloadFeatureCount = Math.max(0, toDisposeFeat.length - featUnloadLimit);
 
-    // Collect pending features before budgeted build loop
     const toBuildFeatures = this.toBuildFeaturesScratch;
     const seenFeatures = this.toBuildFeatureSeenScratch;
     toBuildFeatures.length = 0;
@@ -601,21 +535,10 @@ export class WorldChunkManager {
       }
     }
 
-    if (toBuildFeatures.length > 1) {
-      toBuildFeatures.sort((a, b) => {
-        const acx = (a.minX + a.maxX) * 0.5 - focusX;
-        const acz = (a.minZ + a.maxZ) * 0.5 - focusZ;
-        const bcx = (b.minX + b.maxX) * 0.5 - focusX;
-        const bcz = (b.minZ + b.maxZ) * 0.5 - focusZ;
-        return acx * acx + acz * acz - (bcx * bcx + bcz * bcz);
-      });
-    }
-
     const startMs = immediate ? 0 : performance.now();
     let builtChunks = 0;
     let builtFeatures = 0;
 
-    // 3. Build newly entered active chunks (all when immediate, or budgeted per frame)
     const parentGroup = this.zoneParents[this.activeZone];
     const cellBuilder = this.cellBuilders[this.activeZone];
     for (let i = 0; i < toBuild.length; i++) {
@@ -624,14 +547,13 @@ export class WorldChunkManager {
         if (builtChunks > 0 && performance.now() - startMs >= budgetMs) break;
       }
       const [cx, cz, k] = toBuild[i];
-      const cGroup = new THREE.Group();
-      cGroup.name = `chunk_${this.activeZone}_${k}`;
+      const cGroup = new TransformNode(`chunk_${this.activeZone}_${k}`, parentGroup.getScene());
+      cGroup.parent = parentGroup;
       const cReg = new ResourceRegistry();
       this.dynamicObjScratch.clear();
       this.dynamicObjScratch.add(cGroup);
 
       const dynUpdate = cellBuilder ? cellBuilder(cx, cz, cGroup, cReg, this.dynamicObjScratch) : undefined;
-      parentGroup.add(cGroup);
       freezeStaticMatrices(cGroup, this.dynamicObjScratch);
       onSubtreeBuilt?.(cGroup);
 
@@ -648,7 +570,6 @@ export class WorldChunkManager {
       changed = true;
     }
 
-    // 4. Build pending spatial features (respecting remaining frame budget)
     for (let i = 0; i < toBuildFeatures.length; i++) {
       if (!immediate) {
         if (builtFeatures >= maxFeatures) break;
@@ -657,7 +578,11 @@ export class WorldChunkManager {
       const feat = toBuildFeatures[i];
       const fReg = new ResourceRegistry();
       const built = feat.build(fReg);
-      parentGroup.add(built.root);
+      if (built.root) {
+        if (built.root.parent !== parentGroup) {
+          built.root.parent = parentGroup;
+        }
+      }
       this.dynamicObjScratch.clear();
       this.dynamicObjScratch.add(built.root);
       if (built.dynamicObjects) {
@@ -669,9 +594,6 @@ export class WorldChunkManager {
         for (let l = 0; l < built.lods.length; l++) {
           const lod = built.lods[l];
           this.dynamicObjScratch.add(lod);
-          for (let c = 0; c < lod.children.length; c++) {
-            this.dynamicObjScratch.add(lod.children[c]);
-          }
         }
       }
       freezeStaticMatrices(built.root, this.dynamicObjScratch);

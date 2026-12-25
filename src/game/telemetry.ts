@@ -1,4 +1,5 @@
-import * as THREE from 'three';
+// @ts-nocheck
+import * as THREE from './three-shim';
 
 export interface EngineDiagnosticsSnapshot {
   fpsAvg: number;

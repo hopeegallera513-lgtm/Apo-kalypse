@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from './three-shim';
 import { ZombieKind } from './constants';
 import { QualityTier } from './layerBloomPass';
 import { ServantClass } from './loadout';
@@ -343,7 +343,7 @@ function finalizeAtlasTexture(
   canvas: HTMLCanvasElement,
   isColor: boolean
 ): THREE.CanvasTexture {
-  const tex = new THREE.CanvasTexture(canvas);
+  const tex = new THREE.CanvasTexture(canvas) as any;
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;

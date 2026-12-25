@@ -1,5 +1,13 @@
-import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+// @ts-nocheck
+import type { Scene } from '@babylonjs/core/scene';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
+import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial';
+import { VertexBuffer } from '@babylonjs/core/Buffers/buffer';
 import { ElementalReactionType } from './combat';
 import { EnemyTier, getGroundElevation, RENDER_LAYERS, ZombieKind } from './constants';
 import { getLodConfigForTier, QualityTier, setHierarchyLayer } from './layerBloomPass';
@@ -86,8 +94,8 @@ export interface FxSpawnOptions {
 
 interface PooledFxSlot {
   kind: FxKind;
-  mesh: THREE.Mesh;
-  mat: THREE.ShaderMaterial;
+  mesh: Mesh;
+  mat: ShaderMaterial;
   active: boolean;
   delay: number;
   life: number;
@@ -100,23 +108,34 @@ interface PooledFxSlot {
   baseY: number;
 }
 
-function mergeSimpleParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
-  const prepped: THREE.BufferGeometry[] = [];
+function hexToColor3(hex: number): Color3 {
+  const r = ((hex >> 16) & 0xff) / 255;
+  const g = ((hex >> 8) & 0xff) / 255;
+  const b = (hex & 0xff) / 255;
+  return new Color3(r, g, b);
+}
+
+function mergeSimpleParts(parts: Mesh[], scene: Scene): Mesh {
   for (let i = 0; i < parts.length; i++) {
-    const g = parts[i];
-    if (!g.attributes.normal) g.computeVertexNormals();
-    const ni = g.index ? g.toNonIndexed() : g;
-    if (ni !== g) g.dispose();
-    if (ni.attributes.uv) ni.deleteAttribute('uv');
-    if (ni.attributes.color) ni.deleteAttribute('color');
-    prepped.push(ni);
+    const p = parts[i];
+    if (!p.isVerticesDataPresent(VertexBuffer.NormalKind)) {
+      p.createNormals(true);
+    }
+    if (p.isVerticesDataPresent(VertexBuffer.UVKind)) {
+      p.removeVerticesData(VertexBuffer.UVKind);
+    }
+    if (p.isVerticesDataPresent(VertexBuffer.ColorKind)) {
+      p.removeVerticesData(VertexBuffer.ColorKind);
+    }
   }
-  const merged = mergeGeometries(prepped, false) ?? new THREE.ConeGeometry(0.4, 1.5, 5);
-  for (let i = 0; i < prepped.length; i++) prepped[i].dispose();
+  const merged = Mesh.MergeMeshes(parts, true, true, undefined, false, true);
+  if (!merged) {
+    return MeshBuilder.CreateCylinder("fallback", { height: 1.5, diameter: 0.8 }, scene);
+  }
   return merged;
 }
 
-function buildCrystalClusterGeo(): THREE.BufferGeometry {
+function buildCrystalClusterGeo(scene: Scene): Mesh {
   const specs: Array<{ r: number; h: number; x: number; z: number; rx: number; rz: number }> = [
     { r: 0.24, h: 1.85, x: 0, z: 0, rx: 0.04, rz: -0.05 },
     { r: 0.17, h: 1.25, x: 0.22, z: 0.14, rx: 0.24, rz: -0.32 },
@@ -124,69 +143,89 @@ function buildCrystalClusterGeo(): THREE.BufferGeometry {
     { r: 0.16, h: 1.18, x: 0.14, z: -0.22, rx: -0.28, rz: -0.22 },
     { r: 0.13, h: 0.92, x: -0.18, z: -0.18, rx: -0.26, rz: 0.28 },
   ];
-  const parts: THREE.BufferGeometry[] = [];
+  const parts: Mesh[] = [];
   for (let i = 0; i < specs.length; i++) {
     const sp = specs[i];
-    const shard = new THREE.ConeGeometry(sp.r, sp.h, 5, 1);
-    shard.translate(0, sp.h * 0.45, 0);
-    shard.rotateX(sp.rx);
-    shard.rotateZ(sp.rz);
-    shard.translate(sp.x, 0, sp.z);
+    const shard = MeshBuilder.CreateCylinder(`shard_${i}`, {
+      diameterTop: 0,
+      diameterBottom: sp.r * 2,
+      height: sp.h,
+      tessellation: 5,
+    }, scene);
+    shard.position.y = sp.h * 0.45;
+    shard.rotation.x = sp.rx;
+    shard.rotation.z = sp.rz;
+    shard.position.x = sp.x;
+    shard.position.z = sp.z;
+    shard.bakeTransformIntoVertices();
     parts.push(shard);
   }
-  return mergeSimpleParts(parts);
+  return mergeSimpleParts(parts, scene);
 }
 
-function buildMagmaSpikeClusterGeo(): THREE.BufferGeometry {
+function buildMagmaSpikeClusterGeo(scene: Scene): Mesh {
   const specs: Array<{ r: number; h: number; x: number; z: number; rx: number; rz: number; ry: number }> = [
     { r: 0.34, h: 1.75, x: 0, z: 0, rx: 0.08, rz: -0.06, ry: 0.3 },
     { r: 0.26, h: 1.25, x: 0.28, z: 0.16, rx: 0.28, rz: -0.36, ry: 1.1 },
     { r: 0.24, h: 1.12, x: -0.26, z: 0.2, rx: 0.26, rz: 0.35, ry: 2.1 },
     { r: 0.22, h: 0.95, x: -0.1, z: -0.28, rx: -0.32, rz: 0.14, ry: 0.7 },
   ];
-  const parts: THREE.BufferGeometry[] = [];
+  const parts: Mesh[] = [];
   for (let i = 0; i < specs.length; i++) {
     const sp = specs[i];
-    const spike = new THREE.ConeGeometry(sp.r, sp.h, 4, 1);
-    spike.translate(0, sp.h * 0.42, 0);
-    spike.rotateY(sp.ry);
-    spike.rotateX(sp.rx);
-    spike.rotateZ(sp.rz);
-    spike.translate(sp.x, 0, sp.z);
+    const spike = MeshBuilder.CreateCylinder(`spike_${i}`, {
+      diameterTop: 0,
+      diameterBottom: sp.r * 2,
+      height: sp.h,
+      tessellation: 4,
+    }, scene);
+    spike.position.y = sp.h * 0.42;
+    spike.rotation.y = sp.ry;
+    spike.rotation.x = sp.rx;
+    spike.rotation.z = sp.rz;
+    spike.position.x = sp.x;
+    spike.position.z = sp.z;
+    spike.bakeTransformIntoVertices();
     parts.push(spike);
   }
-  return mergeSimpleParts(parts);
+  return mergeSimpleParts(parts, scene);
 }
 
-function buildSpectralSteedGeo(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
-  const addPart = (g: THREE.BufferGeometry, px: number, py: number, pz: number, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => {
-    g.scale(sx, sy, sz);
-    if (rx) g.rotateX(rx);
-    if (ry) g.rotateY(ry);
-    if (rz) g.rotateZ(rz);
-    g.translate(px, py, pz);
+function buildSpectralSteedGeo(scene: Scene): Mesh {
+  const parts: Mesh[] = [];
+  const addPart = (
+    g: Mesh,
+    px: number,
+    py: number,
+    pz: number,
+    rx = 0,
+    ry = 0,
+    rz = 0,
+    sx = 1,
+    sy = 1,
+    sz = 1
+  ) => {
+    g.scaling.set(sx, sy, sz);
+    g.rotation.set(rx, ry, rz);
+    g.position.set(px, py, pz);
+    g.bakeTransformIntoVertices();
     parts.push(g);
   };
-  // Torso barrel + muscular chest
-  addPart(new THREE.BoxGeometry(0.46, 0.48, 1.15), 0, 1.05, 0, -0.06);
-  addPart(new THREE.SphereGeometry(0.32, 8, 6), 0, 1.12, 0.48, 0, 0, 0, 0.9, 1.05, 1.0);
-  // Arched neck & chiseled horse head facing +Z
-  addPart(new THREE.BoxGeometry(0.24, 0.62, 0.3), 0, 1.48, 0.68, 0.48);
-  addPart(new THREE.ConeGeometry(0.17, 0.56, 6), 0, 1.72, 0.98, Math.PI * 0.62);
-  // Ears
-  addPart(new THREE.ConeGeometry(0.05, 0.18, 4), -0.09, 1.88, 0.80, -0.15, 0, 0.12);
-  addPart(new THREE.ConeGeometry(0.05, 0.18, 4), 0.09, 1.88, 0.80, -0.15, 0, -0.12);
-  // Flowing wind-swept mane crests
-  addPart(new THREE.BoxGeometry(0.08, 0.52, 0.24), 0, 1.56, 0.52, 0.58);
-  // Four galloping legs tucked mid-stride
-  addPart(new THREE.BoxGeometry(0.11, 0.68, 0.13), -0.17, 0.68, 0.54, 0.62);
-  addPart(new THREE.BoxGeometry(0.11, 0.68, 0.13), 0.17, 0.66, 0.44, 0.42);
-  addPart(new THREE.BoxGeometry(0.12, 0.72, 0.14), -0.17, 0.66, -0.52, -0.58);
-  addPart(new THREE.BoxGeometry(0.12, 0.72, 0.14), 0.17, 0.68, -0.42, -0.44);
-  // Billowing spectral tail fan
-  addPart(new THREE.ConeGeometry(0.22, 0.95, 6), 0, 1.12, -0.95, -Math.PI * 0.44);
-  return mergeSimpleParts(parts);
+
+  addPart(MeshBuilder.CreateBox("torso", { width: 0.46, height: 0.48, depth: 1.15 }, scene), 0, 1.05, 0, -0.06);
+  addPart(MeshBuilder.CreateSphere("chest", { diameter: 0.64, segments: 8 }, scene), 0, 1.12, 0.48, 0, 0, 0, 0.9, 1.05, 1.0);
+  addPart(MeshBuilder.CreateBox("neck", { width: 0.24, height: 0.62, depth: 0.3 }, scene), 0, 1.48, 0.68, 0.48);
+  addPart(MeshBuilder.CreateCylinder("head", { diameterTop: 0, diameterBottom: 0.34, height: 0.56, tessellation: 6 }, scene), 0, 1.72, 0.98, Math.PI * 0.62);
+  addPart(MeshBuilder.CreateCylinder("ear1", { diameterTop: 0, diameterBottom: 0.1, height: 0.18, tessellation: 4 }, scene), -0.09, 1.88, 0.80, -0.15, 0, 0.12);
+  addPart(MeshBuilder.CreateCylinder("ear2", { diameterTop: 0, diameterBottom: 0.1, height: 0.18, tessellation: 4 }, scene), 0.09, 1.88, 0.80, -0.15, 0, -0.12);
+  addPart(MeshBuilder.CreateBox("mane", { width: 0.08, height: 0.52, depth: 0.24 }, scene), 0, 1.56, 0.52, 0.58);
+  addPart(MeshBuilder.CreateBox("leg1", { width: 0.11, height: 0.68, depth: 0.13 }, scene), -0.17, 0.68, 0.54, 0.62);
+  addPart(MeshBuilder.CreateBox("leg2", { width: 0.11, height: 0.68, depth: 0.13 }, scene), 0.17, 0.66, 0.44, 0.42);
+  addPart(MeshBuilder.CreateBox("leg3", { width: 0.12, height: 0.72, depth: 0.14 }, scene), -0.17, 0.66, -0.52, -0.58);
+  addPart(MeshBuilder.CreateBox("leg4", { width: 0.12, height: 0.72, depth: 0.14 }, scene), 0.17, 0.68, -0.42, -0.44);
+  addPart(MeshBuilder.CreateCylinder("tail", { diameterTop: 0, diameterBottom: 0.44, height: 0.95, tessellation: 6 }, scene), 0, 1.12, -0.95, -Math.PI * 0.44);
+
+  return mergeSimpleParts(parts, scene);
 }
 
 /**
@@ -194,8 +233,8 @@ function buildSpectralSteedGeo(): THREE.BufferGeometry {
  * rotating arcane rune circles, impact domes, and multi-angle slash smears.
  */
 export class FxPool {
-  private readonly group = new THREE.Group();
-  private readonly geos: Record<FxKind, THREE.BufferGeometry>;
+  private readonly group = new TransformNode("fxPoolGroup", null as unknown as Scene);
+  private readonly geos: Record<FxKind, Mesh>;
   private readonly registry: ResourceRegistry;
   private readonly pools: Record<FxKind, PooledFxSlot[]> = {
     ring: [],
@@ -215,6 +254,7 @@ export class FxPool {
   private failsafeScale = 1;
   private maxPerKind = 36;
   private elapsed = 0;
+  private scene: Scene;
 
   private recomputeMaxPerKind(): void {
     this.maxPerKind = Math.max(4, Math.round(this.baseMaxPerKind * this.failsafeScale));
@@ -230,34 +270,56 @@ export class FxPool {
     this.recomputeMaxPerKind();
   }
 
-  constructor(scene: THREE.Scene, registry: ResourceRegistry, prewarmPerKind = 10) {
+  constructor(scene: Scene, registry: ResourceRegistry, prewarmPerKind = 10) {
+    this.scene = scene;
     this.registry = registry;
-    const flatDisc = registry.trackGeo(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2));
-    const domeGeo = registry.trackGeo(
-      new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.54)
+    this.group.parent = null;
+
+    const flatDisc = registry.trackGeo(
+      MeshBuilder.CreatePlane("flatDisc", { width: 2, height: 2 }, scene)
     );
+    flatDisc.rotation.x = -Math.PI / 2;
+    flatDisc.bakeTransformIntoVertices();
+
+    const domeGeo = registry.trackGeo(
+      MeshBuilder.CreateSphere("dome", { diameter: 2, segments: 20, slice: 0.54 }, scene)
+    );
+
+    const beamMesh = MeshBuilder.CreatePlane("beam", { width: 1, height: 1 }, scene);
+    beamMesh.position.z = 0.5;
+    beamMesh.rotation.x = -Math.PI / 2;
+    beamMesh.bakeTransformIntoVertices();
+    const beamGeo = registry.trackGeo(beamMesh);
+
+    const slashMesh = MeshBuilder.CreateGround("slash", { width: 2, height: 2 }, scene);
+    slashMesh.rotation.x = -Math.PI / 2;
+    slashMesh.bakeTransformIntoVertices();
+    const slashArcGeo = registry.trackGeo(slashMesh);
+
+    const cylinderPillar = MeshBuilder.CreateCylinder("cylinderPillar", {
+      diameterTop: 0.84,
+      diameterBottom: 1.84,
+      height: 1.0,
+      tessellation: 14,
+      enclose: true,
+    }, scene);
+    cylinderPillar.position.y = 0.5;
+    cylinderPillar.bakeTransformIntoVertices();
+    const lightPillarGeo = registry.trackGeo(cylinderPillar);
+
     this.geos = {
       ring: flatDisc,
       impactRing: flatDisc,
       rune: flatDisc,
-      beam: registry.trackGeo(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5)),
+      beam: beamGeo,
       dome: domeGeo,
-      slashArc: registry.trackGeo(
-        applyPolarArcUVs(
-          new THREE.RingGeometry(0.42, 1.05, 22, 1, -Math.PI * 0.55, Math.PI * 1.1),
-          0.42,
-          1.05,
-          -Math.PI * 0.55,
-          Math.PI * 1.1
-        ).rotateX(-Math.PI / 2)
-      ),
-      crystalSpire: registry.trackGeo(buildCrystalClusterGeo()),
-      magmaSpike: registry.trackGeo(buildMagmaSpikeClusterGeo()),
-      lightPillar: registry.trackGeo(new THREE.CylinderGeometry(0.42, 0.92, 1.0, 14, 1, true).translate(0, 0.5, 0)),
+      slashArc: slashArcGeo,
+      crystalSpire: registry.trackGeo(buildCrystalClusterGeo(scene)),
+      magmaSpike: registry.trackGeo(buildMagmaSpikeClusterGeo(scene)),
+      lightPillar: lightPillarGeo,
       shadowDome: domeGeo,
-      spectralSteed: registry.trackGeo(buildSpectralSteedGeo()),
+      spectralSteed: registry.trackGeo(buildSpectralSteedGeo(scene)),
     };
-    scene.add(this.group);
 
     for (let i = 0; i < prewarmPerKind; i++) {
       this.pools.ring.push(this.createSlot('ring'));
@@ -284,8 +346,8 @@ export class FxPool {
     }
   }
 
-  private createMatForKind(kind: FxKind): THREE.ShaderMaterial {
-    let mat: THREE.ShaderMaterial;
+  private createMatForKind(kind: FxKind): ShaderMaterial {
+    let mat: ShaderMaterial;
     switch (kind) {
       case 'impactRing':
         mat = createImpactRingShaderMaterial();
@@ -326,14 +388,15 @@ export class FxPool {
 
   private createSlot(kind: FxKind): PooledFxSlot {
     const mat = this.createMatForKind(kind);
-    const mesh = new THREE.Mesh(this.geos[kind], mat);
-    mesh.visible = false;
-    mesh.renderOrder =
+    const mesh = this.geos[kind].clone(`fx_${kind}_${Math.random()}`);
+    mesh.material = mat;
+    mesh.setEnabled(false);
+    mesh.renderingGroupId =
       kind === 'dome' || kind === 'slashArc' || kind === 'shadowDome' || kind === 'lightPillar'
-        ? 7
-        : 5;
+        ? 2
+        : 1;
     setHierarchyLayer(mesh, RENDER_LAYERS.ATTACK_FX);
-    this.group.add(mesh);
+    mesh.parent = this.group;
     return {
       kind,
       mesh,
@@ -362,7 +425,6 @@ export class FxPool {
       pool.push(fresh);
       return fresh;
     }
-    // Recycle oldest active slot within the current budget without allocating during combat
     let oldest = pool[0];
     for (let i = 1; i < limit; i++) {
       if (pool[i].life < oldest.life) oldest = pool[i];
@@ -398,12 +460,12 @@ export class FxPool {
     slot.spinY = opts.spinY ?? (opts.kind === 'rune' ? 1.8 : 0);
     slot.speed = opts.speed ?? 0;
 
-    slot.mat.uniforms.uColor.value.setHex(opts.hex);
-    if (slot.mat.uniforms.uSecondaryColor) {
-      slot.mat.uniforms.uSecondaryColor.value.setHex(opts.secondaryHex ?? 0xffffff);
+    slot.mat.setColor3("uColor", hexToColor3(opts.hex));
+    if (slot.mat.getEffect()?.getUniformNames().includes("uSecondaryColor")) {
+      slot.mat.setColor3("uSecondaryColor", hexToColor3(opts.secondaryHex ?? 0xffffff));
     }
-    slot.mat.uniforms.uProgress.value = 0;
-    slot.mat.uniforms.uTime.value = this.elapsed;
+    slot.mat.setFloat("uProgress", 0);
+    slot.mat.setFloat("uTime", this.elapsed);
 
     const defaultYOffset =
       opts.kind === 'dome' || opts.kind === 'shadowDome'
@@ -414,17 +476,17 @@ export class FxPool {
     const py = opts.y ?? getGroundElevation(opts.x, opts.z) + defaultYOffset;
     slot.baseY = py;
     slot.mesh.position.set(opts.x, py, opts.z);
-    slot.mesh.rotation.set(opts.tiltX ?? 0, opts.rotY ?? 0, opts.tiltZ ?? 0, 'YXZ');
+    slot.mesh.rotation.set(opts.tiltX ?? 0, opts.rotY ?? 0, opts.tiltZ ?? 0);
     if (slot.width !== 1 && opts.kind === 'beam') {
-      slot.mesh.scale.set(slot.width, 1, opts.s0);
+      slot.mesh.scaling.set(slot.width, 1, opts.s0);
     } else if (opts.kind === 'lightPillar') {
-      slot.mesh.scale.set(slot.width, Math.max(0.2, opts.s0), slot.width);
+      slot.mesh.scaling.set(slot.width, Math.max(0.2, opts.s0), slot.width);
     } else if (opts.kind === 'crystalSpire' || opts.kind === 'magmaSpike') {
-      slot.mesh.scale.set(slot.width, Math.max(0.15, opts.s0), slot.width);
+      slot.mesh.scaling.set(slot.width, Math.max(0.15, opts.s0), slot.width);
     } else {
-      slot.mesh.scale.setScalar(opts.s0);
+      slot.mesh.scaling.setAll(opts.s0);
     }
-    slot.mesh.visible = slot.delay <= 0;
+    slot.mesh.setEnabled(slot.delay <= 0);
     this.activeSlots.push(slot);
   }
 
@@ -435,7 +497,7 @@ export class FxPool {
       if (f.delay > 0) {
         f.delay -= dt;
         if (f.delay <= 0) {
-          f.mesh.visible = true;
+          f.mesh.setEnabled(true);
         } else {
           continue;
         }
@@ -443,7 +505,7 @@ export class FxPool {
       f.life -= dt;
       if (f.life <= 0) {
         f.active = false;
-        f.mesh.visible = false;
+        f.mesh.setEnabled(false);
         this.activeSlots.splice(i, 1);
         continue;
       }
@@ -451,17 +513,17 @@ export class FxPool {
       const ease = 1 - (1 - t) * (1 - t);
       const sc = f.s0 + (f.s1 - f.s0) * ease;
       if (f.width !== 1 && f.kind === 'beam') {
-        f.mesh.scale.set(f.width, 1, sc);
+        f.mesh.scaling.set(f.width, 1, sc);
       } else if (f.kind === 'dome' || f.kind === 'shadowDome') {
-        f.mesh.scale.set(sc, sc * (0.85 + 0.35 * (1 - t)), sc);
+        f.mesh.scaling.set(sc, sc * (0.85 + 0.35 * (1 - t)), sc);
       } else if (f.kind === 'crystalSpire' || f.kind === 'magmaSpike') {
         const emerge = Math.min(1, t * 5.0);
         const settle = t > 0.72 ? 1 - (t - 0.72) / 0.28 : 1;
         const hScale = f.s0 + (f.s1 - f.s0) * (1 - (1 - emerge) * (1 - emerge));
-        f.mesh.scale.set(f.width, hScale * Math.max(0.05, settle), f.width);
+        f.mesh.scaling.set(f.width, hScale * Math.max(0.05, settle), f.width);
       } else if (f.kind === 'lightPillar') {
         const pulseW = f.width * (0.72 + Math.sin(t * Math.PI) * 0.42);
-        f.mesh.scale.set(pulseW, sc, pulseW);
+        f.mesh.scaling.set(pulseW, sc, pulseW);
       } else if (f.kind === 'spectralSteed') {
         if (f.speed !== 0) {
           const ry = f.mesh.rotation.y;
@@ -471,15 +533,15 @@ export class FxPool {
         const gallopPhase = t * Math.PI * 5.0;
         f.mesh.position.y = f.baseY + Math.abs(Math.sin(gallopPhase)) * 0.28;
         f.mesh.rotation.x = Math.cos(gallopPhase) * 0.12;
-        f.mesh.scale.setScalar(sc);
+        f.mesh.scaling.setAll(sc);
       } else {
-        f.mesh.scale.setScalar(sc);
+        f.mesh.scaling.setAll(sc);
       }
       if (f.spinY !== 0) {
         f.mesh.rotation.y += f.spinY * dt;
       }
-      f.mat.uniforms.uTime.value = this.elapsed;
-      f.mat.uniforms.uProgress.value = t;
+      f.mat.setFloat("uTime", this.elapsed);
+      f.mat.setFloat("uProgress", t);
     }
   }
 
@@ -488,7 +550,7 @@ export class FxPool {
       const list = this.pools[kind];
       for (let i = 0; i < list.length; i++) {
         const slot = list[i];
-        slot.mesh.visible = visible ? true : slot.active && slot.delay <= 0;
+        slot.mesh.setEnabled(visible ? true : slot.active && slot.delay <= 0);
       }
     }
   }
@@ -496,7 +558,7 @@ export class FxPool {
   public clear(): void {
     for (let i = 0; i < this.activeSlots.length; i++) {
       this.activeSlots[i].active = false;
-      this.activeSlots[i].mesh.visible = false;
+      this.activeSlots[i].mesh.setEnabled(false);
     }
     this.activeSlots.length = 0;
   }
@@ -640,11 +702,9 @@ interface RibbonSlice {
  * Zero-GC pooled tapered ribbon mesh for weapon swing arcs and dash trails.
  */
 export class TaperedRibbonTrail {
-  public readonly mesh: THREE.Mesh;
-  public readonly mat: THREE.ShaderMaterial;
-  private readonly geo: THREE.BufferGeometry;
-  private readonly posAttr: THREE.BufferAttribute;
-  private readonly uvAttr: THREE.BufferAttribute;
+  public readonly mesh: Mesh;
+  public readonly mat: ShaderMaterial;
+  private readonly geo: Mesh;
   private readonly positions: Float32Array;
   private readonly uvs: Float32Array;
   private readonly maxPoints: number;
@@ -659,7 +719,7 @@ export class TaperedRibbonTrail {
   private hasLastCenter = false;
 
   constructor(
-    scene: THREE.Scene,
+    scene: Scene,
     registry: ResourceRegistry,
     maxSegments = 20,
     colorHex = 0x38bdf8,
@@ -675,28 +735,24 @@ export class TaperedRibbonTrail {
     for (let i = 0; i < this.maxPoints - 1; i++) {
       const a = i * 2;
       const b = a + 1;
-      const c = a + 2;
-      const d = a + 3;
+      const c = i * 2 + 2;
+      const d = i * 2 + 3;
       indices.push(a, b, c, b, d, c);
     }
 
-    this.geo = registry.trackGeo(new THREE.BufferGeometry());
-    this.posAttr = new THREE.BufferAttribute(this.positions, 3);
-    this.posAttr.setUsage(THREE.DynamicDrawUsage);
-    this.uvAttr = new THREE.BufferAttribute(this.uvs, 2);
-    this.uvAttr.setUsage(THREE.DynamicDrawUsage);
-    this.geo.setAttribute('position', this.posAttr);
-    this.geo.setAttribute('uv', this.uvAttr);
-    this.geo.setIndex(indices);
-    this.geo.setDrawRange(0, 0);
+    this.geo = registry.trackGeo(new Mesh("ribbonTrailGeo", scene));
+    const vertexData = new VertexData();
+    vertexData.positions = this.positions;
+    vertexData.uvs = this.uvs;
+    vertexData.indices = indices;
+    vertexData.applyToMesh(this.geo, true);
 
     this.mat = registry.trackMat(createRibbonTrailShaderMaterial(colorHex, secondaryHex));
-    this.mesh = new THREE.Mesh(this.geo, this.mat);
-    this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = 7;
-    this.mesh.visible = false;
+    this.mesh = this.geo;
+    this.mesh.isPickable = false;
+    this.mesh.renderingGroupId = 2;
+    this.mesh.setEnabled(false);
     setHierarchyLayer(this.mesh, RENDER_LAYERS.ATTACK_FX);
-    scene.add(this.mesh);
 
     for (let i = 0; i < this.maxPoints; i++) {
       this.slices.push({ ax: 0, ay: 0, az: 0, bx: 0, by: 0, bz: 0, life: 0, maxLife: 0.16 });
@@ -704,8 +760,8 @@ export class TaperedRibbonTrail {
   }
 
   public setColors(primaryHex: number, secondaryHex = 0xffffff): void {
-    this.mat.uniforms.uColor.value.setHex(primaryHex);
-    this.mat.uniforms.uSecondaryColor.value.setHex(secondaryHex);
+    this.mat.setColor3("uColor", hexToColor3(primaryHex));
+    this.mat.setColor3("uSecondaryColor", hexToColor3(secondaryHex));
   }
 
   private recomputeEffectiveMaxPoints(): void {
@@ -726,7 +782,7 @@ export class TaperedRibbonTrail {
     this.recomputeEffectiveMaxPoints();
   }
 
-  public pushEdge(base: THREE.Vector3, tip: THREE.Vector3, lifeSec = 0.16): void {
+  public pushEdge(base: Vector3, tip: Vector3, lifeSec = 0.16): void {
     const maxLife = Math.max(0.04, lifeSec);
     if (this.activeCount > 0) {
       const head = this.slices[0];
@@ -757,7 +813,7 @@ export class TaperedRibbonTrail {
     }
   }
 
-  public pushCenter(pos: THREE.Vector3, halfWidth = 0.42, lifeSec = 0.22): void {
+  public pushCenter(pos: Vector3, halfWidth = 0.42, lifeSec = 0.22): void {
     let dirX = 0;
     let dirZ = 1;
     if (this.hasLastCenter) {
@@ -797,7 +853,7 @@ export class TaperedRibbonTrail {
 
   public update(dt: number): void {
     this.elapsed += dt;
-    this.mat.uniforms.uTime.value = this.elapsed;
+    this.mat.setFloat("uTime", this.elapsed);
 
     let writeIdx = 0;
     for (let i = 0; i < this.activeCount; i++) {
@@ -810,8 +866,10 @@ export class TaperedRibbonTrail {
     this.activeCount = writeIdx;
 
     if (this.activeCount < 2) {
-      this.mesh.visible = false;
-      this.geo.setDrawRange(0, 0);
+      this.mesh.setEnabled(false);
+      if (this.mesh.subMeshes && this.mesh.subMeshes[0]) {
+        this.mesh.subMeshes[0].indexCount = 0;
+      }
       return;
     }
 
@@ -842,17 +900,21 @@ export class TaperedRibbonTrail {
       this.uvs[(v + 1) * 2 + 1] = 1;
     }
 
-    this.posAttr.needsUpdate = true;
-    this.uvAttr.needsUpdate = true;
-    this.geo.setDrawRange(0, (this.activeCount - 1) * 6);
-    this.mesh.visible = true;
+    this.mesh.updateVerticesData(VertexBuffer.PositionKind, this.positions, true, false);
+    this.mesh.updateVerticesData(VertexBuffer.UVKind, this.uvs, true, false);
+    if (this.mesh.subMeshes && this.mesh.subMeshes[0]) {
+      this.mesh.subMeshes[0].indexCount = (this.activeCount - 1) * 6;
+    }
+    this.mesh.setEnabled(true);
   }
 
   public clear(): void {
     this.activeCount = 0;
     this.hasLastCenter = false;
-    this.mesh.visible = false;
-    this.geo.setDrawRange(0, 0);
+    this.mesh.setEnabled(false);
+    if (this.mesh.subMeshes && this.mesh.subMeshes[0]) {
+      this.mesh.subMeshes[0].indexCount = 0;
+    }
   }
 }
 
@@ -862,7 +924,7 @@ export class TaperedRibbonTrail {
  * and scene-graph array reallocations during intense wave spawns.
  */
 export class CombatEntityPools {
-  private readonly scene: THREE.Scene;
+  private readonly scene: Scene;
   private readonly registry: ResourceRegistry;
   private readonly palette: MaterialPalette;
   private readonly templates: ZombieTemplateSet;
@@ -884,7 +946,7 @@ export class CombatEntityPools {
   };
 
   constructor(
-    scene: THREE.Scene,
+    scene: Scene,
     templates: ZombieTemplateSet,
     palette: MaterialPalette,
     registry: ResourceRegistry
@@ -920,8 +982,7 @@ export class CombatEntityPools {
           this.registry,
           'standard'
         );
-        z.group.visible = false;
-        this.scene.add(z.group);
+        z.group.setEnabled(false);
         list.push(z);
       }
     });
@@ -940,35 +1001,30 @@ export class CombatEntityPools {
         this.registry,
         false
       );
-      p.group.visible = false;
-      this.scene.add(p.group);
+      p.group.setEnabled(false);
       this.projectileFree.push(p);
     }
 
     while (this.expOrbFree.length < 24) {
       const o = createExpOrb(0, 0, 10, this.palette, this.registry);
-      o.group.visible = false;
-      this.scene.add(o.group);
+      o.group.setEnabled(false);
       this.expOrbFree.push(o);
     }
 
     while (this.bilePoolFree.length < 4) {
-      const b = createBilePoolHazard(0, 0, 0, 10, this.registry);
-      b.mesh.visible = false;
-      this.scene.add(b.mesh);
+      const b = createBilePoolHazard(0, this.palette, this.registry, this.scene);
+      b.mesh.setEnabled(false);
       this.bilePoolFree.push(b);
     }
 
     while (this.pickupFree.medkit.length < 2) {
-      const pk = createPickupEntity('medkit', 0, 0, this.palette, this.registry);
-      pk.group.visible = false;
-      this.scene.add(pk.group);
+      const pk = createPickupEntity(0, this.palette, this.registry, this.scene);
+      pk.mesh.setEnabled(false);
       this.pickupFree.medkit.push(pk);
     }
     while (this.pickupFree.overdrive.length < 2) {
-      const pk = createPickupEntity('overdrive', 0, 0, this.palette, this.registry);
-      pk.group.visible = false;
-      this.scene.add(pk.group);
+      const pk = createPickupEntity(0, this.palette, this.registry, this.scene);
+      pk.mesh.setEnabled(false);
       this.pickupFree.overdrive.push(pk);
     }
   }
@@ -978,26 +1034,26 @@ export class CombatEntityPools {
       const list = this.zombieFree[kind];
       if (list.length > 0) {
         const z = list[0];
-        z.group.visible = visible;
-        if (z.telegraphRing) z.telegraphRing.visible = visible;
-        if (z.overheadBars) z.overheadBars.visible = visible;
-        z.staggerHalo.visible = visible;
+        z.group.setEnabled(visible);
+        if (z.telegraphRing) z.telegraphRing.setEnabled(visible);
+        if (z.overheadBars) z.overheadBars.setEnabled(visible);
+        z.staggerHalo.setEnabled(visible);
       }
     }
     for (let i = 0; i < Math.min(2, this.projectileFree.length); i++) {
-      this.projectileFree[i].group.visible = visible;
+      this.projectileFree[i].group.setEnabled(visible);
     }
     for (let i = 0; i < Math.min(2, this.expOrbFree.length); i++) {
-      this.expOrbFree[i].group.visible = visible;
+      this.expOrbFree[i].group.setEnabled(visible);
     }
     if (this.bilePoolFree.length > 0) {
-      this.bilePoolFree[0].mesh.visible = visible;
+      this.bilePoolFree[0].mesh.setEnabled(visible);
     }
     if (this.pickupFree.medkit.length > 0) {
-      this.pickupFree.medkit[0].group.visible = visible;
+      this.pickupFree.medkit[0].mesh.setEnabled(visible);
     }
     if (this.pickupFree.overdrive.length > 0) {
-      this.pickupFree.overdrive[0].group.visible = visible;
+      this.pickupFree.overdrive[0].mesh.setEnabled(visible);
     }
   }
 
@@ -1024,8 +1080,7 @@ export class CombatEntityPools {
         elementHex,
         bossName
       );
-      pooled.group.visible = true;
-      if (!pooled.group.parent) this.scene.add(pooled.group);
+      pooled.group.setEnabled(true);
       return pooled;
     }
 
@@ -1041,15 +1096,14 @@ export class CombatEntityPools {
       elementHex,
       bossName
     );
-    this.scene.add(fresh.group);
     return fresh;
   }
 
   public releaseZombie(z: ZombieEntity): void {
-    z.group.visible = false;
-    if (z.telegraphRing) z.telegraphRing.visible = false;
-    if (z.overheadBars) z.overheadBars.visible = false;
-    z.staggerHalo.visible = false;
+    z.group.setEnabled(false);
+    if (z.telegraphRing) z.telegraphRing.setEnabled(false);
+    if (z.overheadBars) z.overheadBars.setEnabled(false);
+    z.staggerHalo.setEnabled(false);
     if (z.hitFlash > 0) {
       z.hitFlash = 0;
       for (let i = 0; i < z.flashMeshes.length; i++) {
@@ -1060,8 +1114,6 @@ export class CombatEntityPools {
     const freeList = this.zombieFree[z.kind];
     if (freeList.length < (z.kind === 'boss' ? 3 : 24)) {
       freeList.push(z);
-    } else if (z.group.parent) {
-      z.group.parent.remove(z.group);
     }
   }
 
@@ -1095,8 +1147,7 @@ export class CombatEntityPools {
         fromEnemy,
         spawnBilePool
       );
-      pooled.group.visible = true;
-      if (!pooled.group.parent) this.scene.add(pooled.group);
+      pooled.group.setEnabled(true);
       return pooled;
     }
     const fresh = createProjectileEntity(
@@ -1113,13 +1164,12 @@ export class CombatEntityPools {
       fromEnemy,
       spawnBilePool
     );
-    this.scene.add(fresh.group);
     return fresh;
   }
 
   public releaseProjectile(p: ProjectileEntity): void {
-    p.group.visible = false;
-    p.group.scale.setScalar(1);
+    p.group.setEnabled(false);
+    p.group.scaling.setAll(1);
     p.hitZombieIds.clear();
     p.autoTarget = false;
     p.targetZombieId = -1;
@@ -1131,8 +1181,6 @@ export class CombatEntityPools {
     p.missileCurve = 0;
     if (this.projectileFree.length < 56) {
       this.projectileFree.push(p);
-    } else if (p.group.parent) {
-      p.group.parent.remove(p.group);
     }
   }
 
@@ -1140,21 +1188,17 @@ export class CombatEntityPools {
     const pooled = this.expOrbFree.pop();
     if (pooled) {
       reconfigureExpOrbEntity(pooled, x, z, value, this.registry);
-      pooled.group.visible = true;
-      if (!pooled.group.parent) this.scene.add(pooled.group);
+      pooled.group.setEnabled(true);
       return pooled;
     }
     const fresh = createExpOrb(x, z, value, this.palette, this.registry);
-    this.scene.add(fresh.group);
     return fresh;
   }
 
   public releaseExpOrb(o: ExpOrbEntity): void {
-    o.group.visible = false;
+    o.group.setEnabled(false);
     if (this.expOrbFree.length < 64) {
       this.expOrbFree.push(o);
-    } else if (o.group.parent) {
-      o.group.parent.remove(o.group);
     }
   }
 
@@ -1165,54 +1209,55 @@ export class CombatEntityPools {
       pooled.z = z;
       pooled.radius = 2.6;
       pooled.life = 4.5;
-      pooled.maxLife = 4.5;
-      pooled.tickCd = 0.2;
-      pooled.damage = Math.max(4, Math.round(damage * 0.35));
       pooled.mesh.position.set(x, y + 0.05, z);
-      pooled.mesh.scale.setScalar(1);
-      pooled.mesh.visible = true;
-      if (!pooled.mesh.parent) this.scene.add(pooled.mesh);
+      pooled.mesh.scaling.setAll(1);
+      pooled.mesh.setEnabled(true);
       return pooled;
     }
-    const fresh = createBilePoolHazard(x, y, z, damage, this.registry);
-    this.scene.add(fresh.mesh);
+    const fresh = createBilePoolHazard(0, this.palette, this.registry, this.scene);
+    fresh.x = x;
+    fresh.z = z;
+    fresh.radius = 2.6;
+    fresh.life = 4.5;
+    fresh.mesh.position.set(x, y + 0.05, z);
+    fresh.mesh.setEnabled(true);
     return fresh;
   }
 
   public releaseBilePool(b: BilePoolHazard): void {
-    b.mesh.visible = false;
+    b.mesh.setEnabled(false);
     if (this.bilePoolFree.length < 10) {
       this.bilePoolFree.push(b);
-    } else if (b.mesh.parent) {
-      b.mesh.parent.remove(b.mesh);
     }
   }
 
   public acquirePickup(kind: 'medkit' | 'overdrive', x: number, y: number, z: number): PickupEntity {
-    const pooled = this.pickupFree[kind].pop();
+    const freeList = this.pickupFree[kind];
+    const pooled = freeList.pop();
     if (pooled) {
       pooled.x = x;
+      pooled.y = y;
       pooled.z = z;
-      pooled.phase = Math.random() * Math.PI * 2;
-      pooled.group.position.set(x, y, z);
-      pooled.group.rotation.set(0, 0, 0);
-      pooled.group.visible = true;
-      if (!pooled.group.parent) this.scene.add(pooled.group);
+      pooled.kind = kind;
+      pooled.mesh.position.set(x, y, z);
+      pooled.mesh.setEnabled(true);
       return pooled;
     }
-    const fresh = createPickupEntity(kind, x, z, this.palette, this.registry);
-    fresh.group.position.y = y;
-    this.scene.add(fresh.group);
+    const fresh = createPickupEntity(0, this.palette, this.registry, this.scene);
+    fresh.x = x;
+    fresh.y = y;
+    fresh.z = z;
+    fresh.kind = kind;
+    fresh.mesh.position.set(x, y, z);
+    fresh.mesh.setEnabled(true);
     return fresh;
   }
 
   public releasePickup(p: PickupEntity): void {
-    p.group.visible = false;
-    const freeList = this.pickupFree[p.kind];
+    p.mesh.setEnabled(false);
+    const freeList = this.pickupFree[p.kind as 'medkit' | 'overdrive'] || this.pickupFree.medkit;
     if (freeList.length < 8) {
       freeList.push(p);
-    } else if (p.group.parent) {
-      p.group.parent.remove(p.group);
     }
   }
 

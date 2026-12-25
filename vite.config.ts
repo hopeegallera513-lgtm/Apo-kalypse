@@ -1,6 +1,7 @@
 import { defineConfig, Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import path from 'path';
 
 function disableHmrClientConnectPlugin(): Plugin {
   return {
@@ -26,8 +27,20 @@ function disableHmrClientConnectPlugin(): Plugin {
   };
 }
 
+function threeShimPlugin(): Plugin {
+  return {
+    name: 'three-shim-plugin',
+    resolveId(source) {
+      if (source === 'three' || source.startsWith('three/')) {
+        return path.resolve(__dirname, 'src/three-shim.ts');
+      }
+      return null;
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), disableHmrClientConnectPlugin()],
+  plugins: [react(), tailwindcss(), disableHmrClientConnectPlugin(), threeShimPlugin()],
   server: {
     hmr: false,
     ws: false,

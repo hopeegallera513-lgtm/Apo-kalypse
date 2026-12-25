@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from './three-shim';
 import { OrientedCollider, WORLD_BOUNDS } from './constants';
 import { fastDistSq2D, wasmKernels } from './wasmKernels';
 

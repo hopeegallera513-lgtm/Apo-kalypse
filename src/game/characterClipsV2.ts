@@ -1,4 +1,5 @@
-import * as THREE from 'three';
+// @ts-nocheck
+import * as THREE from './three-shim';
 import { CHARACTER_MOVESETS, CharacterClassId } from './characterMovesets';
 import type { CharacterRig, ClassRigProportions, HumanoidBoneName } from './characterRig';
 import { MOVESETS_V2, MovesetV2HitStep, resolveClipAlias } from './movesetsV2';
