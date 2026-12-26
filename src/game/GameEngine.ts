@@ -1735,6 +1735,8 @@ export class KidapawanGameEngine {
       !this.isSoftwareGl &&
       !this.safeMode &&
       !this.postProcessingUnavailable &&
+      !this.isLowMemoryDevice &&
+      this.qualityTier !== 'low' &&
       supportsFloatRt;
     if (!usePostProcessing) return;
 
@@ -2010,10 +2012,10 @@ export class KidapawanGameEngine {
       const gl = this.renderer.getContext();
       if (!gl.isContextLost()) {
         const activeCam = this.getActiveRenderCamera();
-        if (this.composer && this.renderPass && this.fxBloomPass) {
+        if (this.composer && this.renderPass) {
           this.renderPass.camera = activeCam;
           if (this.charBloomPass) this.charBloomPass.targetCamera = activeCam;
-          this.fxBloomPass.targetCamera = activeCam;
+          if (this.fxBloomPass) this.fxBloomPass.targetCamera = activeCam;
           this.composer.render();
         } else {
           this.renderer.render(this.scene, activeCam);
@@ -9853,10 +9855,10 @@ export class KidapawanGameEngine {
           }
         }
         const rendStart = performance.now();
-        if (this.composer && this.renderPass && this.fxBloomPass) {
+        if (this.composer && this.renderPass) {
           this.renderPass.camera = activeCam;
           if (this.charBloomPass) this.charBloomPass.targetCamera = activeCam;
-          this.fxBloomPass.targetCamera = activeCam;
+          if (this.fxBloomPass) this.fxBloomPass.targetCamera = activeCam;
           this.composer.render();
         } else {
           this.renderer.render(this.scene, activeCam);
@@ -9913,6 +9915,15 @@ export class KidapawanGameEngine {
     this.afterimages?.setLodLevel(tier);
     this.weaponRibbonTrail?.setLodLevel(tier);
     this.dashRibbonTrail?.setLodLevel(tier);
+    if (tier === 'low') {
+      if (this.composer) {
+        this.disposePostProcessing();
+      }
+    } else if (!this.composer && !this.isLowMemoryDevice && !this.disposed && !this.contextLost && this.renderer && this.container) {
+      const w = Math.max(1, this.container.clientWidth || window.innerWidth);
+      const h = Math.max(1, this.container.clientHeight || window.innerHeight);
+      this.setupPostProcessing(w, h);
+    }
     this.charBloomPass?.setQualityTier(tier);
     this.fxBloomPass?.setQualityTier(tier);
     this.applyFailsafeBudget();

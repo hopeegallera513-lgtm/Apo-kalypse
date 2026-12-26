@@ -96,6 +96,8 @@ interface PooledFxSlot {
   kind: FxKind;
   mesh: Mesh;
   mat: ShaderMaterial;
+  color: Color3;
+  secondaryColor: Color3;
   active: boolean;
   delay: number;
   life: number;
@@ -108,11 +110,15 @@ interface PooledFxSlot {
   baseY: number;
 }
 
+function writeHexToColor3(hex: number, out: Color3): Color3 {
+  out.r = ((hex >> 16) & 0xff) / 255;
+  out.g = ((hex >> 8) & 0xff) / 255;
+  out.b = (hex & 0xff) / 255;
+  return out;
+}
+
 function hexToColor3(hex: number): Color3 {
-  const r = ((hex >> 16) & 0xff) / 255;
-  const g = ((hex >> 8) & 0xff) / 255;
-  const b = (hex & 0xff) / 255;
-  return new Color3(r, g, b);
+  return writeHexToColor3(hex, new Color3());
 }
 
 function mergeSimpleParts(parts: Mesh[], scene: Scene): Mesh {
@@ -250,6 +256,8 @@ export class FxPool {
     spectralSteed: [],
   };
   private readonly activeSlots: PooledFxSlot[] = [];
+  private readonly secondaryColorCapCache: Partial<Record<FxKind, boolean>> = {};
+  private slotSeq = 0;
   private baseMaxPerKind = 36;
   private failsafeScale = 1;
   private maxPerKind = 36;
@@ -386,10 +394,25 @@ export class FxPool {
     return this.registry.trackMat(mat);
   }
 
+  private supportsSecondaryColor(kind: FxKind, mat: ShaderMaterial): boolean {
+    const cached = this.secondaryColorCapCache[kind];
+    if (cached !== undefined) return cached;
+    const effect = mat.getEffect?.();
+    if (!effect) return false;
+    const uniformNames = effect.getUniformNames?.();
+    if (!uniformNames || uniformNames.length === 0) return false;
+    const supported = uniformNames.includes("uSecondaryColor");
+    if (typeof effect.isReady !== 'function' || effect.isReady()) {
+      this.secondaryColorCapCache[kind] = supported;
+    }
+    return supported;
+  }
+
   private createSlot(kind: FxKind): PooledFxSlot {
     const mat = this.createMatForKind(kind);
-    const mesh = this.geos[kind].clone(`fx_${kind}_${Math.random()}`);
+    const mesh = this.geos[kind].clone(`fx_${kind}_${this.slotSeq++}`);
     mesh.material = mat;
+    mesh.isPickable = false;
     mesh.setEnabled(false);
     mesh.renderingGroupId =
       kind === 'dome' || kind === 'slashArc' || kind === 'shadowDome' || kind === 'lightPillar'
@@ -401,6 +424,8 @@ export class FxPool {
       kind,
       mesh,
       mat,
+      color: new Color3(1, 1, 1),
+      secondaryColor: new Color3(1, 1, 1),
       active: false,
       delay: 0,
       life: 0,
@@ -460,9 +485,11 @@ export class FxPool {
     slot.spinY = opts.spinY ?? (opts.kind === 'rune' ? 1.8 : 0);
     slot.speed = opts.speed ?? 0;
 
-    slot.mat.setColor3("uColor", hexToColor3(opts.hex));
-    if (slot.mat.getEffect()?.getUniformNames().includes("uSecondaryColor")) {
-      slot.mat.setColor3("uSecondaryColor", hexToColor3(opts.secondaryHex ?? 0xffffff));
+    writeHexToColor3(opts.hex, slot.color);
+    slot.mat.setColor3("uColor", slot.color);
+    if (this.supportsSecondaryColor(opts.kind, slot.mat)) {
+      writeHexToColor3(opts.secondaryHex ?? 0xffffff, slot.secondaryColor);
+      slot.mat.setColor3("uSecondaryColor", slot.secondaryColor);
     }
     slot.mat.setFloat("uProgress", 0);
     slot.mat.setFloat("uTime", this.elapsed);

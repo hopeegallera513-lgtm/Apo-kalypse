@@ -1556,6 +1556,24 @@ function getEntityCache(registry: ResourceRegistry): EntitySharedCache {
   return c;
 }
 
+function shouldZombieCastShadow(
+  isBoss: boolean,
+  qualityTier: QualityTier,
+  castShadows?: boolean
+): boolean {
+  if (isBoss) return castShadows ?? true;
+  if (castShadows !== undefined) return castShadows;
+  if (qualityTier === 'low') return false;
+  if (typeof navigator !== 'undefined') {
+    const nav = navigator as Navigator & { deviceMemory?: number };
+    if (nav.maxTouchPoints > 0) return false;
+    if (typeof nav.deviceMemory === 'number' && nav.deviceMemory > 0 && nav.deviceMemory <= 4) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function createZombieEntity(
   kind: ZombieKind,
   x: number,
@@ -1566,7 +1584,8 @@ export function createZombieEntity(
   tier: EnemyTier = 'standard',
   eliteElement?: ElementType,
   elementHex?: number,
-  bossName?: string
+  bossName?: string,
+  castShadows?: boolean
 ): ZombieEntity {
   const tpl = templates[kind];
   const cache = getEntityCache(registry);
@@ -1597,7 +1616,7 @@ export function createZombieEntity(
   const nodes = buildZombieSkeletonNodes(spec);
   const skeleton = new THREE.Skeleton(nodes.bones, tpl.boneInverses);
   const bodyMesh = new THREE.SkinnedMesh(tpl.bodyGeo, tpl.material);
-  bodyMesh.castShadow = true;
+  bodyMesh.castShadow = shouldZombieCastShadow(isBoss, tpl.qualityTier, castShadows);
   bodyMesh.receiveShadow = true;
   bodyMesh.frustumCulled = false;
 
